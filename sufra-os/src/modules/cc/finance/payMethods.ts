@@ -1,4 +1,4 @@
-/** طرق الدفع (Mohammed 2026-11-24): in sales (the till) and in purchases and expenses, each tied to a till, safe or bank account. Pure. */
+/** طرق الدفع: in sales (the till) and in purchases and expenses, each tied to a till, safe or bank account. Pure. */
 import type { FinSettingsData, PayMethodDef } from "@/data/financeTypes";
 import type { PaymentMethod } from "@/data/types";
 
@@ -11,11 +11,11 @@ export const activePayMethods = (s: Partial<FinSettingsData> | null | undefined,
 /** the till's tender for a sales method */
 export const tenderOf = (m: Pick<PayMethodDef, "base">): PaymentMethod => m.base ?? "card";
 
-/** does paying with this sales method open the cash drawer? (Saqr 2026-12-04) unset = cash only */
+/** does paying with this sales method open the cash drawer? unset = cash only */
 export const opensDrawer = (m: Pick<PayMethodDef, "base" | "openDrawer"> | null | undefined, tender: PaymentMethod): boolean =>
   m ? m.openDrawer ?? (m.base ?? "card") === "cash" : tender === "cash";
 
-/** is the sales method shown on this channel at the till? (Saqr 2026-12-04) */
+/** is the sales method shown on this channel at the till? */
 export const onChannel = (m: Pick<PayMethodDef, "channelIds">, channelId: string | null | undefined): boolean => !m.channelIds?.length || (!!channelId && m.channelIds.includes(channelId));
 
 /** what is wrong with a method before it is saved, or "" */
@@ -27,7 +27,7 @@ export function payMethodProblem(m: Pick<PayMethodDef, "name" | "accountId">, li
   return "";
 }
 
-/** طرق الدفع اللي بتظهر في تقرير X/Z حتى لو قيمتها 0 (Saqr 2026-12-07) */
+/** طرق الدفع اللي بتظهر في تقرير X/Z حتى لو قيمتها 0 */
 export const zMethodNames = (s: Partial<FinSettingsData> | null | undefined, branchId: string | null | undefined): { name: string; cash: boolean }[] =>
   activePayMethods(s, "sales")
     .filter((m) => !branchId || !m.offBranches?.includes(branchId))

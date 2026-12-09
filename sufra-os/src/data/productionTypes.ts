@@ -50,17 +50,17 @@ export interface MfgCategoryDef {
   name: Loc;
   code: number;
   /**
-   * فيها برجر؟ (Saqr 2026-11-28): non-null = the category holds burger products. Each product says whether it is meat or
+   * فيها برجر؟: non-null = the category holds burger products. Each product says whether it is meat or
    * chicken (MfgMethodSetup.burger); this value is only what a product saved before that inherits.
    */
   burger: "beef" | "chicken" | null;
 }
-/** طبيعة فئة الخام (Saqr 2026-11-28): fixed kinds the system needs to know a category by */
+/** طبيعة فئة الخام: fixed kinds the system needs to know a category by */
 export type RawCatKind = "meat" | "chicken" | "packaging";
 /** a meat cut of a beef burger product: its raw material and the fat it takes per kilo */
 export interface MfgCut { id: string; stockItemId: string | null; fatGramsPerKg: number }
 /**
- * أسئلة طريقة التصنيع (Saqr 2026-11-28): asked on the product instead of the old system constants. A missing field
+ * أسئلة طريقة التصنيع: asked on the product instead of the old system constants. A missing field
  * means the product still follows the old constants (meat types, fat, minced chicken, the one raw material).
  */
 export interface MfgMethodSetup {
@@ -84,7 +84,7 @@ export interface MfgRecipeLine {
   /** sale items only: "dine" = only on a dine-in order (ورق صواني), "pickup" = only on takeaway/delivery (علبة، شنطة). Missing = both. */
   use?: LineUse;
 }
-/** محلي / استلام (Saqr 2026-11-25): the packaging that goes with one kind of order only */
+/** محلي / استلام: the packaging that goes with one kind of order only */
 export type LineUse = "dine" | "pickup";
 
 export interface MfgProduct extends Row {
@@ -260,35 +260,35 @@ export interface StoreTypeDef {
   temp: number | null;
 }
 export interface MfgLists {
-  /** الكاشير والكول سنتر بيفتحوا على الأجهزة المسجلة بس (Saqr 2026-12-04, اعدادات التشغيل > الكاشير) */
+  /** الكاشير والكول سنتر بيفتحوا على الأجهزة المسجلة بس */
   posDevicesOnly?: boolean;
-  /** شاشة المطبخ تفتح على أجهزة المطبخ المسجلة بس (Saqr 2026-12-04) */
+  /** شاشة المطبخ تفتح على أجهزة المطبخ المسجلة بس */
   kitchenDevicesOnly?: boolean;
-  /** الكول سنتر يفتح على أجهزته المسجلة بس (Saqr 2026-12-04); undefined = same as posDevicesOnly */
+  /** الكول سنتر يفتح على أجهزته المسجلة بس; undefined = same as posDevicesOnly */
   ccDevicesOnly?: boolean;
-  /** الكول سنتر شغال (Saqr 2026-12-04); undefined = on */
+  /** الكول سنتر شغال; undefined = on */
   callCenterOn?: boolean;
-  /** أنواع مخازن مضافة (Saqr 2026-11-28), after the four fixed ones; each with its temperature */
+  /** أنواع مخازن مضافة, after the four fixed ones; each with its temperature */
   storeTypes?: StoreTypeDef[];
   /** المنيو: الخيارات الجانبية (زي Side Options في Bonbell), the names a group's options are picked from; price in pounds */
-  /** عدد الوجبات في تصنيع صنف: the ready buttons (Saqr 2026-11-25), default 0.5 · 1 · 2 · 4 · 8 */
+  /** عدد الوجبات في تصنيع صنف: the ready buttons, default 0.5 · 1 · 2 · 4 · 8 */
   mealOptions?: number[];
-  /** اللاسلكي (Saqr 2026-11-25): who may use it, with whom, and the group chats */
+  /** اللاسلكي: who may use it, with whom, and the group chats */
   radio?: RadioSetup;
-  /** الطابعات وشكل الفاتورة وطلبية المطبخ (Saqr 2026-11-25, التشغيل > اعدادات التشغيل) */
+  /** الطابعات وشكل الفاتورة وطلبية المطبخ */
   printing?: PrintSetup;
-  /** اعدادات التشغيل لكل فرع (Saqr 2026-11-25); a branch without its own uses `printing` */
+  /** اعدادات التشغيل لكل فرع; a branch without its own uses `printing` */
   printingByBranch?: Record<string, PrintSetup>;
-  /** مجموعات خيارات مخفية عن كل الأصناف المربوطة بيها (Saqr 2026-12-04 21:01) */
+  /** مجموعات خيارات مخفية عن كل الأصناف المربوطة بيها */
   offGroups?: string[];
-  /** اعدادات تكلفة المنيو (Saqr 2026-12-06): نسبة التكلفة من السعر اللي فوقها بتتلون بالأحمر (افتراضي 40) */
+  /** اعدادات تكلفة المنيو: نسبة التكلفة من السعر اللي فوقها بتتلون بالأحمر (افتراضي 40) */
   menuCostWarnPct?: number;
-  /** خيارات مخفية عن صنف واحد (Saqr 2026-12-04 23:05): itemId → ids of options of its linked groups it doesn't offer */
+  /** خيارات مخفية عن صنف واحد: itemId → ids of options of its linked groups it doesn't offer */
   itemOffMods?: Record<string, string[]>;
-  /** أصناف اتحذفت بعد ما اتباع منها (Saqr 2026-12-05): الصف بيفضل علشان الفواتير القديمة، ومخفي من كل الشاشات */
+  /** أصناف اتحذفت بعد ما اتباع منها: الصف بيفضل علشان الفواتير القديمة، ومخفي من كل الشاشات */
   deletedItems?: string[];
-  sideOptions?: { id: string; name: string; nameAr?: string; price: number; /** سعر 2 و3 (Saqr 2026-12-04): حسب مستوى سعر قناة البيع، فاضي = سعر 1 */ price2?: number; price3?: number; available?: boolean; menuItemId?: string | null; /** صورة الخيار الإضافي اللي مش صنف رئيسي (Saqr 2026-12-02) */ image?: string | null; /** مكونات الخيار (Saqr 2026-12-03): أصناف المنيو اللي جوه الخيار وكمية كل صنف، لتكلفته وخصم مخزونه */ parts?: { itemId: string; qty: number }[] | null }[];
-  /** الإضافات لكل فرع (Saqr 2026-11-28): another branch's own side options (same ids, its own names, prices and on/off); the main branch keeps `sideOptions`. A branch with none yet starts from the main branch's list */
+  sideOptions?: { id: string; name: string; nameAr?: string; price: number; /** سعر 2 و3: حسب مستوى سعر قناة البيع، فاضي = سعر 1 */ price2?: number; price3?: number; available?: boolean; menuItemId?: string | null; /** صورة الخيار الإضافي اللي مش صنف رئيسي */ image?: string | null; /** مكونات الخيار: أصناف المنيو اللي جوه الخيار وكمية كل صنف، لتكلفته وخصم مخزونه */ parts?: { itemId: string; qty: number }[] | null }[];
+  /** الإضافات لكل فرع: another branch's own side options (same ids, its own names, prices and on/off); the main branch keeps `sideOptions`. A branch with none yet starts from the main branch's list */
   sideOptionsByBranch?: Record<string, NonNullable<MfgLists["sideOptions"]>>;
   /** وحدة التخزين لمواد الخام */
   storageUnits: string[];
@@ -296,7 +296,7 @@ export interface MfgLists {
   mfgUnits: MfgUnitDef[];
   /** فئات مواد الخام */
   rawCategories: string[];
-  /** طبيعة كل فئة خام (Saqr 2026-11-28): category name → kind. A category not listed is a plain one. */
+  /** طبيعة كل فئة خام: category name → kind. A category not listed is a plain one. */
   rawCategoryKinds?: Record<string, RawCatKind>;
   /** فئة الخام that holds the meats: تعريف اللحوم offers only its raw materials. Unset = the category named لحوم. */
   meatCategory?: string;
@@ -328,7 +328,7 @@ export interface MfgLists {
 export interface CodeRange { from: number; count: number }
 /** مقاس ستيكر مضاف من شاشة الطباعة، بالمليمتر */
 export interface MfgLabelSize { w: number; h: number }
-export interface MfgUserType { id: string; name: string; from?: number; count?: number; code?: number; role: "admin" | "manager" | "chef" | "kitchen" | "cashier"; /** the screens its users may open (module ids); missing = what the role allows */ screens?: string[]; /** may see prices and costs (الأمور المالية); unset = only the level that manages users */ seePrices?: boolean; /** may take changes back from السجل والاسترجاع; unset = only the level that manages users */ restore?: boolean; /** what its users may do in الحسابات (finance/perms.ts); unset = what the level allows */ finance?: string[]; /** the other permissions ticked on the role (cc/perms.ts: supply.branch, supply.handle, purchase.handle); unset = what the level allows */ perms?: string[]; /** the detailed permissions, "area:act" (cc/access.ts); unset = every action on the tabs of its screens */ access?: string[]; /** 2 = `access` saved after the ملخص tabs were added (2026-11-22) */ accessVer?: number; /** طلب موافقة المدير من موبايله لمستخدمين الدور ده (Saqr 2026-12-04): يرن كام ثانية، ولو محدش رد يتبعت للمالك أو يتلغي */ approval?: { ringSec?: number; onTimeout?: "owner" | "cancel" } }
+export interface MfgUserType { id: string; name: string; from?: number; count?: number; code?: number; role: "admin" | "manager" | "chef" | "kitchen" | "cashier"; /** the screens its users may open (module ids); missing = what the role allows */ screens?: string[]; /** may see prices and costs (الأمور المالية); unset = only the level that manages users */ seePrices?: boolean; /** may take changes back from السجل والاسترجاع; unset = only the level that manages users */ restore?: boolean; /** what its users may do in الحسابات (finance/perms.ts); unset = what the level allows */ finance?: string[]; /** the other permissions ticked on the role (cc/perms.ts: supply.branch, supply.handle, purchase.handle); unset = what the level allows */ perms?: string[]; /** the detailed permissions, "area:act" (cc/access.ts); unset = every action on the tabs of its screens */ access?: string[]; /** 2 = `access` saved after the ملخص tabs were added (2026-11-22) */ accessVer?: number; /** طلب موافقة المدير من موبايله لمستخدمين الدور ده: يرن كام ثانية، ولو محدش رد يتبعت للمالك أو يتلغي */ approval?: { ringSec?: number; onTimeout?: "owner" | "cancel" } }
 
 /* ───────── قوائم فتح وقفل الوردية (0016_checklists.sql; src/modules/checklists) ───────── */
 
@@ -385,7 +385,7 @@ export interface RadioSetup {
 }
 
 /** a printer of the system: a name and its paper; it prints from the device set as that printer (see cc/print) */
-export interface PrinterDef { id: string; name: string; paper: "58" | "80"; /** عنوان الطابعة على الشبكة */ ip?: string; /** فواتير الكاشير، طلبيات المطبخ (ESC/POS) أو ستيكرات (TSPL); none = فواتير (older printers did both) */ kind?: "receipt" | "kitchen" | "label"; /** طابعة احتياطية (Saqr 2026-12-09): الشغل يتحول عليها لو دي ما طبعتش بعد backupAfterSec ثانية */ backupId?: string | null; backupAfterSec?: number }
+export interface PrinterDef { id: string; name: string; paper: "58" | "80"; /** عنوان الطابعة على الشبكة */ ip?: string; /** فواتير الكاشير، طلبيات المطبخ (ESC/POS) أو ستيكرات (TSPL); none = فواتير (older printers did both) */ kind?: "receipt" | "kitchen" | "label"; /** طابعة احتياطية: الشغل يتحول عليها لو دي ما طبعتش بعد backupAfterSec ثانية */ backupId?: string | null; backupAfterSec?: number }
 export interface KitchenTicketDesign {
   fontSize: number;
   header: string;
@@ -396,11 +396,11 @@ export interface KitchenTicketDesign {
   notes: boolean;
   time: boolean;
   cashier: boolean;
-  /** كود الطلب في تطبيق التوصيل (Saqr 2026-11-25) */
+  /** كود الطلب في تطبيق التوصيل */
   appCode?: boolean;
   /** ترتيب البيانات ومكانها: keys in print order; keys in `bottom` print under the items */
   layout?: { order: string[]; bottom: string[] };
-  /** الهامش فوق الطلبية بالمليمتر (Saqr 2026-11-26) */
+  /** الهامش فوق الطلبية بالمليمتر */
   topMarginMm?: number;
 }
 export interface PrintSetup {
@@ -417,33 +417,33 @@ export interface PrintSetup {
   stationOn?: boolean;
   /** طابعة ستيكرات الصلاحية (التصنيع) */
   stickerPrinterId?: string | null;
-  /** ترتيب الأصناف في طلبية وشاشة المطبخ (Saqr 2026-11-26): as entered, or by the menu category order */
+  /** ترتيب الأصناف في طلبية وشاشة المطبخ: as entered, or by the menu category order */
   kitchenSort?: "entry" | "category" | "custom";
-  /** ترتيب خاص (Saqr 2026-11-28): menu category ids in the order the kitchen shows them; a category not listed goes after, by the menu order */
+  /** ترتيب خاص: menu category ids in the order the kitchen shows them; a category not listed goes after, by the menu order */
   kitchenCatOrder?: string[];
-  /** ترتيب فئات الكاشير (Saqr 2026-11-28): menu category ids in the order the cashier shows them; empty = the menu order */
+  /** ترتيب فئات الكاشير: menu category ids in the order the cashier shows them; empty = the menu order */
   posCatOrder?: string[];
-  /** قفل عهدة المندوبين عند تسليم الوردية (Saqr 2026-11-29): close_all = لازم كل الفواتير المفتوحة تتقفل الأول؛ carry = تترحل مفتوحة بإجماليها */
+  /** قفل عهدة المندوبين عند تسليم الوردية: close_all = لازم كل الفواتير المفتوحة تتقفل الأول؛ carry = تترحل مفتوحة بإجماليها */
   deliveryClose?: "close_all" | "carry";
-  /** إقفال اليوم (Saqr 2026-12-05): الساعة (0-23، توقيت القاهرة) اللي اليوم بيتقفل فيها تلقائي لو محدش قفله؛ null = من غير إقفال تلقائي */
+  /** إقفال اليوم: الساعة (0-23، توقيت القاهرة) اللي اليوم بيتقفل فيها تلقائي لو محدش قفله؛ null = من غير إقفال تلقائي */
   dayAutoHour?: number | null;
   /** ممنوع إقفال اليوم لو فيه فواتير مفتوحة؛ من غيره الفواتير المفتوحة بتترحل لليوم اللي بعده */
   dayBlockOpen?: boolean;
-  /** جهاز محطة الطباعة في الفرع (Saqr 2026-12-09): الجهاز ده بس بيطلب تنزيل المحطة */
+  /** جهاز محطة الطباعة في الفرع: الجهاز ده بس بيطلب تنزيل المحطة */
   stationHostId?: string | null;
-  /** تنبيه وقوف المحطة (Saqr 2026-12-09): بعد كام دقيقة، ولمين (موبايلات المستخدمين دول) */
+  /** تنبيه وقوف المحطة: بعد كام دقيقة، ولمين (موبايلات المستخدمين دول) */
   stationAlert?: { on: boolean; minutes: number; to: string[] } | null;
-  /** أسباب حركات الدرج (Saqr 2026-12-03): الإيداع والصرف وفتح الصندوق بدون بيع */
+  /** أسباب حركات الدرج: الإيداع والصرف وفتح الصندوق بدون بيع */
   drawerReasons?: { in: string[]; out: string[]; no_sale: string[] };
-  /** شاشة المندوب والمشرف (Saqr 2026-12-02): اعدادات التشغيل > التوصيل */
+  /** شاشة المندوب والمشرف: اعدادات التشغيل > التوصيل */
   driverRules?: Partial<DriverRules>;
-  /** نظام الصالة (Saqr 2026-11-29): اعدادات التشغيل > الصالة */
+  /** نظام الصالة: اعدادات التشغيل > الصالة */
   hall?: Partial<HallSetup>;
-  /** الكشك (Saqr 2026-12-03): اعدادات التشغيل > الكشك */
+  /** الكشك: اعدادات التشغيل > الكشك */
   kiosk?: Partial<KioskSetup>;
-  /** وقت الأوردر في نظام الطابعات (Saqr 2026-11-26): the first `baseOrders` orders in the kitchen take `baseMin`, each order past them `perOrder` more, plus `perCategory` per distinct category */
+  /** وقت الأوردر في نظام الطابعات: the first `baseOrders` orders in the kitchen take `baseMin`, each order past them `perOrder` more, plus `perCategory` per distinct category */
   kitchenTime?: KitchenTime;
-  /** مراجعة (Saqr 2026-11-27, شاشة المطبخ التفاعلية): minutes after send before a line not made ready goes to «مراجعة»; 0 = off */
+  /** مراجعة: minutes after send before a line not made ready goes to «مراجعة»; 0 = off */
   kitchenReviewMin?: number;
 }
 
@@ -469,9 +469,9 @@ export interface KitchenTime {
   perCategory: number;
 }
 
-/** نظام الصالة (Saqr 2026-11-29): خدمة ذاتية، شبه ذاتية، أو خدمة كاملة */
+/** نظام الصالة: خدمة ذاتية، شبه ذاتية، أو خدمة كاملة */
 export type HallSystem = "self" | "semi" | "full";
-/** الكشك (Saqr 2026-12-03): the customer orders on a touch screen in the restaurant; an extra channel tied to the cashier */
+/** الكشك: the customer orders on a touch screen in the restaurant; an extra channel tied to the cashier */
 export interface KioskSetup {
   on: boolean;
   /** صالة / تيك أواي: which the customer may pick */
@@ -506,7 +506,7 @@ export interface HallSetup {
     on: boolean; title: string; sound: "bell" | "chime" | "none"; theme: "dark" | "light"; info: string;
     /** صور وفيديوهات الوجبات (لينكات؛ الفيديو بامتداده mp4/webm/mov) */
     images: string[];
-    /** مكان الصور والفيديوهات على الشاشة وحجمها (Saqr 2026-11-30) */
+    /** مكان الصور والفيديوهات على الشاشة وحجمها */
     mediaAt?: "end" | "start" | "top" | "bottom";
     mediaSize?: "s" | "m" | "l";
   };
@@ -534,7 +534,7 @@ export interface StaffTask {
   /** from/to "HH:MM" (empty = all day) */
   from?: string;
   to?: string;
-  /** مهام الموظفين (Saqr 2026-12-02): every = كل كام دقيقة، at = في مواعيد محددة، shift = مرة خلال الدوام */
+  /** مهام الموظفين: every = كل كام دقيقة، at = في مواعيد محددة، shift = مرة خلال الدوام */
   mode?: "every" | "at" | "shift";
   /** mode "at": "HH:MM" */
   at?: string[];

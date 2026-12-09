@@ -23,7 +23,7 @@ export interface ModifierChoice {
 
 export function ModifierSheet({ item, groups, mods: modsIn, guests: _guests, seat: seat0, course: course0, edit, quickNotes, onClose, onAdd }: {
   item: MenuItem | null;
-  /** quick-note buttons: the notes cashiers type most (Mohammed 2026-11-23), not a fixed list */
+  /** quick-note buttons: the notes cashiers type most, not a fixed list */
   quickNotes?: string[];
   /** a line already on the ticket: the sheet opens with its options, qty and notes, and saves over it */
   edit?: OrderItem | null;
@@ -37,7 +37,7 @@ export function ModifierSheet({ item, groups, mods: modsIn, guests: _guests, sea
 }) {
   const { L, loc, lang } = useT();
   const reduced = useReduced();
-  // خيارات مخفية عن الصنف ده (Saqr 2026-12-04 23:05): مجموعة كبيرة مربوطة بالصنف، والخيارات اللي مش لازمة متخفية عنه بس
+  // خيارات مخفية عن الصنف ده: مجموعة كبيرة مربوطة بالصنف، والخيارات اللي مش لازمة متخفية عنه بس
   const mfgLists = listsOf(useLive("mfgSettings").data[0]);
   const offForItem = item ? mfgLists.itemOffMods?.[item.id] : undefined;
   const mods = useMemo(() => { const off = new Set(offForItem ?? []); return off.size ? modsIn.filter((m) => !off.has(m.id)) : modsIn; }, [modsIn, offForItem]);
@@ -45,11 +45,11 @@ export function ModifierSheet({ item, groups, mods: modsIn, guests: _guests, sea
   const [picked, setPicked] = useState<Record<string, string[]>>({});
   const [qty, setQty] = useState(1);
   const [notes, setNotes] = useState("");
-  // seat and course are not asked any more (Mohammed 2026-11-23); an edited line keeps its own
+  // seat and course are not asked any more; an edited line keeps its own
   const [seat, setSeat] = useState<number | null>(seat0);
   const [course, setCourse] = useState(course0);
   const quick = quickNotes ?? [];
-  // صور الخيارات الإضافية (Saqr 2026-12-02): صورة الصنف الرئيسي للخيار المربوط بيه، وإلا صورة الخيار نفسه
+  // صور الخيارات الإضافية: صورة الصنف الرئيسي للخيار المربوط بيه، وإلا صورة الخيار نفسه
   const mfg = useLive("mfgSettings").data[0];
   const menuAll = useLive("menuItems").data;
   const imgOf = useMemo(() => {

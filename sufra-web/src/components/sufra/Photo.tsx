@@ -2,16 +2,22 @@ import { useState } from "react";
 import { imgUrl, tintFor } from "@/lib/media";
 import { cn } from "@/lib/utils";
 
-/** Local photo with a graceful fallback: a tinted tile with the dish/venue initial. */
-export function Photo({ k, label, className, imgClassName, eager = false }: { k: string | null | undefined; label: string; className?: string; imgClassName?: string; eager?: boolean }) {
-  const src = imgUrl(k);
+/**
+ * Photo with graceful fallbacks: a real remote photo (`src`, e.g. Wikimedia Commons) → the local stock photo `k`
+ * → a tinted tile with the initial. `credit` (author · licence) is shown on the photo when the real one is visible;
+ * `stockNote` ("صورة تعبيرية") when only the stock photo is.
+ */
+export function Photo({ k, src: remote, credit, stockNote, label, className, imgClassName, eager = false }: { k: string | null | undefined; src?: string | null; credit?: string | null; stockNote?: string | null; label: string; className?: string; imgClassName?: string; eager?: boolean }) {
+  const [remoteBroken, setRemoteBroken] = useState(false);
+  const useRemote = !!remote && !remoteBroken;
+  const src = useRemote ? remote : imgUrl(k);
   const [broken, setBroken] = useState(false);
   const tint = tintFor(k || label);
   const initial = (label || "؟").trim().replace(/^(ال)/, "").charAt(0);
   return (
     <div className={cn("relative overflow-hidden", className)} style={{ background: `color-mix(in srgb, ${tint} 22%, var(--card))` }}>
       {src && !broken ? (
-        <img src={src} alt={label} loading={eager ? "eager" : "lazy"} decoding="async" onError={() => setBroken(true)} className={cn("absolute inset-0 size-full object-cover", imgClassName)} />
+        <img src={src} alt={label} loading={eager ? "eager" : "lazy"} decoding="async" referrerPolicy={useRemote ? "no-referrer" : undefined} onError={() => (useRemote ? setRemoteBroken(true) : setBroken(true))} className={cn("absolute inset-0 size-full object-cover", imgClassName)} />
       ) : (
         <div className="absolute inset-0 grid place-items-center" aria-label={label} role="img">
           <span className="font-display text-4xl font-bold" style={{ color: tint, opacity: 0.85 }}>
@@ -27,6 +33,8 @@ export function Photo({ k, label, className, imgClassName, eager = false }: { k:
           </svg>
         </div>
       )}
+      {useRemote && credit ? <span className="pointer-events-none absolute bottom-1 end-1 max-w-[85%] truncate rounded bg-black/55 px-1.5 py-0.5 text-[10px] leading-tight text-white" dir="ltr">{credit}</span> : null}
+      {!useRemote && stockNote && src && !broken ? <span className="pointer-events-none absolute bottom-1 end-1 rounded bg-black/45 px-1.5 py-0.5 text-[10px] leading-tight text-white/90">{stockNote}</span> : null}
     </div>
   );
 }

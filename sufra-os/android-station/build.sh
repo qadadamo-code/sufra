@@ -1,5 +1,5 @@
 #!/bin/bash
-# Builds public/westeros-station.apk (no Gradle). Needs ANDROID_HOME with build-tools;34.0.0 + platforms;android-34,
+# Builds public/sufra-station.apk (no Gradle). Needs ANDROID_HOME with build-tools;34.0.0 + platforms;android-34,
 # and the signing keystore (KEYSTORE, KS_PASS env). Keep the same keystore for every build so updates install over it.
 set -e
 cd "$(dirname "$0")"
@@ -11,5 +11,5 @@ javac -nowarn -source 11 -target 11 -encoding UTF-8 -classpath $JAR -d out/cls $
 $BT/d8 --release --min-api 24 --lib $JAR --output out/dex $(find out/cls -name '*.class')
 cp out/base.apk out/unsigned.apk && (cd out/dex && zip -q ../unsigned.apk classes.dex)
 $BT/zipalign -f 4 out/unsigned.apk out/aligned.apk
-$BT/apksigner sign --ks "$KEYSTORE" --ks-pass env:KS_PASS --out ../public/westeros-station.apk out/aligned.apk
-$BT/apksigner verify ../public/westeros-station.apk && ls -la ../public/westeros-station.apk
+$BT/apksigner sign --ks "$KEYSTORE" --ks-pass env:KS_PASS --out ../public/sufra-station.apk out/aligned.apk
+$BT/apksigner verify ../public/sufra-station.apk && ls -la ../public/sufra-station.apk

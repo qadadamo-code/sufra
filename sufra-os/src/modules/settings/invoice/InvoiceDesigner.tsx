@@ -83,7 +83,7 @@ export default function InvoiceDesigner({ embedded = false }: { embedded?: boole
       tableLabels: ["7"],
       guests: 4,
       mode: "dine_in",
-      customer: { name: "دينا الشافعي", phone: "01005551201", address: "مدينة نصر، شارع عباس العقاد 12" },
+      customer: { name: "دينا الشافعي", phone: "01005551201", address: "الزمالك، شارع عباس العقاد 12" },
       externalRef: "TLB-48213",
       driver: "محمود (طيار)",
       channelName: "طلبات",
@@ -277,7 +277,7 @@ function TextBox({ label, value, onChange, dir, rows = 1 }: { label: string; val
   );
 }
 
-/** ترتيب الحقول ومكانها (Saqr 2026-11-25): move a data row up or down, or under the totals */
+/** ترتيب الحقول ومكانها: move a data row up or down, or under the totals */
 function FieldOrder({ design, setDesign }: { design: InvoiceDesign; setDesign: (p: Partial<InvoiceDesign>) => void }) {
   const { order, bottom } = layoutOf(design);
   const label = (k: string) => META_KEYS.find((m) => m.key === k)?.label ?? k;
@@ -311,7 +311,7 @@ function FieldOrder({ design, setDesign }: { design: InvoiceDesign; setDesign: (
 const PROMO_DEFAULT: ReceiptPromoBlock = { enabled: false, title: { ar: "", en: "" }, body: { ar: "", en: "" }, code: null, qr: "none", url: null, startsAt: null, endsAt: null };
 const promoOf = (p: ReceiptPromoBlock | undefined): ReceiptPromoBlock => ({ ...PROMO_DEFAULT, ...(p ?? {}) });
 
-/** العرض أسفل الفاتورة (Saqr 2026-11-25): show/hide and edit the offer printed under the receipt */
+/** العرض أسفل الفاتورة: show/hide and edit the offer printed under the receipt */
 function PromoCard({ promo, set }: { promo: ReceiptPromoBlock | undefined; set: (p: Partial<ReceiptPromoBlock>) => void }) {
   const p = promoOf(promo);
   return (

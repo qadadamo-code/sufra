@@ -6,7 +6,7 @@ import { bioRecords, bioSupported, bioUnlock, dropBio } from "@/auth/biometric";
 import { useSession } from "@/auth/session";
 import { useRepo } from "@/data/hooks";
 import type { Restaurant } from "@/data/types";
-import { WESTEROS_STAFF as DEMO_STAFF } from "@/data/westeros/staff";
+import { DEMO_STAFF } from "@/data/demoStaff";
 import { useT } from "@/i18n/i18n";
 import { homeFor } from "@/modules/registry";
 import { Badge, Button, EmptyState, Input, PinPad, spring, useReduced, useToast } from "@/ui";
@@ -84,7 +84,7 @@ export function PinLoginPage() {
     return () => clearTimeout(t);
   }, [cooldown]);
 
-  // PIN only (Mohammed 2026-11-24): no names to pick; the PIN says who the person is, then the welcome greets them
+  // PIN only: no names to pick; the PIN says who the person is, then the welcome greets them
   const tryPin = async (pin: string) => {
     if (cooldown) return false;
     try {
@@ -99,7 +99,7 @@ export function PinLoginPage() {
         toast({ tone: "error", title: lang === "ar" ? "الرقم السري ده متسجل لأكتر من مستخدم" : "This PIN belongs to more than one user", description: lang === "ar" ? "ادخل بالإيميل وكلمة السر، وغيّر الرقم السري من قائمة المستخدمين." : "Sign in with email and change the PIN in the users list." });
         return false;
       }
-      // the real reason, not always "no internet" (Saqr 2026-12-08: the owner's PIN said the net was down while it worked)
+      // the real reason, not always "no internet"
       const msg = String((e as { message?: string }).message ?? "");
       const net = !navigator.onLine || /fetch|network|timeout|offline/i.test(msg);
       toast({ tone: "error", title: net ? (lang === "ar" ? "النت بطيء أو مقطوع، جرّب تاني" : "Connection problem, try again") : (lang === "ar" ? "تعذر الدخول" : "Sign-in failed"), description: net ? undefined : msg.slice(0, 160) });
@@ -197,7 +197,7 @@ export function PinLoginPage() {
 /**
  * A device that isn't linked yet (an employee's own phone): the employee's mobile number as saved on their user card,
  * then their own PIN, once. After that the device stays linked and asks only for the PIN (or face / fingerprint).
- * (Saqr 2026-11-24)
+ *
  */
 function LinkDevice({ bare }: { bare?: boolean }) {
   const s = useSession();

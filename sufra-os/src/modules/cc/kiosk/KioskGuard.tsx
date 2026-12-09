@@ -1,4 +1,4 @@
-/** a device in kiosk mode never shows the staff screens: it goes back to /kiosk (Saqr 2026-12-03) */
+/** a device in kiosk mode never shows the staff screens: it goes back to /kiosk */
 import { useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import { kioskMode } from "./setup";

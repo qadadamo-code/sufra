@@ -1,7 +1,7 @@
 /** Whether the opening animation plays: once per browser session, never in light mode or for reduced motion. */
 import { isLite } from "@/lib/device";
 
-export const SPLASH_KEY = "westeros.splash";
+export const SPLASH_KEY = "sufra.splash";
 
 export function splashWanted(): boolean {
   try {

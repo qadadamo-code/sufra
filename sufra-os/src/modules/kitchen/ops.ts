@@ -35,7 +35,7 @@ export async function syncOrders(db: Db, orderIds: string[]) {
 }
 
 /**
- * طلبات اندفعت وضلت شغالة (Saqr 2026-11-24): an order whose check is paid and that has nothing sent to the kitchen
+ * طلبات اندفعت وضلت شغالة: an order whose check is paid and that has nothing sent to the kitchen
  * still cooking is closed. Safe to run again.
  */
 export async function closePaidOrders(db: Db, orders: { id: string; checkId: string | null; status: string; mode: string; tableIds?: string[] }[], opts: { printMode?: boolean } = {}): Promise<number> {
@@ -45,10 +45,10 @@ export async function closePaidOrders(db: Db, orders: { id: string; checkId: str
   const [checks, items] = await Promise.all([db.list("checks", { where: { id: checkIds } }), db.list("orderItems", { where: { orderId: live.map((o) => o.id) } })]);
   const paid = new Set(checks.filter((c) => c.status === "paid").map((c) => c.id));
   // a hall order with no table (خدمة ذاتية) stays on the pass until it is handed over (ready counts as waiting)
-  // نظام الطابعات (Saqr 2026-12-04 23:46, order 48): no screen marks it handed over, so once it is ready it is done
+  // نظام الطابعات: no screen marks it handed over, so once it is ready it is done
   const waiting = (o: (typeof live)[number]) => (o.mode === "dine_in" && !o.tableIds?.length && !opts.printMode ? ["sent", "preparing", "ready"] : ["sent", "preparing"]);
   const done = live.filter((o) => paid.has(o.checkId!) && !items.some((i) => i.orderId === o.id && waiting(o).includes(i.status)));
-  // an order left active on a cancelled check is cancelled too (order 12, Saqr 2026-12-04: it stayed on the badge)
+  // an order left active on a cancelled check is cancelled too
   const voided = new Set(checks.filter((c) => c.status === "void").map((c) => c.id));
   const dead = live.filter((o) => voided.has(o.checkId!));
   const at = nowIso();

@@ -99,7 +99,7 @@ export default function InboxPage() {
           <Card className="p-4">
             <div className="mb-3 flex items-center justify-between">
               <p className="text-[15px] font-bold">{L("شغال دلوقتي", "In progress")}</p>
-              <Link to="/delivery/dispatch" className="text-[13px] font-semibold text-primary">
+              <Link to="/online-orders/dispatch" className="text-[13px] font-semibold text-primary">
                 {L("لوحة التوزيع ←", "Dispatch →")}
               </Link>
             </div>

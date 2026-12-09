@@ -28,7 +28,7 @@ describe("delivery rules", () => {
     expect(methodProblem(m({ beneficiary: "driver", sharePct: 0 }), [])).toMatch(/نسبة/);
     expect(methodProblem(m({ beneficiary: "company" }), [])).toMatch(/لصالح/);
     expect(methodProblem(m({ type: "external", company: "س", beneficiary: "company", sharePct: 50, collection: "monthly" }), [])).toMatch(/الشهرية/);
-    expect(methodProblem(m({ beneficiary: "employees", sharePct: 50 }), [])).toMatch(/لصالح مين/) // «موظفين محددين» اتشال (Saqr 2026-12-02);
+    expect(methodProblem(m({ beneficiary: "employees", sharePct: 50 }), [])).toMatch(/لصالح مين/) // «موظفين محددين» اتشال;
   });
   it("the entry balances with every kind of share", () => {
     const methods = [m({ id: "a", beneficiary: "driver", sharePct: 50 }), m({ id: "b", name: "ب", type: "external", company: "س", beneficiary: "company", sharePct: 100 })];

@@ -1,4 +1,4 @@
-/** شاشة الهوست (Saqr 2026-11-29، الخدمة الكاملة): الترابيزات وحالتها على شكل الصالة، حجوزات النهارده، والنداءات المفتوحة. */
+/** شاشة الهوست: الترابيزات وحالتها على شكل الصالة، حجوزات النهارده، والنداءات المفتوحة. */
 import { lazy, Suspense, useMemo } from "react";
 import { BellRing, CalendarClock, ConciergeBell, Users } from "lucide-react";
 import { useLive } from "@/data/hooks";

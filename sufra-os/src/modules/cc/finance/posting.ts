@@ -23,7 +23,7 @@ export type StockKey = (typeof STOCK_KEYS)[number];
 export function stockKeyOf(item: Pick<StockItem, "kind" | "spec" | "note"> | undefined, lists: Pick<MfgLists, "packagingCategory" | "rawCategories" | "rawCategoryKinds" | "meatCategory"> | null | undefined): StockKey {
   if (!item) return "stock.raw";
   if (item.kind === "prep") return "stock.product";
-  // فئات طبيعتها «تغليف» (Saqr 2026-11-28); none defined = the category named تغليف
+  // فئات طبيعتها «تغليف»; none defined = the category named تغليف
   const packs = rawCatsOf(lists, "packaging");
   const cat = item.spec?.category ?? item.note;
   if (packs.size ? packs.has(cat ?? "") : cat === "تغليف") return "stock.packaging";
@@ -77,7 +77,7 @@ export function planEntries(moves: Move[], valued: Map<string, Valued>, items: M
     const key = stockKeyOf(items.get(m.itemId), lists);
     if (v.stock) plan.lines.push({ target: { key, itemId: m.itemId, locationId: m.locationId }, ...side(v.stock), branchId: m.branchId });
     const other = counterKey(m, v.stock, key);
-    // وجبة الوردية (Saqr 2026-12-09): the part of a staff bill the free shift meal covered costs وجبات الموظفين, not تكلفة المبيعات
+    // وجبة الوردية: the part of a staff bill the free shift meal covered costs وجبات الموظفين, not تكلفة المبيعات
     const ms = (m.kind === "sale" || m.kind === "sale_reversal") && m.refId ? mealShare?.get(m.refId) : undefined;
     const meal = ms ? Math.round(v.counter * Math.min(1, Math.max(0, ms.share))) : 0;
     if (meal) plan.lines.push({ target: { key: "staff.meals", menuItemId: ms!.menuItemId, menuCatId: ms!.menuCatId }, ...side(-meal), branchId: m.branchId });

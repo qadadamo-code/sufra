@@ -1,4 +1,4 @@
-/** الطلبات المغلقة (Saqr 2026-11-26): today's paid checks of the branch; tap one to see and print its receipt again. */
+/** الطلبات المغلقة: today's paid checks of the branch; tap one to see and print its receipt again. */
 import { useState } from "react";
 import { ReceiptText, Search } from "lucide-react";
 import { useSession } from "@/auth/session";
@@ -20,7 +20,7 @@ export function ClosedChecksDialog({ open, onClose, onPick }: { open: boolean; o
   const { branchId, staff } = useSession();
   // الإجمالي بصلاحية مبيعات الوردية بس
   const showTotal = memberCan(staff, listsOf(useLive("mfgSettings").data[0] ?? null), "pos.shiftSales");
-  // يوم الشغل: من آخر إقفال يوم (Saqr 2026-12-06)
+  // يوم الشغل: من آخر إقفال يوم
   const since = workDayStart();
   const checks = useLive("checks", { where: { status: "paid", ...(branchId ? { branchId } : {}) }, gte: { closedAt: since } }, { enabled: open }).data;
   const ids = checks.map((c) => c.id);
@@ -28,7 +28,7 @@ export function ClosedChecksDialog({ open, onClose, onPick }: { open: boolean; o
   const pays = useLive("payments", { where: { checkId: ids } }, { enabled: open && ids.length > 0 }).data;
   const chName = useChannelName();
   const opts = useMethodOpts();
-  // فلتر الفواتير المغلقة (Saqr 2026-12-06): رقم الفاتورة، نوع الطلب، طريقة الدفع
+  // فلتر الفواتير المغلقة: رقم الفاتورة، نوع الطلب، طريقة الدفع
   const [q, setQ] = useState("");
   const [type, setType] = useState("");
   const [pay, setPay] = useState("");

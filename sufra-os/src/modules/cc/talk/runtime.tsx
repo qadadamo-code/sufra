@@ -1,5 +1,5 @@
 /**
- * The Cost Control radio runtime (Saqr 2026-11-25): runs only for an employee management allowed.
+ * The Cost Control radio runtime: runs only for an employee management allowed.
  *   - every incoming message: a sound, the message at the top of the screen, and a phone/laptop notification
  *   - مباشر (live): voice plays at once and the floating mic talks straight to the last person or group, like a
  *     walkie-talkie; otherwise the mic opens /radio and the message waits there
@@ -22,7 +22,7 @@ import { useOpsSettings } from "@/modules/ops/settings";
 import { maySend, radioLive } from "../radio/access";
 import { useMyRadio } from "./useRadio";
 
-const LAST_KEY = "westeros.radio.last";
+const LAST_KEY = "sufra.radio.last";
 export const lastChannel = (): string | null => {
   try {
     return localStorage.getItem(LAST_KEY);
@@ -122,7 +122,7 @@ function On() {
     window.addEventListener("pointerdown", askNotifications, { once: true });
     return () => window.removeEventListener("pointerdown", askNotifications);
   }, []);
-  // لاسلكي والموبايل مقفول (Saqr 2026-12-03): this phone gets a push for every message to it, even locked;
+  // لاسلكي والموبايل مقفول: this phone gets a push for every message to it, even locked;
   // and every message sent from here is pushed to the receivers' phones
   const subbed = useRef(false);
   useEffect(() => {
@@ -225,8 +225,8 @@ function On() {
   );
 }
 
-/** إخفاء أيقونة اللاسلكي (Saqr 2026-12-07): زرار x صغير بيخفيها على الجهاز ده، وبترجع من شاشة اللاسلكي */
-const HIDE_KEY = "westeros.radio-fab-hidden";
+/** إخفاء أيقونة اللاسلكي: زرار x صغير بيخفيها على الجهاز ده، وبترجع من شاشة اللاسلكي */
+const HIDE_KEY = "sufra.radio-fab-hidden";
 export function fabHidden() {
   try {
     return localStorage.getItem(HIDE_KEY) === "1";
@@ -241,21 +241,21 @@ export function setFabHidden(v: boolean) {
   } catch {
     /* storage blocked */
   }
-  window.dispatchEvent(new Event("westeros-radio-fab"));
+  window.dispatchEvent(new Event("sufra-radio-fab"));
 }
 export function useFabHidden() {
   const [h, setH] = useState(fabHidden);
   useEffect(() => {
     const f = () => setH(fabHidden());
-    window.addEventListener("westeros-radio-fab", f);
+    window.addEventListener("sufra-radio-fab", f);
     window.addEventListener("storage", f);
-    return () => (window.removeEventListener("westeros-radio-fab", f), window.removeEventListener("storage", f));
+    return () => (window.removeEventListener("sufra-radio-fab", f), window.removeEventListener("storage", f));
   }, []);
   return h;
 }
 
-/** أيقونة اللاسلكي حرة (Saqr 2026-12-04): dragged by its handle anywhere on the screen; the spot is kept on this device */
-const FLOAT_KEY = "westeros.radio-fab";
+/** أيقونة اللاسلكي حرة: dragged by its handle anywhere on the screen; the spot is kept on this device */
+const FLOAT_KEY = "sufra.radio-fab";
 function FloatRadio({ children }: { children: React.ReactNode }) {
   const area = useRef<HTMLDivElement>(null);
   const controls = useDragControls();

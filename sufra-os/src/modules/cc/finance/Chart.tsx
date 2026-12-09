@@ -271,7 +271,7 @@ function MergeDialog({ fin, row, onClose }: { fin: Fin; row: FinAccount; onClose
       <div className="grid gap-3">
         <AccountSelect fin={fin} label="يدمج في الحساب" value={into} onChange={setInto} filter={(a) => a.type === row.type && a.id !== row.id} />
         <p className="text-[13.5px]">كل حركات الحساب (<span className="num">{lines}</span> سطر) تنتقل للحساب المختار، ثم يحذف الحساب <b>{row.name.ar}</b>. العملية تسجل في السجل.</p>
-        <label className="flex cursor-pointer items-center gap-2.5 text-[14px]"><input type="checkbox" className="size-4.5 accent-[var(--color-brand,#F8BB18)]" checked={sure} onChange={(e) => setSure(e.target.checked)} />متأكد من الدمج</label>
+        <label className="flex cursor-pointer items-center gap-2.5 text-[14px]"><input type="checkbox" className="size-4.5 accent-[var(--color-brand,#0d5a53)]" checked={sure} onChange={(e) => setSure(e.target.checked)} />متأكد من الدمج</label>
       </div>
     </Dialog>
   );

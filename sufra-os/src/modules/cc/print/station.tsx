@@ -1,6 +1,6 @@
 /**
- * محطة الطباعة (Saqr 2026-11-25): one device in the restaurant (Windows PC or Android tablet) runs a small program
- * (westeros-print-station.bat / westeros-station.sh, from التشغيل > اعدادات التشغيل). It runs in the background with no
+ * محطة الطباعة: one device in the restaurant (Windows PC or Android tablet) runs a small program
+ * (sufra-print-station.bat / sufra-station.sh, from التشغيل > اعدادات التشغيل). It runs in the background with no
  * screen: it takes the branch's print jobs with its station key and sends their bytes to the printer's IP.
  * The device asking for a print draws it (receipts, stickers); an open cashier screen draws kitchen tickets and the jobs a
  * phone could not draw (see renderer.tsx). The program also listens on localhost:17777 for linking and test prints.
@@ -16,7 +16,7 @@ import { KitchenTicketView, SAMPLE_TICKET, type KitchenTicketData } from "./Kitc
 import { nodeToCanvas, pixelsOf } from "./render";
 
 export const HELPER = "http://localhost:17777";
-export const STATION_FILE = "westeros-print-station.bat";
+export const STATION_FILE = "sufra-print-station.bat";
 
 export async function pingHelper(): Promise<boolean> {
   try {
@@ -66,7 +66,7 @@ export async function stickerBytes(p: StickerPayload): Promise<Uint8Array[]> {
   return out;
 }
 
-/* ───────── the station in the background (Saqr 2026-11-25) ───────── */
+/* ───────── the station in the background ───────── */
 
 /** the Supabase client behind the repo (null for the demo/local data) */
 export const clientOf = (db: Db): SupabaseClient | null => (db.repo as unknown as { client?: SupabaseClient }).client ?? null;
@@ -138,7 +138,7 @@ export async function queuePrint(db: Db, job: { printer: PrinterDef; kind: Print
   });
 }
 
-/** any printable page (تقرير X/Z, Saqr 2026-12-04 23:45) straight to the station's printer; throws when this browser cannot draw it */
+/** any printable page straight to the station's printer; throws when this browser cannot draw it */
 export async function queueNodePrint(db: Db, printer: PrinterDef, node: ReactNode, by: string | null) {
   if (!canDraw) throw new Error("cannot draw here");
   const bytes = escpos(mono(await nodeToCanvas(node, dotsFor(printer.paper))));

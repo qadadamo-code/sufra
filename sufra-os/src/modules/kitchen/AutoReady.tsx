@@ -1,8 +1,8 @@
 /**
  * Runs on every open screen of the restaurant (writing twice from two screens is harmless):
- *  - نظام طابعات المطبخ (Saqr 2026-11-26): a line whose time is up is marked ready by itself (the kitchen has no one
+ *  - نظام طابعات المطبخ: a line whose time is up is marked ready by itself (the kitchen has no one
  *    tapping a screen).
- *  - شاشة المطبخ التفاعلية (Saqr 2026-11-27): a line still not ready `kitchenReviewMin` minutes after send goes to
+ *  - شاشة المطبخ التفاعلية: a line still not ready `kitchenReviewMin` minutes after send goes to
  *    «مراجعة» (review.ts).
  * Only the lines of the signed-in branch's orders.
  */

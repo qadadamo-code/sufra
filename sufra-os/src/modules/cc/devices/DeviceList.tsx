@@ -1,5 +1,5 @@
 /**
- * قائمة الأجهزة في كل خانة من اعدادات التشغيل (Saqr 2026-12-08): جدول بفلتر النوع والفرع، «جهاز جديد»، والضغط على
+ * قائمة الأجهزة في كل خانة من اعدادات التشغيل: جدول بفلتر النوع والفرع، «جهاز جديد»، والضغط على
  * أي جهاز يفتح إعداداته (الاسم، الفرع، النوع، الكود، طابعة الفواتير بتاعته، إقفال اليوم والصندوق للكاشير الرئيسي).
  * الجهاز اللي بيتعمل من هنا بيستنى الجهاز الحقيقي يختاره من القائمة أول ما يتفتح.
  */
@@ -24,7 +24,7 @@ import { StationPanel } from "../print/StationPanel";
 import { DeviceReport } from "./DevicesCard";
 import { askRegister, bindDevice, defineDevice, DEVICE_KINDS, deviceOf, kindLabel, nextCode, PRINTS_RECEIPTS, setDevice, thisDeviceId, useDevices, type DeviceKind } from "./model";
 
-/** الإعدادات المطلوبة عشان الجهاز يشتغل صح (Saqr 2026-12-08: علامة حمرا مع السبب) */
+/** الإعدادات المطلوبة عشان الجهاز يشتغل صح */
 function deviceIssues(x: { kind: DeviceKind; branchId: string | null; code: string | null; printer: { ip?: string } | null; stationOn: boolean; hasBox: boolean | null }): string[] {
   const out: string[] = [];
   if (!x.branchId) out.push("مالوش فرع");
@@ -211,7 +211,7 @@ function DeviceDialog({ settings, row, kinds, readOnly, onClose, onCreated }: { 
   const bset = savedPrintOf(lists, branch);
   const [dayHour, setDayHour] = useState<string>(bset.dayAutoHour == null ? "" : String(bset.dayAutoHour));
   const [dayBlock, setDayBlock] = useState(!!bset.dayBlockOpen);
-  // محطة الطباعة على الجهاز ده + تنبيه وقوفها (Saqr 2026-12-09)
+  // محطة الطباعة على الجهاز ده + تنبيه وقوفها
   const [host, setHost] = useState(!!row && bset.stationHostId === row.id);
   const [hostAsk, setHostAsk] = useState(false);
   const oldHost = bset.stationHostId && bset.stationHostId !== row?.id ? bset.stationHostId : null;
@@ -373,7 +373,7 @@ function DeviceDialog({ settings, row, kinds, readOnly, onClose, onCreated }: { 
           <section className="grid gap-3 rounded-2xl border border-line p-3">
             <Head title="محطة الطباعة" help={`جهاز واحد في الفرع عليه محطة الطباعة، وهو اللي بيطبع شغل كل الأجهزة على الطابعات بالـ IP. أول ما الجهاز ده يتفتح بيطلب تنزيل المحطة لو مش متثبتة عليه، والأجهزة التانية ما بتطلبش. لو غيرت الجهاز، فعّلها على الجهاز الجديد وهو اللي هيطلب التنزيل.${bset.stationHostId && bset.stationHostId !== row.id ? " المحطة دلوقتي متحددة على جهاز تاني في الفرع، ولو فعلتها هنا هتتنقل للجهاز ده." : ""}`} />
             <Switch checked={host} onChange={(v) => (v && oldHost ? setHostAsk(true) : setHost(v))} label="محطة الطباعة على الجهاز ده" />
-            {/* محطة واحدة بس في الفرع (Saqr 2026-12-09 18:20): جهاز تاني معرف كمحطة؟ احذفها منه أو إلغاء */}
+            {/* محطة واحدة بس في الفرع: جهاز تاني معرف كمحطة؟ احذفها منه أو إلغاء */}
             <Dialog open={hostAsk} onClose={() => setHostAsk(false)} size="sm" title="فيه محطة طباعة في الفرع" description={`الجهاز «${oldHostName}» معرّف كمحطة الطباعة في الفرع ده. الفرع فيه محطة واحدة بس.`}>
               <div className="grid gap-2">
                 <Button block onClick={() => { setHost(true); setHostAsk(false); }}>احذف المحطة من «{oldHostName}» وخليها على الجهاز ده</Button>
@@ -426,7 +426,7 @@ function DeviceDialog({ settings, row, kinds, readOnly, onClose, onCreated }: { 
   );
 }
 
-/** طابعة احتياطية (Saqr 2026-12-09): لو الطابعة دي ما طبعتش في المدة دي، الشغل بيتحول للاحتياطية لوحده */
+/** طابعة احتياطية: لو الطابعة دي ما طبعتش في المدة دي، الشغل بيتحول للاحتياطية لوحده */
 export function BackupPicker({ printers, value, onChange, sec, onSec }: { printers: { id: string; name: string }[]; value: string; onChange: (v: string) => void; sec: string; onSec: (v: string) => void }) {
   return (
     <div className="grid gap-3 sm:grid-cols-2">

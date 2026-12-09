@@ -399,7 +399,7 @@ for (const p of src.places) {
   const nm = names(t)
   if (!hotel && [nm.en, nm.ar].some((x) => NON_FOOD.test(x)) && !t.cuisine) { dropped.nonFood++; continue }
   if (!hotel && [nm.en, nm.ar].some((x) => FOOD_COURT.test(x))) { dropped.nonFood++; continue }
-  if (hotel && (NON_HOTEL.test(`${nm.en} ${nm.ar}`) || JUNK_STAY.test(nm.en) || JUNK_STAY.test(nm.ar) || (t.tourism !== 'hotel' && !STAY_WORD.test(`${nm.en} ${nm.ar}`)))) { dropped.nonFood++; continue }
+  if (hotel && (NON_HOTEL.test(`${nm.en} ${nm.ar}`) || JUNK_STAY.test(nm.en) || JUNK_STAY.test(nm.ar) || (!STAY_WORD.test(`${nm.en} ${nm.ar}`) && (t.tourism !== 'hotel' || !(t.stars || t.website || t['contact:website'] || t.phone || t['contact:phone'] || t.wikidata))))) { dropped.nonFood++; continue }
   if (nm.ar.length < 2 || /^\d+$/.test(nm.en)) { dropped.nameless++; continue }
   if (!hotel) {
     // Egyptian places only: international food/coffee chains are out (hotels may be international chains)

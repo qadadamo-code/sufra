@@ -1,5 +1,5 @@
 /**
- * بوابة الجهاز (Saqr 2026-12-04): لما «الكاشير يفتح على الأجهزة المسجلة بس» شغال، الجهاز اللي مش متسجل بيطلب التسجيل
+ * بوابة الجهاز: لما «الكاشير يفتح على الأجهزة المسجلة بس» شغال، الجهاز اللي مش متسجل بيطلب التسجيل
  * ويستنى موافقة المدير. جهاز الكول سنتر بيروح لشاشة الكول سنتر، وجهاز الكاشير الرئيسي بياخد كود الفواتير بتاعه.
  */
 import { useEffect, useState, type ReactNode } from "react";
@@ -13,11 +13,12 @@ import { listsOf } from "../lib";
 import { printOf } from "../print/setup";
 import { askRegister, bindDevice, DEVICE_KINDS, deviceOf, kindLabel, useDevices, useThisDevice, type DeviceKind } from "./model";
 import { useApproval } from "@/auth/approval";
+import { backendConfig } from "@/data";
 
 type Where = "pos" | "callcenter" | "kitchen" | "kiosk";
 const HOME: Partial<Record<DeviceKind, string>> = { callcenter: "/callcenter", kitchen: "/kitchen", kiosk: "/kiosk" };
 
-// الإدارة بس (المالك والأدمن) تسجيلها بيتوافق عليه على طول؛ أي حد تاني طلبه بيستنى الموافقة (Saqr 2026-12-04 19:23)
+// الإدارة بس (المالك والأدمن) تسجيلها بيتوافق عليه على طول؛ أي حد تاني طلبه بيستنى الموافقة
 const isManager = (role: string | null | undefined) => role === "owner" || role === "admin";
 
 /** where: the screen being opened (the cashier, or the call center) */
@@ -25,9 +26,9 @@ export function DeviceGate({ where, children }: { where: Where; children: ReactN
   const me = useThisDevice();
   const settings = useLive("mfgSettings").data[0] ?? null;
   const lists = listsOf(settings);
-  // تسجيل جهاز الكاشير والكشك والكول سنتر إجباري (Saqr 2026-12-04 19:27-19:35)
+  // تسجيل جهاز الكاشير والكشك والكول سنتر إجباري
   const { branchId, switchBranch, branches } = useSession();
-  // المطبخ: إجباري في نظام شاشة KDS بس؛ في نظام الطابعات الشاشة للعرض وتفتح على أي جهاز (Saqr 2026-12-04 19:34-19:35)
+  // المطبخ: إجباري في نظام شاشة KDS بس؛ في نظام الطابعات الشاشة للعرض وتفتح على أي جهاز
   const only = where === "kitchen" ? !printOf(lists, branchId).kitchenPrint : true;
   const d = me.active ? me.data : null;
   // the device works at its own branch
@@ -52,8 +53,8 @@ export function DeviceGate({ where, children }: { where: Where; children: ReactN
   // كل جهاز بيروح لشاشته: الكول سنتر لشاشة الكول سنتر، وجهاز المطبخ للمطبخ (لما قفل الأجهزة شغال)
   if (where === "pos" && d && HOME[d.deviceKind]) return <Navigate to={HOME[d.deviceKind]!} replace />;
   if (where === "callcenter" && d && d.deviceKind !== "callcenter") return <Navigate to={HOME[d.deviceKind] ?? "/pos"} replace />;
-  // تسجيل الجهاز من شاشته (Saqr 2026-12-04 19:14): من غير قفل، الجهاز اللي مش متسجل بيشوف زرار «سجّل الجهاز ده» فوق
-  // جهاز طلب التسجيل أو اتوقف: ما يفتحش لحد ما الإدارة توافق، حتى لو القفل مش شغال (Saqr 2026-12-04 19:23)
+  // تسجيل الجهاز من شاشته: من غير قفل، الجهاز اللي مش متسجل بيشوف زرار «سجّل الجهاز ده» فوق
+  // جهاز طلب التسجيل أو اتوقف: ما يفتحش لحد ما الإدارة توافق، حتى لو القفل مش شغال
   if (!d && (me.row?.status === "pending" || me.row?.status === "off")) return <Register where={where} />;
   if (!only) return <>{!d && !me.loading && where !== "kitchen" ? <RegisterBar where={where} status={me.row?.status ?? null} name={me.data?.name ?? ""} /> : null}{children}</>;
   if (where === "kiosk") {
@@ -110,9 +111,10 @@ function Register({ where, inline = false, onDone }: { where: Where; inline?: bo
   const tills = branches.filter((b) => !b.isCentral);
   const [branch, setBranch] = useState(branchId && tills.some((b) => b.id === branchId) ? branchId : tills[0]?.id ?? "");
   const [busy, setBusy] = useState(false);
-  const boss = isManager(staff?.role);
+  // the demo (no backend configured: everything in this browser) registers any device at once, so every role can try the till
+  const boss = isManager(staff?.role) || backendConfig().kind === "local";
   const approve = useApproval();
-  // الأجهزة المعرّفة من اعدادات التشغيل ولسه ما اتربطتش (Saqr 2026-12-08): الجهاز يختار نفسه منها
+  // الأجهزة المعرّفة من اعدادات التشغيل ولسه ما اتربطتش: الجهاز يختار نفسه منها
   const defined = rows.filter((r) => r.status === "active" && deviceOf(r).unbound && kinds.includes(deviceOf(r).deviceKind));
   const [pick, setPick] = useState("");
   const bName = (id: string | null) => branches.find((b) => b.id === id)?.name.ar ?? "";

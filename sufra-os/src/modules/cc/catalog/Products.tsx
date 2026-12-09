@@ -199,7 +199,7 @@ function ProductDialog({ product, cc, readOnly, onClose }: { product: MfgProduct
   }));
   const [busy, setBusy] = useState(false);
   const set = (p: Partial<typeof d>) => setD((x) => ({ ...x, ...p }));
-  // أسئلة طريقة التصنيع (Saqr 2026-11-28): an older product starts from the old constants it followed
+  // أسئلة طريقة التصنيع: an older product starts from the old constants it followed
   const [setup, setSetup] = useState<Required<Omit<MfgMethodSetup, "cuts">> & { cuts: MfgCut[] }>(() => {
     const r = setupOf(product ?? { setup: null, category: d.category }, prod.settings, prod.categories);
     return { rawItemId: r.rawItemId, burger: r.burger, cuts: r.cuts.map(({ id, stockItemId, fatGramsPerKg }) => ({ id, stockItemId, fatGramsPerKg })), fatItemId: r.fatItemId, minceItemId: r.minceItemId };
@@ -275,7 +275,7 @@ function ProductDialog({ product, cc, readOnly, onClose }: { product: MfgProduct
   );
 }
 
-/** أسئلة طريقة التصنيع على المنتج (Saqr 2026-11-28), instead of أنواع البرجر وتعريف اللحوم in the constants */
+/** أسئلة طريقة التصنيع على المنتج, instead of أنواع البرجر وتعريف اللحوم in the constants */
 function MethodQuestions({ cc, method, category, selfStockId, setup, onChange }: {
   cc: Cc; method: "chicken" | "burger"; category: string; selfStockId?: string;
   setup: { rawItemId: string | null; burger: "beef" | "chicken"; cuts: MfgCut[]; fatItemId: string | null; minceItemId: string | null };

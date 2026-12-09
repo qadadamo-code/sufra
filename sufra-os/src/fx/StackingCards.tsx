@@ -1,4 +1,4 @@
-// Adapted for Westeros from the 21st.dev component "Scroll stacking cards / Project Deck" (Aakash Mehra):
+// Adapted for Sufra from the 21st.dev component "Scroll stacking cards / Project Deck" (Aakash Mehra):
 // a scroll-dealt deck. Each card rises from below leaning toward you and out of focus, flattens as it lands,
 // and the cards beneath lean back, sink and dim. The corner is cut away to hold the card's name and price.
 import { useRef, type ReactNode } from "react";

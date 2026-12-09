@@ -1,6 +1,6 @@
 import { Car, Footprints, Heart, Star, Tag } from "lucide-react";
 import { motion, useReducedMotion } from "motion/react";
-import { areaName, cuisineName, hasGoogle, type Restaurant } from "@/lib/data";
+import { areaName, hasGoogle, isHotel, kindLabel, type Restaurant } from "@/lib/data";
 import { fmtKm, haversineKm, travel } from "@/lib/geo";
 import { fmtTime, openState } from "@/lib/hours";
 import { useLang } from "@/lib/i18n";
@@ -9,6 +9,7 @@ import { navigate } from "@/lib/router";
 import { toggleFavourite, useAccount, useHome } from "@/lib/store";
 import { cn } from "@/lib/utils";
 import { Photo } from "./Photo";
+import { HotelStars, photoCredit, PlaceLogo } from "./PlaceBits";
 
 export function OpenBadge({ r, now, className, long = false }: { r: Restaurant; now: Date; className?: string; long?: boolean }) {
   const { L, lang } = useLang();
@@ -130,22 +131,26 @@ export function OfferBadge({ r, className }: { r: Restaurant; className?: string
 export function RestaurantCard({ r, now, layout = "grid", className, eager }: { r: Restaurant; now: Date; layout?: "grid" | "list" | "rail"; className?: string; eager?: boolean }) {
   const { L, lang } = useLang();
   const href = `#/r/${r.slug}`;
+  const hotel = isHotel(r);
   if (layout === "list") {
     return (
       <a href={href} className={cn("group flex gap-3 rounded-2xl border bg-card p-2.5 transition-shadow hover:shadow-sf focus-visible:shadow-sf sm:gap-4", className)}>
         <div className="relative w-28 shrink-0 sm:w-40">
-          <Photo k={r.cover} label={r[lang]} className="aspect-[4/3] rounded-xl" eager={eager} />
+          <Photo k={r.cover} src={r.photos?.[0]?.url} credit={r.photos?.[0] ? photoCredit(r.photos[0]) : null} label={r[lang]} className="aspect-[4/3] rounded-xl" eager={eager} />
           {r.isNew ? <span className="absolute start-1.5 top-1.5 rounded-full bg-primary px-2 py-0.5 text-[11px] font-semibold text-primary-foreground">{L("جديد", "New")}</span> : null}
         </div>
         <div className="flex min-w-0 flex-1 flex-col gap-1 py-0.5">
           <div className="flex items-start justify-between gap-2">
-            <h3 className="truncate text-[17px] font-semibold">{r[lang]}</h3>
-            <PriceLevel level={r.price} className="shrink-0" />
+            <h3 className="flex min-w-0 items-center gap-1.5 text-[17px] font-semibold">
+              {r.logo ? <PlaceLogo r={r} size={22} /> : null}
+              <span className="truncate">{r[lang]}</span>
+            </h3>
+            {hotel ? <HotelStars stars={r.stars} className="shrink-0" /> : <PriceLevel level={r.price} className="shrink-0" />}
           </div>
           <p className="truncate text-[13px] text-muted-foreground">
-            {cuisineName(r.cuisine, lang)} · {areaName(r.area, lang)}
+            {hotel ? kindLabel({ ...r, stars: null }, lang) : kindLabel(r, lang)} · {areaName(r.area, lang)}
           </p>
-          <OpenBadge r={r} now={now} />
+          {hotel ? null : <OpenBadge r={r} now={now} />}
           <div className="mt-auto flex flex-wrap items-center gap-x-3 gap-y-1">
             <Ratings r={r} />
             <Distance r={r} compact />
@@ -159,7 +164,7 @@ export function RestaurantCard({ r, now, layout = "grid", className, eager }: { 
     <div className={cn("group relative", layout === "rail" && "w-[78vw] max-w-[320px] sm:w-[300px]", className)}>
     <a href={href} className="block rounded-[22px] focus-visible:outline-offset-4">
       <div className="relative">
-        <Photo k={r.cover} label={r[lang]} className="aspect-[4/3] rounded-[20px]" imgClassName="transition-transform duration-700 ease-[cubic-bezier(.16,1,.3,1)] group-hover:scale-[1.04]" eager={eager} />
+        <Photo k={r.cover} src={r.photos?.[0]?.url} credit={r.photos?.[0] ? photoCredit(r.photos[0]) : null} label={r[lang]} className="aspect-[4/3] rounded-[20px]" imgClassName="transition-transform duration-700 ease-[cubic-bezier(.16,1,.3,1)] group-hover:scale-[1.04]" eager={eager} />
         <div className="absolute inset-x-2.5 top-2.5 flex items-start justify-between gap-2">
           <div className="flex min-w-0 flex-col items-start gap-1.5">
             {r.isNew ? <span className="rounded-full bg-primary px-2.5 py-1 text-[12px] font-semibold text-primary-foreground">{L("جديد في سُفرة", "New on Sufra")}</span> : null}
@@ -169,14 +174,23 @@ export function RestaurantCard({ r, now, layout = "grid", className, eager }: { 
       </div>
       <div className="px-1 pt-3">
         <div className="flex items-start justify-between gap-2">
-          <h3 className="truncate text-[18px] font-semibold">{r[lang]}</h3>
-          <PriceLevel level={r.price} className="mt-1 shrink-0" />
+          <h3 className="flex min-w-0 items-center gap-2 text-[18px] font-semibold">
+            {r.logo ? <PlaceLogo r={r} size={26} /> : null}
+            <span className="truncate">{r[lang]}</span>
+          </h3>
+          {hotel ? <HotelStars stars={r.stars} className="mt-1 shrink-0" /> : <PriceLevel level={r.price} className="mt-1 shrink-0" />}
         </div>
         <p className="truncate text-[13px] text-muted-foreground">
-          {cuisineName(r.cuisine, lang)} · {areaName(r.area, lang)} · <span className="num">{r.avg}</span> {L("ج.م للفرد", "EGP pp")}
+          {hotel ? kindLabel({ ...r, stars: null }, lang) : kindLabel(r, lang)} · {areaName(r.area, lang)}
+          {hotel ? null : (
+            <>
+              {" · "}
+              <span className="num">{r.avg}</span> {L("ج.م للفرد", "EGP pp")}
+            </>
+          )}
         </p>
         <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1">
-          <OpenBadge r={r} now={now} />
+          {hotel ? <span className="text-[13px] text-muted-foreground">{r.phone ? <span className="num" dir="ltr">{r.phone}</span> : r.website ? L("ليه موقع رسمي", "Has a website") : L("فندق", "Hotel")}</span> : <OpenBadge r={r} now={now} />}
         </div>
         <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
           <Ratings r={r} />

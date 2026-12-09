@@ -15,7 +15,7 @@ import { listsOf } from "../lib";
 import { inStep, modFieldsOf, partsOf, sideOptionsOf, withSideOptionsFor, type OptPart, type SideOpt } from "./sideOptions";
 import { OptionPartsDialog } from "./OptionParts";
 
-/** الإضافات لكل فرع (Saqr 2026-11-28): `mods` are the branch's options only, so a change stays in that branch */
+/** الإضافات لكل فرع: `mods` are the branch's options only, so a change stays in that branch */
 export function SideOptions({ readOnly, mods, items, branchId, main }: { readOnly: boolean; mods: Modifier[]; items: MenuItem[]; branchId: string | null; main: string | null }) {
   const db = useDb();
   const { toast } = useToast();
@@ -23,7 +23,7 @@ export function SideOptions({ readOnly, mods, items, branchId, main }: { readOnl
   const lists = listsOf(settings);
   const list = sideOptionsOf(lists, branchId, main);
   const [d, setD] = useState<{ name: string; nameAr: string; price: string; price2: string; price3: string; parts: OptPart[] }>({ name: "", nameAr: "", price: "0", price2: "", price3: "", parts: [] });
-  // مكونات الخيار (Saqr 2026-12-03): the option whose parts are open ("new" = the add row)
+  // مكونات الخيار: the option whose parts are open ("new" = the add row)
   const [partsFor, setPartsFor] = useState<SideOpt | "new" | null>(null);
   const [q, setQ] = useState("");
   const [drop, setDrop] = useState<SideOpt | null>(null);
@@ -128,7 +128,7 @@ export function SideOptions({ readOnly, mods, items, branchId, main }: { readOnl
             ))}
           </tbody>
         </table>
-        {!rows.length ? <EmptyState compact title="مافيش خيارات إضافية" body="بتتملى لوحدها لما تستورد المنيو من Bonbell، أو ضيفها من هنا." /> : null}
+        {!rows.length ? <EmptyState compact title="مافيش خيارات إضافية" body="ضيف الخيارات الإضافية من هنا (إكسترا جبنة، صوص زيادة …) واربطها بمجموعات الخيارات." /> : null}
       </div>
       <OptionPartsDialog open={!!partsFor} readOnly={readOnly} items={items}
         title={partsFor === "new" ? d.nameAr || d.name || "خيار جديد" : partsFor ? partsFor.nameAr || partsFor.name : ""}
@@ -145,7 +145,7 @@ export function SideOptions({ readOnly, mods, items, branchId, main }: { readOnl
   );
 }
 
-/** صورة الخيار الإضافي (Saqr 2026-12-02): الخيار المربوط بصنف رئيسي بياخد صورة الصنف، والباقي تتحطله صورة هنا وبتظهر للكاشير */
+/** صورة الخيار الإضافي: الخيار المربوط بصنف رئيسي بياخد صورة الصنف، والباقي تتحطله صورة هنا وبتظهر للكاشير */
 function OptImage({ o, items, onChange }: { o: SideOpt; items: MenuItem[]; onChange?: (v: string | null) => void }) {
   const file = useRef<HTMLInputElement>(null);
   const { toast } = useToast();

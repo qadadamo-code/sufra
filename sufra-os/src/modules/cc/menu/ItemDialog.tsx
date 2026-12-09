@@ -31,7 +31,7 @@ export function ItemDialog({ item, cats, items = [], defaultCat, sort, onClose, 
     en: item?.name.en ?? "",
     price: item ? String(item.price / UNITS_PER_MAJOR) : "",
     pct: item && item.price && item.discount ? String(Math.round((item.discount / item.price) * 1000) / 10) : "0",
-    // الخصم بالقيمة أو بالنسبة (Saqr 2026-12-04 19:57): على السعر 1 بس
+    // الخصم بالقيمة أو بالنسبة: على السعر 1 بس
     discKind: "pct" as "pct" | "amount",
     discAmt: item?.discount ? String(item.discount / UNITS_PER_MAJOR) : "",
     prep: String(item?.prepMinutes ?? 15),
@@ -130,14 +130,14 @@ export function ItemDialog({ item, cats, items = [], defaultCat, sort, onClose, 
             })}
           </div>
         </div>
-        {/* «أصناف داخل الصنف» اتلغت (Saqr 2026-12-02): البوكس بيتعمل بمجموعة خيارات، والخيار الإضافي مربوط بالصنف الرئيسي */}
+        {/* «أصناف داخل الصنف» اتلغت: البوكس بيتعمل بمجموعة خيارات، والخيار الإضافي مربوط بالصنف الرئيسي */}
         {d.comboOf.length ? (
           <div className="grid gap-2 rounded-xl border border-warn/50 bg-warn-soft px-3 py-2 text-[13px]">
             <span>الصنف ده متعرّف بالطريقة القديمة («أصناف داخل الصنف»: {d.comboOf.map((c) => items.find((x) => x.id === c.itemId)?.name.ar ?? "—").join("، ")}). الطريقة دي اتلغت: اعمل مجموعة خيارات فيها خيارات إضافية مربوطة بالأصناف دي، وبعدين شيلها من هنا.</span>
             <div><Button size="sm" variant="soft" icon={<Trash2 />} onClick={() => set({ comboOf: [] })}>شيل الأصناف القديمة</Button></div>
           </div>
         ) : null}
-        {/* كل زرار في كارت لوحده علشان ما يدخلوش في بعض (Saqr 2026-12-03) */}
+        {/* كل زرار في كارت لوحده علشان ما يدخلوش في بعض */}
         <div className="grid gap-2 sm:grid-cols-2">
           <div className="rounded-xl border border-line px-3"><Switch checked={d.active} onChange={(active) => set({ active })} label="ظاهر" description="الصنف المخفي ما بيظهرش للكاشير" /></div>
           <div className="rounded-xl border border-line px-3"><Switch checked={d.recommended} onChange={(recommended) => set({ recommended })} label="مميز" description="بيظهر في المميزة عند الكاشير" /></div>

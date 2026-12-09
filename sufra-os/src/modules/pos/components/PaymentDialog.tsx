@@ -37,8 +37,8 @@ function useTenderOpts(plain: PaymentMethod[], channelId: string | null): Tender
   const fs = useLive("finSettings").data[0];
   const { branchId } = useSession();
   return useMemo(() => {
-    // كل فرع له طرق دفع خاصة بيه (Saqr 2026-11-24)
-    // وكل قناة بيع ليها طرق الدفع بتاعتها والطريقة الافتراضية (Saqr 2026-12-04, طلبات)
+    // كل فرع له طرق دفع خاصة بيه
+    // وكل قناة بيع ليها طرق الدفع بتاعتها والطريقة الافتراضية
     // a channel some methods are set for (طلبات) shows only those methods
     const here = activePayMethods(fs?.data, "sales").filter((m) => onInBranch(m, branchId));
     const own = channelId ? here.filter((m) => m.channelIds?.includes(channelId)) : [];
@@ -47,18 +47,18 @@ function useTenderOpts(plain: PaymentMethod[], channelId: string | null): Tender
   }, [fs, lang, plain, branchId, channelId]);
 }
 
-/** رسوم التوصيل على الفاتورة ولصالح مين (Saqr 2026-12-02) */
+/** رسوم التوصيل على الفاتورة ولصالح مين */
 export interface PayDelivery { fee: Units; party: Units; pct: number; to: "restaurant" | "driver" | "company" | "employees"; who: string; provider: string; mode: "daily" | "monthly" | "outside" }
 
 export function PaymentDialog({ open, onClose, check, payments, shares, tipsEnabled, delivery, busy, onTender, onVoid, onComplete, onLinkPaid, staff, credit, staffOff, channelId = null }: {
   /** قناة البيع: طرق الدفع بتاعتها بس، والافتراضية متحددة */
   channelId?: string | null;
   delivery?: PayDelivery | null;
-  /** الزبون موظف: «على حساب موظف» بيبعت للموظف يوافق من جهازه (Saqr 2026-12-04) */
+  /** الزبون موظف: «على حساب موظف» بيبعت للموظف يوافق من جهازه */
   staff?: { name: string; onAsk: (amount: Units) => void } | null;
-  /** الزبون يقبل حساب آجل: «آجل على حساب الزبون» بموافقة المدير (Saqr 2026-12-09) */
+  /** الزبون يقبل حساب آجل: «آجل على حساب الزبون» بموافقة المدير */
   credit?: { name: string; onAsk: (amount: Units) => void } | null;
-  /** خصم الموظف على الدفع بأي طريقة (Saqr 2026-12-09): on = متطبق على الفاتورة */
+  /** خصم الموظف على الدفع بأي طريقة: on = متطبق على الفاتورة */
   staffOff?: { name: string; pct: number; meal: Units; amount: Units; on: boolean; onToggle: () => void } | null;
   open: boolean;
   onClose: () => void;
@@ -279,7 +279,7 @@ export function PaymentDialog({ open, onClose, check, payments, shares, tipsEnab
 
           {method === "customer" && credit ? (
             <div className="grid gap-3">
-              {/* جزء على الحساب والباقي بطريقة تانية (Saqr 2026-12-09) */}
+              {/* جزء على الحساب والباقي بطريقة تانية */}
               <p className="rounded-xl bg-primary-soft px-3 py-2 text-[13.5px] font-semibold text-primary">المبلغ ده بيتسجل آجل على حساب {credit.name} في الحسابات بعد موافقة المدير، والباقي (لو فيه) تدفعه بطريقة تانية.</p>
               <MoneyKeypad value={amount} onChange={setAmount} />
               <Button size="xl" variant="brass" block icon={<UserRound />} disabled={!due || busy || apply <= 0 || amount > due} onClick={() => credit.onAsk(apply as Units)}>آجل {formatMoney(apply, { lang })} · اطلب موافقة المدير</Button>
@@ -297,7 +297,7 @@ export function PaymentDialog({ open, onClose, check, payments, shares, tipsEnab
             {due ? (
               driverNet != null ? (
                 <>
-                  {/* تحصيل يومي كاش (Saqr 2026-12-03): الصافي اللي بيتحصل من المندوب بعد خدمته؛ الفاتورة بتتسجل كاملة والخدمة بتتخصم من كاش الوردية */}
+                  {/* تحصيل يومي كاش: الصافي اللي بيتحصل من المندوب بعد خدمته؛ الفاتورة بتتسجل كاملة والخدمة بتتخصم من كاش الوردية */}
                   {L("خد من المندوب", "Take from the driver")} {formatMoney(driverNet, { lang })}
                 </>
               ) : (
@@ -323,11 +323,11 @@ export function PaymentDialog({ open, onClose, check, payments, shares, tipsEnab
 }
 
 /**
- * توزيع الدفع (Mohammed 2026-11-23): the guest pays the bill with more than one method at once, e.g. 790 = 500 cash + 290 card.
+ * توزيع الدفع: the guest pays the bill with more than one method at once, e.g. 790 = 500 cash + 290 card.
  * Each part is taken as its own payment, so the receipt lists every method and its amount.
  */
 const SPLIT_METHODS: PaymentMethod[] = ["cash", "card", "wallet", "instapay"];
-function SplitTender({ due, busy, onTender, channelId, account = null }: { due: Units; busy: boolean; onTender: (t: TenderInput) => Promise<void>; channelId: string | null; /** على حساب الموظف / آجل الزبون: takes what the other methods leave (Saqr 2026-12-09) */ account?: { label: string; onAsk: (amount: Units) => void } | null }) {
+function SplitTender({ due, busy, onTender, channelId, account = null }: { due: Units; busy: boolean; onTender: (t: TenderInput) => Promise<void>; channelId: string | null; /** على حساب الموظف / آجل الزبون: takes what the other methods leave */ account?: { label: string; onAsk: (amount: Units) => void } | null }) {
   const { L, lang } = useT();
   const opts = useTenderOpts(SPLIT_METHODS, channelId);
   const [open, setOpen] = useState(false);
@@ -388,7 +388,7 @@ function SplitTender({ due, busy, onTender, channelId, account = null }: { due: 
   );
 }
 
-/** رسوم التوصيل لصالح مين، والمندوب بيحاسب على كام حسب طريقة التحصيل (Saqr 2026-12-02، 8:56 و 8:59 و 9:25) */
+/** رسوم التوصيل لصالح مين، والمندوب بيحاسب على كام حسب طريقة التحصيل */
 function DeliveryShare({ d, cash, due }: { d: PayDelivery; cash: boolean; due: Units }) {
   const { L, lang } = useT();
   const f = (u: number) => formatMoney(u as Units, { lang });

@@ -14,7 +14,7 @@ import { receiptZatca } from "@/lib/zatca/receipt";
 import type { ZatcaInvoiceRow } from "@/lib/zatca/model";
 
 export function useMenu() {
-  // منيو منفصل لكل فرع (Saqr 2026-11-24): the cashier sells its own branch's menu
+  // منيو منفصل لكل فرع: the cashier sells its own branch's menu
   const { branchId } = useSession();
   const branchRows = useLive("branches").data;
   const main = mainBranchOf(branchRows);
@@ -30,7 +30,7 @@ export function useMenu() {
   }, [all, cats]);
   const groupsAll = useLive("modifierGroups", { orderBy: [{ field: "sort" }] }).data;
   const modsAll = useLive("modifiers", { orderBy: [{ field: "sort" }] }).data;
-  // مجموعة خيارات مخفية (Saqr 2026-12-04 21:01): بتختفي من كل الأصناف المربوطة بيها في الكاشير
+  // مجموعة خيارات مخفية: بتختفي من كل الأصناف المربوطة بيها في الكاشير
   const offGroups = listsOf(useLive("mfgSettings").data[0]).offGroups;
   const groups = useMemo(() => { const off = new Set(offGroups ?? []); return groupsAll.filter((g) => on(g) && !off.has(g.id)); }, [groupsAll, branchId, main, offGroups]); // eslint-disable-line react-hooks/exhaustive-deps
   const mods = useMemo(() => { const ids = new Set(groups.map((g) => g.id)); return modsAll.filter((m) => ids.has(m.groupId)); }, [modsAll, groups]);

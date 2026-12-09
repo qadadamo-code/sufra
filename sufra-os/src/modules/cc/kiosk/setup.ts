@@ -1,4 +1,4 @@
-/** الكشك (Saqr 2026-12-03): one setup per branch, inside the branch's printing setup (اعدادات التشغيل > الكشك). Pure. */
+/** الكشك: one setup per branch, inside the branch's printing setup (اعدادات التشغيل > الكشك). Pure. */
 import type { KioskSetup, MfgLists } from "@/data/types";
 import { loadRaw, saveRaw } from "@/lib/storage";
 import { printOf } from "../print/setup";
@@ -33,6 +33,6 @@ export const payChoices = (k: KioskSetup): ("cashier" | "card")[] => {
 };
 
 /* ── this device in kiosk mode (stays until the exit code) ── */
-const MODE_KEY = "westeros.kiosk-mode";
+const MODE_KEY = "sufra.kiosk-mode";
 export const kioskMode = (): boolean => loadRaw(MODE_KEY) === "1";
 export const setKioskMode = (on: boolean) => saveRaw(MODE_KEY, on ? "1" : null);

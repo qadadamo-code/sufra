@@ -1,5 +1,5 @@
 /**
- * الصلاحيات التفصيلية (Mohammed, 2026-11-21): for every screen and every tab inside it, a role allows or not
+ * الصلاحيات التفصيلية: for every screen and every tab inside it, a role allows or not
  * مشاهدة، إضافة، تعديل، حذف، استيراد، تصدير — only the actions the tab has.
  *
  * AREAS is the one list: a tab added here shows in the role dialog and is checked on its screen. A screen of the
@@ -49,12 +49,9 @@ const LISTED: Area[] = [
   { id: "constants", screen: "cc-constants", label: "ثوابت النظام", acts: ["view", "edit"] },
   { id: "print.station", screen: "cc-opsset", label: "محطة الطباعة", acts: ["view"], note: "تنزيل برنامج محطة الطباعة وفتح شاشة المحطة على كمبيوتر الطباعة." },
 
-  { id: "mfg.make", screen: "cc-mfg", label: "تصنيع صنف", acts: ["view", "add"] },
-  { id: "mfg.recipes", screen: "cc-mfg", label: "الوصفات", acts: ["view", "add", "edit", "delete"] },
-  { id: "mfg.log", screen: "cc-mfg", label: "سجل التشغيلات", acts: ["view", "delete", "export"], note: "الحذف: إلغاء التشغيلة." },
-  { id: "catalog.products", screen: "cc-mfg", was: "cc-catalog", label: "المنتجات المصنعة", acts: ALL },
-  { id: "catalog.sale", screen: "cc-mfg", was: "cc-catalog", label: "أصناف البيع", acts: ALL },
-  { id: "mfg.summary", screen: "cc-mfg", label: "ملخص التصنيع", acts: ["view"], summary: true },
+  { id: "mfg.recipes", screen: "cc-recipes", label: "الوصفات", acts: ["view", "add", "edit", "delete"] },
+  { id: "catalog.products", screen: "cc-recipes", was: "cc-catalog", label: "المنتجات المصنعة", acts: ALL },
+  { id: "catalog.sale", screen: "cc-recipes", was: "cc-catalog", label: "أصناف البيع", acts: ALL },
 
   { id: "users.list", screen: "cc-users", label: "المستخدمين", acts: ALL },
   { id: "users.roles", screen: "cc-users", label: "الأدوار", acts: ["view", "add", "edit", "delete"] },
@@ -91,7 +88,7 @@ const LISTED: Area[] = [
   { id: "hr.exit", screen: "cc-hr", label: "نهاية الخدمة", acts: ["view", "add", "edit", "delete", "export"] },
   { id: "hr.payslips", screen: "cc-hr", label: "قسائم الرواتب", acts: ["view", "add", "delete"], note: "الإضافة: نشر قسائم كشف رواتب للموظفين على صفحتهم." },
   { id: "hr.settings", screen: "cc-hr", label: "إعدادات الموارد البشرية", acts: ["view", "edit"] },
-  { id: "menu", screen: "cc-menu", label: "المنيو", acts: ["view", "add", "edit", "delete"], note: "الفئات والأصناف ومجموعات الخيارات وأسعارها، والاستيراد من Bonbell." },
+  { id: "menu", screen: "cc-menu", label: "المنيو", acts: ["view", "add", "edit", "delete"], note: "الفئات والأصناف ومجموعات الخيارات (الإضافات والملاحظات) وأسعارها." },
 
   { id: "pos", screen: "cc-pos", label: "الكاشير", acts: ["view"], note: "البيع والدفع والوردية. الخصومات والإلغاء بعد الإرسال بموافقة مدير." },
   { id: "pos.resend", screen: "cc-pos", label: "إعادة الإرسال للمطبخ", acts: ["view"], note: "الكاشير يقدر يبعت نفس الطلب للمطبخ أكتر من مرة من زرار ابعت، فتتطبع طلبية المطبخ تاني." },

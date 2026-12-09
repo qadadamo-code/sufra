@@ -1,5 +1,5 @@
 /**
- * طلب توريد — the flow Mohammed set on 2026-11-20:
+ * طلب توريد — the flow set on 2026-11-20:
  *   1. a branch employee asks (the branch is their workplace unless their role may choose it)
  *   2. the employees responsible for the products' kind (مواد خام / منتجات مصنعة, ticked on their role) are told,
  *      set the request قيد التنفيذ or مؤجل to another date, and type the quantity sent from a warehouse

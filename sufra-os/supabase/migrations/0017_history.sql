@@ -50,7 +50,7 @@ begin
     if tg_op = 'DELETE' and not exists (select 1 from restaurants r where r.id = rid) then return null; end if;
     insert into change_log (restaurant_id, table_name, row_id, op, before, after, actor_user, source)
     values (rid, tg_table_name, id_, left(tg_op, 1), b, a, auth.uid(),
-            coalesce(nullif(current_setting('westeros.source', true), ''), 'app'));
+            coalesce(nullif(current_setting('sufra.source', true), ''), 'app'));
   exception when others then
     null;
   end;
@@ -120,9 +120,9 @@ begin
   if exists (select 1 from change_log n where n.table_name = c.table_name and n.row_id = c.row_id and n.id > c.id) then
     raise exception 'newer change on the same record' using errcode = 'P0001';
   end if;
-  perform set_config('westeros.source', 'undo', true);
+  perform set_config('sufra.source', 'undo', true);
   perform public._revert_change(c);
-  perform set_config('westeros.source', '', true);
+  perform set_config('sufra.source', '', true);
   update change_log set undone_at = now() where id = c.id;
 end $$;
 
@@ -143,7 +143,7 @@ begin
   create temp table if not exists _restore_done (id bigint primary key) on commit drop;
   create temp table if not exists _restore_blocked (table_name text, row_id uuid, primary key (table_name, row_id)) on commit drop;
   truncate _restore_done;
-  perform set_config('westeros.source', 'restore', true);
+  perform set_config('sufra.source', 'restore', true);
   for g in
     select l.txid, max(l.id) as last from change_log l
     where l.restaurant_id = p_restaurant_id and l.created_at > p_ts and l.id <= top
@@ -180,7 +180,7 @@ begin
       if not progress then raise exception 'restore stopped: %', err using errcode = 'P0001'; end if;
     end loop;
   end loop;
-  perform set_config('westeros.source', '', true);
+  perform set_config('sufra.source', '', true);
   update change_log l set undone_at = now()
   where l.restaurant_id = p_restaurant_id and l.id <= top and l.undone_at is null and exists (select 1 from _restore_done d where d.id = l.id);
   return done;

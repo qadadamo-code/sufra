@@ -1,5 +1,5 @@
 /**
- * تفاصيل تقرير Z (Saqr 2026-12-06): كل طريقة دفع بمبيعاتها ومرتجعها، تطبيقات التوصيل (على الحساب وكاش)،
+ * تفاصيل تقرير Z: كل طريقة دفع بمبيعاتها ومرتجعها، تطبيقات التوصيل (على الحساب وكاش)،
  * رسوم التوصيل المحصّلة، والفواتير المفتوحة لكل نوع فاتورة.
  */
 import type { Check, Order, Receipt } from "@/data/types";
@@ -40,7 +40,7 @@ export function zDetail(
       const amt = Math.abs(t.amount);
       if (!amt) continue;
       if (ch?.app) {
-        // باسم طريقة الدفع المدخل (كاش طلبات، حساب طلبات…) (Saqr 2026-12-07)
+        // باسم طريقة الدفع المدخل (كاش طلبات، حساب طلبات…)
         const name = labelOf(t);
         const a = apps.get(name) ?? { name, onAccount: 0, cash: 0 };
         if (t.method === "cash") a.cash += sign * amt;

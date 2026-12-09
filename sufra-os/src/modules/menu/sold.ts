@@ -1,5 +1,5 @@
 /**
- * الأصناف الفرعية والأكثر طلباً (Mohammed 2026-11-23):
+ * الأصناف الفرعية والأكثر طلباً:
  * - a line sells its own item, plus every menu item inside it: the parts of a box (comboOf) and the options that are menu items
  *   (a Classic Beef chosen in a Duo Beef Box). Those ride on the line as modifiers with an itemId, so the invoice prints
  *   them under the main item and the sales of each item count them.
@@ -35,7 +35,7 @@ export function soldUnits(lines: Pick<OrderItem, "itemId" | "qty" | "modifiers" 
     if (l.status === "void") continue;
     at(l.itemId).direct += l.qty;
     for (const m of l.modifiers ?? []) {
-      // مكونات الخيار (Saqr 2026-12-03): each menu item inside the option, by its quantity
+      // مكونات الخيار: each menu item inside the option, by its quantity
       const parts = m.groupId !== COMBO_GROUP ? partsOf?.get(m.modifierId) : undefined;
       if (parts?.length) for (const p of parts) at(p.itemId).inside += l.qty * p.qty;
       else if (m.itemId) at(m.itemId).inside += l.qty;

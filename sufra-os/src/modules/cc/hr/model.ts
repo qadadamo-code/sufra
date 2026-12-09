@@ -1,5 +1,5 @@
 /**
- * الموارد البشرية (Mohammed, 2026-11-23): "كل خانة الها كل مزاياها وكل تفاصيلها، والقدرة على الحذف والتعديل والتطوير
+ * الموارد البشرية: "كل خانة الها كل مزاياها وكل تفاصيلها، والقدرة على الحذف والتعديل والتطوير
  * والإضافة على كل شيء من الإدارة". Every list the screens choose from lives in the settings row and is edited from
  * الإعدادات; every record is one hr_docs row told apart by `kind`. Pure rules only here (tested in model.test.ts).
  */
@@ -153,7 +153,7 @@ export interface FileData {
   employeeNo: string; probationEnd: string | null; empStatus: EmpStatus;
   phone: string; email: string; address: string; maritalStatus: string; children: number; education: string;
   bank: string; iban: string; skills: string; custom: Record<string, string>;
-  /** الشراء من المطعم على حسابه (Saqr 2026-12-04): modules/cc/staffbuy/model.ts BuyRules */
+  /** الشراء من المطعم على حسابه: modules/cc/staffbuy/model.ts BuyRules */
   buy?: Partial<import("../staffbuy/model").BuyRules>;
 }
 export const fileOf = (d: HrDoc | null | undefined): FileData => ({

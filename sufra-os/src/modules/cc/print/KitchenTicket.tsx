@@ -1,4 +1,4 @@
-/** طلبية المطبخ على الورق (Saqr 2026-11-25): what the kitchen printer prints, shaped by التشغيل > اعدادات التشغيل > شاشة المطبخ. */
+/** طلبية المطبخ على الورق: what the kitchen printer prints, shaped by التشغيل > اعدادات التشغيل > شاشة المطبخ. */
 import type { KitchenTicketDesign } from "@/data/types";
 import { PAPER_MM } from "@/lib/receipt";
 
@@ -16,7 +16,7 @@ export interface KitchenTicketData {
   /** كود الطلب في تطبيق التوصيل */
   appCode?: string | null;
   lines: KitchenLine[];
-  /** ورقة تنبيه (Saqr 2026-12-04): إلغاء صنف، إلغاء الطلب بالكامل، إضافة على طلب في المطبخ، تعديل صنف */
+  /** ورقة تنبيه: إلغاء صنف، إلغاء الطلب بالكامل، إضافة على طلب في المطبخ، تعديل صنف */
   alert?: KitchenAlert | null;
 }
 export interface KitchenLine { qty: number; name: string; modifiers: string[]; notes: string; toGo?: boolean }
@@ -117,7 +117,7 @@ export const SAMPLE_TICKET: KitchenTicketData = {
   note: "الطلب مستعجل",
   appCode: "TLB-48213",
   lines: [
-    { qty: 2, name: "كلاسيك بيف برجر", modifiers: ["دبل بيف", "جبنة شيدر"], notes: "استوا ميديم" },
+    { qty: 2, name: "كفتة مشوية", modifiers: ["نص كيلو", "رز بالشعرية"], notes: "استوا كويس" },
     { qty: 1, name: "بطاطس", modifiers: [], notes: "", toGo: true },
   ],
 };

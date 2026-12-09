@@ -15,7 +15,7 @@ describe("demo seed", () => {
   it("has unique ids and valid references", () => {
     const ids = new Set<string>();
     for (const c of COLLECTIONS) for (const r of data[c] as { id: string }[]) {
-      if (c !== "settings") expect(ids.has(r.id), `${c}/${r.id}`).toBe(false);
+      if (c !== "settings" && c !== "mfgSettings") expect(ids.has(r.id), `${c}/${r.id}`).toBe(false);
       ids.add(r.id);
     }
     const has = (c: (typeof COLLECTIONS)[number], id: string | null) => id === null || (data[c] as { id: string }[]).some((r) => r.id === id);

@@ -1,5 +1,5 @@
 /**
- * الفاتورة المقفولة (Saqr 2026-12-04): تعديل طريقة الدفع، والإرجاع (كله أو أصناف) بطريقة دفع يختارها الكاشير أو المدير.
+ * الفاتورة المقفولة: تعديل طريقة الدفع، والإرجاع (كله أو أصناف) بطريقة دفع يختارها الكاشير أو المدير.
  * كل واحدة بصلاحية في الأدوار (pos.closedPay / pos.closedRefund)، ومن غيرها بموافقة مدير. من غير حذف.
  */
 import { useMemo, useState } from "react";
@@ -59,7 +59,7 @@ export function EditPayDialog({ open, onClose, sale, payments, onDone }: { open:
       });
       const r = changes.length ? await db.update("receipts", sale.id, { payments: tenders }) : sale;
       if (changes.length) void db.audit("payment.method_change", "receipts", sale.id, { receipt: sale.receiptNo, changes }).catch(() => undefined);
-      // الحسابات (Saqr 2026-12-06): قيد تصحيح لو الوردية اترحّلت خلاص
+      // الحسابات: قيد تصحيح لو الوردية اترحّلت خلاص
       let acc = "";
       if (moves.length) {
         try {

@@ -43,13 +43,13 @@ export const PERMISSIONS = [
   // CRM & marketing (Wave 2)
   "marketing.view",
   "marketing.manage",
-  "ads.buy", // buy Westeros sponsored placements (spends money)
+  "ads.buy", // buy Sufra sponsored placements (spends money)
   // inventory & purchasing (Wave 3)
   "inventory.view", // stock, recipes, reports
   "inventory.count", // stock counts, waste, receiving deliveries
   "inventory.manage", // items, recipes, transfers, production, approve counts
   "purchasing.manage", // suppliers, purchase orders, supplier invoices & payments
-  // central-kitchen manufacturing (Westeros Cost Control)
+  // central-kitchen manufacturing (Sufra Cost Control)
   "production.view", // batches, last production prices, labels
   "production.run", // make a batch (signed by the chef who is signed in)
   "production.manage", // products, recipes, constants, void a batch
@@ -76,9 +76,9 @@ export const PERMISSIONS = [
   "cameras.view", // live wall, POS ↔ video exceptions, occupancy (owner/admin/manager)
   "radio.use", // walkie-talkie: every restaurant role
   "tickets.handle", // guest complaints inbox (owner/admin/manager)
-  "help.view", // help center + "request Westeros support": every restaurant role
+  "help.view", // help center + "request Sufra support": every restaurant role
   "alerts.view", // alerts center (owner/admin/manager)
-  // Westeros platform (super-admin) — Westeros staff only, never a restaurant role
+  // Sufra platform (super-admin) — Sufra staff only, never a restaurant role
   "platform.admin",
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number];
@@ -127,7 +127,7 @@ export function can(role: Role | null | undefined, p: Permission): boolean {
 
 /** Sensitive actions: some roles may do them outright, others only with an approver's PIN. */
 export type Action =
-  /** force: the role has no discount permission (Saqr 2026-12-04), so another person approves with their PIN */
+  /** force: the role has no discount permission, so another person approves with their PIN */
   | { kind: "discount"; pct: number; force?: boolean }
   | { kind: "void"; afterSend: boolean }
   | { kind: "refund" }
@@ -135,12 +135,12 @@ export type Action =
   | { kind: "drawer.open"; noSale: boolean }
   | { kind: "check.reopen" }
   | { kind: "price.override" }
-  /** الدفع أو حركة درج أو قفل عهدة مش بتاعتك (Saqr 2026-12-03): بموافقة مدير */
+  /** الدفع أو حركة درج أو قفل عهدة مش بتاعتك: بموافقة مدير */
   | { kind: "shift.other" }
-  /** صناديق الكاشير والخزينة (Saqr 2026-12-08): ترحيل للخزينة / استلام منها، واستلام الترحيل في الخزينة */
+  /** صناديق الكاشير والخزينة: ترحيل للخزينة / استلام منها، واستلام الترحيل في الخزينة */
   | { kind: "safe.move" }
   | { kind: "safe.receive" }
-  /** آجل على حساب زبون (Saqr 2026-12-09): بموافقة مدير عنده «البيع الآجل للزبائن» */
+  /** آجل على حساب زبون: بموافقة مدير عنده «البيع الآجل للزبائن» */
   | { kind: "customer.credit" };
 
 export type Decision = { ok: true } | { ok: false; needs: "approval"; approvers: Role[] } | { ok: false; needs: "denied" };

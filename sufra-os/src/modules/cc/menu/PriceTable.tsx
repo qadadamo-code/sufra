@@ -1,7 +1,7 @@
 /**
- * عرض في قائمة (Saqr 2026-11-28): المنيو كله في جدول واحد، بتختار الأعمدة اللي تظهر، وزرار «تعديل مباشر» بيفتح تعديل كل
+ * عرض في قائمة: المنيو كله في جدول واحد، بتختار الأعمدة اللي تظهر، وزرار «تعديل مباشر» بيفتح تعديل كل
  * البيانات الظاهرة في الجدول نفسه (كل خانة بتتحفظ أول ما تطلع منها). كان اسمه جدول الأسعار:
- * جدول الأسعار (Mohammed 2026-11-23): كل الأصناف في جدول واحد بفلتر الفئة وقناة البيع، وتعديل سريع لسعر 1 و2 و3.
+ * جدول الأسعار: كل الأصناف في جدول واحد بفلتر الفئة وقناة البيع، وتعديل سريع لسعر 1 و2 و3.
  * كل قناة بيع (الحسابات > المبيعات) بتاخد واحد من التلاتة.
  * (2026-11-24) لكل صنف قنوات البيع المفعل فيها: الصنف المقفول على قناة بيختفي من الكاشير لما الطلب عليها.
  * وتصدير واستيراد اكسل بالكود (ربط الأعمدة، مراجعة، اعتماد)؛ الاستيراد بيعدل أصناف موجودة بس.
@@ -84,7 +84,7 @@ const readCols = (): string[] | null => {
 };
 const numIn = (t: string) => Number(t.replace(",", ".").replace(/[^\d.]/g, "")) || 0;
 
-export function PriceTable({ items, cats, readOnly, costOf, warnPct = 40 }: { items: MenuItem[]; cats: MenuCategory[]; readOnly: boolean; /** تكلفة الصنف (Saqr 2026-12-06)، بصلاحية رؤية التكاليف بس */ costOf?: (i: MenuItem) => number | null; warnPct?: number }) {
+export function PriceTable({ items, cats, readOnly, costOf, warnPct = 40 }: { items: MenuItem[]; cats: MenuCategory[]; readOnly: boolean; /** تكلفة الصنف، بصلاحية رؤية التكاليف بس */ costOf?: (i: MenuItem) => number | null; warnPct?: number }) {
   const db = useDb();
   const { toast } = useToast();
   const settings = useLive("settings").data[0];

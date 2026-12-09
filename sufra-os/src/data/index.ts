@@ -24,8 +24,8 @@ export async function createRepo(): Promise<Repo> {
     const { SupabaseAdapter } = await import("./supabase/SupabaseAdapter");
     instance = new SupabaseAdapter(cfg.url, cfg.key);
   } else {
-    const [{ buildWesterosSeed }, { LocalAdapter }] = await Promise.all([import("./westeros/seed"), import("./local/LocalAdapter")]);
-    instance = new LocalAdapter({ name: "westeros-os", sessionKey: "sufra-os.session", buildSeed: buildWesterosSeed, seedVersion: "westeros-1" });
+    const { LocalAdapter } = await import("./local/LocalAdapter");
+    instance = new LocalAdapter();
   }
   await instance.ready();
   return instance;

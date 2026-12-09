@@ -2,7 +2,7 @@ import { lazy } from "react";
 import { ShieldCheck } from "lucide-react";
 import { defineModule } from "../../types";
 
-/** الموافقات المعلقة (Saqr 2026-12-08): كل طلبات الموافقة المستنية، تحت التشغيل، لصاحب صلاحية موافقة؛ إشعار الموافقة بيفتحها. */
+/** الموافقات المعلقة: كل طلبات الموافقة المستنية، تحت التشغيل، لصاحب صلاحية موافقة؛ إشعار الموافقة بيفتحها. */
 export default defineModule({
   id: "cc-approvals",
   status: "ready",

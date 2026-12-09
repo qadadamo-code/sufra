@@ -1,4 +1,4 @@
-/** بيانات شاشة مشرف المندوبين وشاشة المندوب (Saqr 2026-12-02): طلبات التوصيل النهارده والمفتوحة، والمندوبين ومواقعهم، والقواعد. */
+/** بيانات شاشة مشرف المندوبين وشاشة المندوب: طلبات التوصيل النهارده والمفتوحة، والمندوبين ومواقعهم، والقواعد. */
 import { useEffect, useMemo, useState } from "react";
 import { useLive } from "@/data/hooks";
 import type { Check, Order, OrderItem } from "@/data/types";
@@ -9,7 +9,7 @@ import { listsOf } from "../lib";
 import { printOf } from "../print/setup";
 import { branchPoint, driverRulesOf, lateOf, readyAtOf, stageOf, type Late, type Stage } from "./rules";
 
-export interface DRow { o: Order; c: Check | null; stage: Stage; readyAt: string | null; late: Late; mins: number; due: number; /** الفاتورة بالكامل (Saqr 2026-12-03) */ total: number; cust: string; phone: string }
+export interface DRow { o: Order; c: Check | null; stage: Stage; readyAt: string | null; late: Late; mins: number; due: number; /** الفاتورة بالكامل */ total: number; cust: string; phone: string }
 
 export function useDispatch(days = 1) {
   const { branchId, branches } = useSession();
@@ -30,7 +30,7 @@ export function useDispatch(days = 1) {
   const locations = useLive("driverLocations").data;
   const settings = useLive("mfgSettings").data[0];
   const rules = driverRulesOf(printOf(listsOf(settings), branchId).driverRules);
-  // الفروع من الداتا مباشرة (الجلسة بتحتفظ بنسخة من وقت الدخول، فلوكيشن الفرع الجديد ما كانش بيظهر، Saqr 9:40)
+  // الفروع من الداتا مباشرة (الجلسة بتحتفظ بنسخة من وقت الدخول، فلوكيشن الفرع الجديد ما كانش بيظهر، 9:40)
   const liveBranches = useLive("branches").data;
   const branch = liveBranches.find((b) => b.id === branchId) ?? branches.find((b) => b.id === branchId) ?? liveBranches[0] ?? branches[0] ?? null;
   const origin = useLive("settings").data[0]?.delivery?.origin ?? null;

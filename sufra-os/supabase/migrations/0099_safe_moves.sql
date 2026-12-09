@@ -1,4 +1,4 @@
--- Westeros OS — صناديق الكاشير والخزينة (Saqr 2026-12-08).
+-- Sufra OS — صناديق الكاشير والخزينة (Saqr 2026-12-08).
 --   staff_requests kind 'safemove': ترحيل نقود من صندوق جهاز كاشير لخزينة الفرع أو استلام منها
 --   (المبلغ، الجهاز، المدير اللي وافق، رقم الوصل، في الطريق / اتسلم / اترحل للحسابات).
 -- A wider check and recreated policies only: no existing row changes.

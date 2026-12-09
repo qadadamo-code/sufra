@@ -57,7 +57,7 @@ export class RadioEngine {
   private queue: RadioClip[] = [];
   private audio: HTMLAudioElement | null = null;
   private pendingBlocked: RadioClip[] = [];
-  /** صوت مباشر (Saqr 2026-12-03) */
+  /** صوت مباشر */
   private live = new LivePlayer();
   private liveHeard = new Set<string>();
   private liveSid: string | null = null;
@@ -76,7 +76,7 @@ export class RadioEngine {
     this.listeners.forEach((l) => l());
   }
 
-  /** لاسلكي والموبايل مقفول (Saqr 2026-12-03): every message this device sends, so the runtime can push it */
+  /** لاسلكي والموبايل مقفول: every message this device sends, so the runtime can push it */
   private outgoing = new Set<(c: Pick<RadioClip, "channel" | "text" | "mime" | "durationMs">) => void>();
   onOutgoing(h: (c: Pick<RadioClip, "channel" | "text" | "mime" | "durationMs">) => void) {
     this.outgoing.add(h);
@@ -299,7 +299,7 @@ export class RadioEngine {
     return row;
   }
 
-  /** `chat` (Saqr 2026-12-03): a typed chat message, not read aloud (mime text/plain); canned ones are spoken */
+  /** `chat`: a typed chat message, not read aloud (mime text/plain); canned ones are spoken */
   async sendText(channel: RadioChannelId, text: string, chat = false) {
     if (!this.db || !this.snap.me) return;
     await this.db.insert("radioClips", { branchId: this.db.branchId, channel, fromId: this.snap.me, fromName: this.name, mime: chat ? "text/plain" : "", durationMs: 0, bytes: 0, storagePath: "", text: text.trim().slice(0, chat ? 1000 : 280), at: nowIso() });
@@ -307,7 +307,7 @@ export class RadioEngine {
     this.sent({ channel, text: text.trim().slice(0, 200), mime: chat ? "text/plain" : "", durationMs: 0 });
   }
 
-  /** صورة في الشات (Saqr 2026-12-03): stored like a voice clip, the caption in `text` */
+  /** صورة في الشات: stored like a voice clip, the caption in `text` */
   async sendImage(channel: RadioChannelId, blob: Blob, caption = "") {
     if (!this.db || !this.transport || !this.snap.me) throw new Error("not_attached");
     const id = crypto.randomUUID();

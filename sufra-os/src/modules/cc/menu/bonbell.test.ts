@@ -10,17 +10,17 @@ const menu: BbMenu = {
   readAt: "2026-11-23",
   sideOptions: [],
   categories: [
-    { ref: "9096", name: { en: "Grilled Beef Burger", ar: "" }, image: null, visible: true, items: [
-      { ref: "82653", name: { en: "Classic Beef Burger", ar: "كلاسيك بيف برجر" }, price: 195, discountPct: 0, prep: 15, description: "Pure beef", channels: ["Delivery", "Dine in", "Take away"], visible: true, recommended: false, image: null,
+    { ref: "9096", name: { en: "Charcoal Grills", ar: "" }, image: null, visible: true, items: [
+      { ref: "82653", name: { en: "Grilled Kofta", ar: "كفتة مشوية" }, price: 195, discountPct: 0, prep: 15, description: "Beef kofta", channels: ["Delivery", "Dine in", "Take away"], visible: true, recommended: false, image: null,
         groups: [{ name: "SIZE", required: false, multi: false, min: 0, max: 0, options: [{ name: "Double Beef (300gm)", price: 85, minQty: 0, maxQty: 1 }] }] },
-      { ref: "99999", name: { en: "Smoky Beef Burger 🌶️", ar: "سموكي بيف برجر 🌶️" }, price: 205, discountPct: 0, prep: 15, description: "", channels: ["Delivery"], visible: false, recommended: true, image: null, groups: [] },
+      { ref: "99999", name: { en: "Shish Tawook 🌶️", ar: "شيش طاووق 🌶️" }, price: 205, discountPct: 0, prep: 15, description: "", channels: ["Delivery"], visible: false, recommended: true, image: null, groups: [] },
     ] },
   ],
 };
 
-describe("Bonbell import", () => {
+describe("menu import plan", () => {
   it("matches existing items by Arabic name without emoji, and leaves the rest alone", () => {
-    const p = planImport(menu, [cat("c1", "برجر اللحم المشوي", "Grilled beef burgers")], [item("i1", "كلاسيك بيف برجر", "Classic beef burger"), item("i2", "سموكي بيف برجر", "x", { price: 20500000 }), item("i3", "كولا", "Cola")]);
+    const p = planImport(menu, [cat("c1", "المشويات", "Charcoal grills")], [item("i1", "كفتة مشوية", "Grilled kofta"), item("i2", "شيش طاووق", "x", { price: 20500000 }), item("i3", "كولا", "Cola")]);
     expect(p.items.map((x) => x.current?.id ?? null)).toEqual(["i1", "i2"]);
     expect(p.untouched.map((i) => i.id)).toEqual(["i3"]);
     expect(p.newCategories).toHaveLength(0);
@@ -30,7 +30,7 @@ describe("Bonbell import", () => {
     expect(p.options).toBe(1);
   });
   it("matches by Bonbell id first on a second import", () => {
-    const p = planImport(menu, [cat("c1", "برجر", "Grilled Beef Burger", "9096")], [item("i9", "اسم تاني", "other", { externalRef: "82653" })]);
+    const p = planImport(menu, [cat("c1", "برجر", "Charcoal Grills", "9096")], [item("i9", "اسم تاني", "other", { externalRef: "82653" })]);
     expect(p.items[0].current?.id).toBe("i9");
     expect(p.newCategories).toHaveLength(0);
   });
@@ -41,7 +41,7 @@ describe("Bonbell import", () => {
     expect(groupRow({ name: "EXTRAS", required: false, multi: true, min: 0, max: 0, options: [1, 2, 3].map((n) => ({ name: String(n), price: 0, minQty: 0, maxQty: 1 })) })).toMatchObject({ min: 0, max: 3, multi: true });
     expect(groupRow({ name: "نوع الوجبة", required: true, multi: false, min: 0, max: 0, options: [] })).toMatchObject({ min: 1, max: 1 });
     expect(groupLimits({ required: false, multi: true, min: 0, max: 2 }, 6)).toEqual({ min: 0, max: 2 });
-    expect(norm("Smoky Beef Burger 🌶️")).toBe("smoky beef burger");
+    expect(norm("Shish Tawook 🌶️")).toBe("smoky beef burger");
   });
 });
 
@@ -59,7 +59,7 @@ import type { Modifier } from "@/data/types";
 describe("side options", () => {
   const mod = (id: string, en: string, price: number, extra: Partial<Modifier> = {}) => ({ id, groupId: "g", name: { ar: en, en }, price, isDefault: false, available: true, sort: 1, ...extra }) as Modifier;
   it("ties every option to the list by name, adds missing ones, and finds the menu item an option stands for", () => {
-    const p = linkPlan([{ id: "s1", name: "Add Jalapeno", price: 15 }], [mod("m1", "add jalapeno", 1500000), mod("m2", "Classic Beef Burger", 0), mod("m3", "Spicy", 0)], [{ id: "i1", name: { ar: "كلاسيك بيف برجر", en: "Classic Beef Burger" } }]);
+    const p = linkPlan([{ id: "s1", name: "Add Jalapeno", price: 15 }], [mod("m1", "add jalapeno", 1500000), mod("m2", "Grilled Kofta", 0), mod("m3", "Spicy", 0)], [{ id: "i1", name: { ar: "كفتة مشوية", en: "Grilled Kofta" } }]);
     expect(p.library).toHaveLength(3);
     expect(p.links.find((l) => l.id === "m1")?.sideOptionId).toBe("s1");
     expect(p.links.find((l) => l.id === "m2")?.menuItemId).toBe("i1");

@@ -14,7 +14,7 @@ export default function PosPage() {
       <Routes>
         <Route index element={<Register />} />
         <Route path="shift" element={<ShiftPage />} />
-        {/* حركة الصناديق والخزائن من الكاشير بصلاحية «تقرير حركة الصناديق» (Saqr 2026-12-08) */}
+        {/* حركة الصناديق والخزائن من الكاشير بصلاحية «تقرير حركة الصناديق» */}
         <Route path="safe" element={<SafeMoves />} />
         <Route path="eta" element={<EtaQueue />} />
         <Route path="zatca" element={<ZatcaQueue />} />

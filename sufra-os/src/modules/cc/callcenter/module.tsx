@@ -2,7 +2,7 @@ import { Headset } from "lucide-react";
 import { defineModule } from "../../types";
 import { tillOnly } from "../pos/TillGuard";
 
-/** شاشة الكول سنتر (Saqr 2026-12-04): بتظهر حسب الشاشات المعلّمة على الدور، وعلى أجهزة الكول سنتر لما القفل شغال. */
+/** شاشة الكول سنتر: بتظهر حسب الشاشات المعلّمة على الدور، وعلى أجهزة الكول سنتر لما القفل شغال. */
 export default defineModule({
   id: "cc-callcenter",
   status: "ready",

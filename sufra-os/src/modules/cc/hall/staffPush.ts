@@ -1,5 +1,5 @@
 /**
- * إشعارات الموبايل للموظفين (Saqr 2026-11-29): a waiter / service / host phone subscribes once from its screen; the
+ * إشعارات الموبايل للموظفين: a waiter / service / host phone subscribes once from its screen; the
  * device that makes a call (the pass, a waiter) sends the push to the phones of that screen, even when they are locked.
  * Same keys and relay as the customer's push (PushRelay.tsx, src/lib/webpush.ts).
  */
@@ -78,13 +78,13 @@ export async function notifyStaff(repo: Repo, restaurantId: string, branchId: st
   }
 }
 
-/** لاسلكي والموبايل مقفول (Saqr 2026-12-03): a push to the phones of these members (radio subscriptions only) */
+/** لاسلكي والموبايل مقفول: a push to the phones of these members (radio subscriptions only) */
 const subsCache = new Map<string, { at: number; data: unknown[] }>();
 export async function notifyMembers(repo: Repo, restaurantId: string, memberIds: string[], msg: { title: string; body: string; url: string; tag: string; approvalId?: string }): Promise<void> {
   const c = clientOf(repo);
   if (!c || !memberIds.length) return;
   try {
-    // the phones of these members are kept 30 s: the ring re-sends every 3 s without reading them again (Saqr 2026-12-09: faster approvals)
+    // the phones of these members are kept 30 s: the ring re-sends every 3 s without reading them again
     const ck = memberIds.slice().sort().join(",");
     const hit = subsCache.get(ck);
     const subsQ = hit && Date.now() - hit.at < 30_000 ? Promise.resolve({ data: hit.data }) : c.from("staff_push").select("id, sub, member_id").eq("kind", "radio").in("member_id", memberIds).then((r: { data: unknown[] | null }) => (subsCache.set(ck, { at: Date.now(), data: r.data ?? [] }), r));
@@ -92,7 +92,7 @@ export async function notifyMembers(repo: Repo, restaurantId: string, memberIds:
     if (!keys || !session.data.session) return;
     await Promise.all(
       ((subs.data ?? []) as { id: string; member_id: string | null; sub: { endpoint: string; keys: { p256dh: string; auth: string } } }[]).map(async (r) => {
-        // زرار موافقة / رفض في الإشعار (Saqr 2026-12-08): the phone answers as the member it belongs to
+        // زرار موافقة / رفض في الإشعار: the phone answers as the member it belongs to
         const { approvalId, ...rest } = msg;
         const req = await buildPush(r.sub, approvalId && r.member_id ? { ...rest, approval: { id: approvalId, member: r.member_id } } : rest, keys, location.origin);
         const res = await fetch("/api/push-relay", { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${session.data.session!.access_token}` }, body: JSON.stringify(req) });

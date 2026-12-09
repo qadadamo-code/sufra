@@ -1,4 +1,4 @@
-/** إقفال اليوم (Saqr 2026-12-05): الزرار في شاشة الوردية، رسالة التأكيد، التقرير النهائي وطباعته، وآخر الأيام المقفولة. */
+/** إقفال اليوم: الزرار في شاشة الوردية، رسالة التأكيد، التقرير النهائي وطباعته، وآخر الأيام المقفولة. */
 import { useState } from "react";
 import { CalendarCheck, Lock, Printer } from "lucide-react";
 import { useApproval } from "@/auth/approval";
@@ -24,7 +24,7 @@ import { useDevices } from "@/modules/cc/devices/model";
 import { boxOf } from "../safeMoves";
 import { useSafeMoveFlow } from "./SafeParts";
 
-/** ترحيل إقفال اليوم لكل جهاز رئيسي (Saqr 2026-12-08): المعدود في آخر وردية، واللي يفضل في الصندوق (افتراضي من اعدادات الجهاز) */
+/** ترحيل إقفال اليوم لكل جهاز رئيسي: المعدود في آخر وردية، واللي يفضل في الصندوق (افتراضي من اعدادات الجهاز) */
 type BoxPlan = { row: StaffRequest; name: string; counted: Units; kept: string };
 
 const dayLabel = (day: string) => day.split("-").reverse().join("/");
@@ -111,7 +111,7 @@ function useDayCloseFlow(branchId: string | null, categoryName: (id: string) => 
   const lastToAt = lastTo;
   const closeFrom = closeAs === openDay.day ? openDay.fromAt : (lastTo ?? fixedRange(closeAs).from);
 
-  // الزرار ظاهر للكل، ومن غير صلاحية «إقفال اليوم» بيفتح بالرقم السري للمدير (Saqr 2026-12-06)
+  // الزرار ظاهر للكل، ومن غير صلاحية «إقفال اليوم» بيفتح بالرقم السري للمدير
   const start = async () => {
     if (!branchId) return;
     if (!can && !(await approve({ kind: "shift.other" }, "إقفال اليوم"))) return;
@@ -200,7 +200,7 @@ function useDayCloseFlow(branchId: string | null, categoryName: (id: string) => 
   return { start, dialogs, closes, openDay, names, setView };
 }
 
-/** زرار إقفال اليوم على شكل قفل في شاشة الكاشير جنب الوردية (Saqr 2026-12-06) */
+/** زرار إقفال اليوم على شكل قفل في شاشة الكاشير جنب الوردية */
 export function DayCloseLock({ branchId, categoryName = (id) => id }: { branchId: string | null; categoryName?: (id: string) => string }) {
   const f = useDayCloseFlow(branchId, categoryName);
   if (!branchId) return null;

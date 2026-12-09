@@ -1,4 +1,4 @@
-// Adapted for Westeros from the 21st.dev component "Glass folder cards".
+// Adapted for Sufra from the 21st.dev component "Glass folder cards".
 import * as React from "react"
 
 /**

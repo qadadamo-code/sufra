@@ -1,4 +1,4 @@
-/** مشرف المندوبين يضيف ويعدل ويحذف المندوبين من شاشته لو دوره له «تعديل» على مشرف المندوبين (Saqr 2026-12-03) */
+/** مشرف المندوبين يضيف ويعدل ويحذف المندوبين من شاشته لو دوره له «تعديل» على مشرف المندوبين */
 import { useState } from "react";
 import { Pencil, Plus, Trash2 } from "lucide-react";
 import { useDb, useLive } from "@/data/hooks";

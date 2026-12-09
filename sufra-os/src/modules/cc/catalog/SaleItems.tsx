@@ -1,5 +1,5 @@
 /** 3.3 أصناف البيع: the same items as المنيو (one table), each with its general info and its components for the cost.
- * No Excel import here (Mohammed 2026-11-23): items come from the menu. */
+ * No Excel import here: items come from the menu. */
 import { useArea } from "../useAccess";
 import { searchHit } from "@/lib/search";
 import { useMemo, useState } from "react";
@@ -22,7 +22,7 @@ import { BulkBar, useSelection, type DeleteResult } from "./Bulk";
 const money = (u: number) => formatMoney(u, { lang: "ar" });
 const SIDES = "__sides";
 type CostLine = { itemId: string; qty: number; use?: "dine" | "pickup" };
-/** تكلفة محلي / تكلفة استلام (Saqr 2026-11-25): the same components, with the packaging of that kind of order only */
+/** تكلفة محلي / تكلفة استلام: the same components, with the packaging of that kind of order only */
 const linesCost = (lines: CostLine[], unitCost: (id: string) => number, kind: "dine" | "pickup") =>
   Math.round(lines.reduce((a, l) => (l.use && l.use !== kind ? a : a + l.qty * unitCost(l.itemId)), 0));
 const blank = (categoryId: string): Omit<MenuItem, "id" | "createdAt" | "updatedAt" | "restaurantId"> => ({
@@ -38,7 +38,7 @@ export default function SaleItems() {
   const deletedItems = listsOf(useLive("mfgSettings").data[0]).deletedItems;
   const allItems = useMemo(() => { const gone = new Set(deletedItems ?? []); return gone.size ? liveItems.filter((i) => !gone.has(i.id)) : liveItems; }, [liveItems, deletedItems]);
   const allCats = useLive("menuCategories", { orderBy: [{ field: "sort" }] }).data;
-  // كل فرع إله منيو (0054): أصناف البيع بتعرض كل صنف مرة وحدة (Saqr 2026-11-25). The main branch's row, and a branch's
+  // كل فرع إله منيو (0054): أصناف البيع بتعرض كل صنف مرة وحدة. The main branch's row, and a branch's
   // own item only when the main menu doesn't have it; the recipe of the main row serves every branch's copy.
   const main = mainBranchOf(useSession().branches);
   const onMain = onMenuOf(main, main);
@@ -57,7 +57,7 @@ export default function SaleItems() {
   const [cat, setCat] = useState("");
   const [edit, setEdit] = useState<MenuItem | "new" | null>(null);
   const [editSide, setEditSide] = useState<SideOpt | null>(null);
-  // الخيارات الإضافية (Saqr 2026-11-25): every side option with a price, straight from المنيو > الخيارات الإضافية, so its
+  // الخيارات الإضافية: every side option with a price, straight from المنيو > الخيارات الإضافية, so its
   // components and cost are set here. An option that stands for a menu item uses that item's recipe, so it isn't listed.
   const sides = allSideOptions(cc.lists).filter((o) => o.price > 0 && !o.menuItemId);
   const sideRecipeOf = (id: string) => recipes.find((r) => r.ownerType === "modifier" && r.ownerId === id && !r.scopeItemId) ?? null;
@@ -151,7 +151,7 @@ function SaleDialog({ item, recipe, cats, items, cc, readOnly, onClose }: { item
   const [lines, setLines] = useState<MfgRecipeLine[]>(() => (recipe?.lines ?? []).map((l) => ({ itemId: l.itemId, qty: l.qty, ...(l.use ? { use: l.use } : {}) })));
   const [busy, setBusy] = useState(false);
   const set = (p: Partial<typeof d>) => setD((x) => ({ ...x, ...p }));
-  // مكونات الصنف: المواد الخام + المنتجات المصنعة ذات الوصفة الرئيسية (Mohammed 2026-11-23). الوصفات الفرعية والتتبيلات تدخل في الرئيسية
+  // مكونات الصنف: المواد الخام + المنتجات المصنعة ذات الوصفة الرئيسية. الوصفات الفرعية والتتبيلات تدخل في الرئيسية
   // (plus anything already on this item's recipe, so an old line still shows its name)
   const choices = useMemo(() => {
     const made = new Set(prod.products.filter((p) => p.active && p.recipeType === "main").map((p) => p.stockItemId));

@@ -81,9 +81,9 @@ export default function Register() {
   const db = useDb();
   const may = useMay();
   const printReceipt = useReceiptPrint();
-  // طلبيات المطبخ اللي ما اتطبعتش: تنبيه للكاشير وإعادة طباعة (Saqr 2026-11-26)
+  // طلبيات المطبخ اللي ما اتطبعتش: تنبيه للكاشير وإعادة طباعة
   const kitchenIssues = useKitchenPrintIssues();
-  // عرض كامل وتكبير/تصغير الشاشة على الجهاز ده (Saqr 2026-12-09)
+  // عرض كامل وتكبير/تصغير الشاشة على الجهاز ده
   const wide = usePosWide();
   const zoom = usePosZoom();
   const approve = useApproval();
@@ -94,18 +94,18 @@ export default function Register() {
   const menu = useMenu();
   const settings = useSettings();
   const { device, shift } = useShift();
-  // تنبيه «رحّل للخزينة» لما الكاش يعدي حد اعدادات الجهاز (Saqr 2026-12-08)
+  // تنبيه «رحّل للخزينة» لما الكاش يعدي حد اعدادات الجهاز
   const cashWarn = useBoxCashWarn(shift, device);
-  // مساعد إدخال طلبات (Saqr 2026-12-04): بيدخل الطلبات ويبعتها للمطبخ بس، من غير دفع ولا وردية ولا فواتير
+  // مساعد إدخال طلبات: بيدخل الطلبات ويبعتها للمطبخ بس، من غير دفع ولا وردية ولا فواتير
   const thisDev = useThisDevice();
-  // كابتن الأوردر (Saqr 2026-12-04 19:03): زي مساعد الإدخال، بس طلبات الصالة بس ومن غير فواتير مغلقة ولا توصيل
+  // كابتن الأوردر: زي مساعد الإدخال، بس طلبات الصالة بس ومن غير فواتير مغلقة ولا توصيل
   const captain = thisDev.active && thisDev.data?.deviceKind === "captain";
   const entryOnly = thisDev.active && (thisDev.data?.deviceKind === "entry" || captain);
   const owner = useShiftOwner(shift);
   const receiptSrc = useReceiptSourceBuilder();
   const searchRef = useRef<HTMLInputElement>(null);
 
-  // the cashier opens empty, with no order picked (Saqr 2026-11-26); tapping an item starts a new order
+  // the cashier opens empty, with no order picked; tapping an item starts a new order
   const [activeId, setActiveIdState] = useState<string | null>(null);
   const setActiveId = useCallback((id: string | null) => {
     saveRaw(ACTIVE_KEY, id);
@@ -121,7 +121,7 @@ export default function Register() {
   const openItemsQ = useLive("orderItems", { where: { orderId: openOrders.map((o) => o.id) } }, { enabled: openOrders.length > 0 });
   const openItems = openItemsQ.data;
   const openChecks = allOpenChecks;
-  // الطلب الفاضي = ملغي (Saqr 2026-12-03), the safe way: the database voids only checks that have no line at all,
+  // الطلب الفاضي = ملغي, the safe way: the database voids only checks that have no line at all,
   // no payment and are older than 3 minutes, so lines still loading on this screen can't matter (order 12 lesson)
   const voidRepo = useRepo();
   const voidBranch = session.branchId;
@@ -133,12 +133,12 @@ export default function Register() {
     const t = setInterval(sweep, 60_000);
     return () => (clearTimeout(t0), clearInterval(t));
   }, [voidRepo, voidBranch]);
-  // فتح الطلب على طول (Saqr 2026-11-29): an open check shows from the open lists already loaded while its own rows load
+  // فتح الطلب على طول: an open check shows from the open lists already loaded while its own rows load
   const checkQ = useRow("checks", activeId);
-  // الفاتورة اللي شغال عليها ما تختفيش (Saqr 2026-12-05): when its own read comes back empty (a read taken just before a
+  // الفاتورة اللي شغال عليها ما تختفيش: when its own read comes back empty (a read taken just before a
   // save on this screen), the open lists, which always hold it while it is open, stand in for it
   // the read of the bill picked before can still answer for a moment after a new pick: never take it for the new one
-  // (Saqr 2026-12-06: a closed bill read for the new pick closed it at once, so the bill opened only on the second tap)
+  //
   const ownCheck = checkQ.data && checkQ.data.id === activeId ? checkQ.data : null;
   const check = ownCheck ?? (activeId ? openChecks.find((c) => c.id === activeId) ?? null : null);
   const ordersQ = useLive("orders", { where: { checkId: activeId ?? "-" }, orderBy: [{ field: "openedAt" }] }, { enabled: !!activeId });
@@ -155,7 +155,7 @@ export default function Register() {
   const staffNames = useStaffNames();
   const openDeliveryOrders = openOrders.filter((o) => o.mode === "delivery" && (!session.branchId || o.branchId === session.branchId));
   const openDeliveries = openDeliveryOrders.length;
-  // طلبات التوصيل: إجمالي التحصيل للفواتير المفتوحة بعد خصم نصيب مقدم الخدمة من الرسوم (Saqr 2026-12-02)
+  // طلبات التوصيل: إجمالي التحصيل للفواتير المفتوحة بعد خصم نصيب مقدم الخدمة من الرسوم
   const finSettings = useLive("finSettings").data[0];
   const deliveryCollect = useMemo(() => {
     const methods = methodsOf((finSettings?.data ?? {}) as never);
@@ -173,7 +173,7 @@ export default function Register() {
   }, [openDeliveryOrders, openChecks, finSettings]); // eslint-disable-line react-hooks/exhaustive-deps
   const allRows = useCheckRows(openChecks, openOrders, openItems, tables, customers, (id) => (id ? staffNames.get(id)?.name ?? "" : ""));
   const rows = useMemo(() => (captain ? allRows.filter((x) => x.order?.mode === "dine_in") : allRows), [allRows, captain]);
-  // a sales-channel button opens only that channel's open invoices (Saqr 2026-11-24)
+  // a sales-channel button opens only that channel's open invoices
   const [chFilter, setChFilter] = useState<string | null>(null);
 
   const order = orders[0] ?? null;
@@ -182,7 +182,7 @@ export default function Register() {
   const tableIds = check ? check.tableIds : draft.tableIds;
   const tableLabel = tableIds.map((id) => tables.find((t) => t.id === id)?.label ?? "?").join(" + ");
   const customer = customers.find((c) => c.id === (check?.customerId ?? draft.customerId)) ?? null;
-  // الزبون موظف (رقمه في ملف موظف مسموح له يشتري على حسابه): Saqr 2026-12-04
+  // الزبون موظف (رقمه في ملف موظف مسموح له يشتري على حسابه): 
   const staffProfiles = useLive("staffRequests", { where: { kind: "profile", status: "active" } }).data;
   const buyer = useMemo(() => {
     if (!customer?.phone) return null;
@@ -210,7 +210,7 @@ export default function Register() {
   const [aggRef, setAggRef] = useState("");
   const [codeVal, setCodeVal] = useState("");
   const drivers = useLive("finDocs").data.filter((x) => x.kind === DRIVER);
-  // شاشة الدفع: رسوم التوصيل لصالح مين ونصيبه (Saqr 2026-12-02)
+  // شاشة الدفع: رسوم التوصيل لصالح مين ونصيبه
   const payDelivery = useMemo(() => {
     const o = check ? orders.find((x) => x.mode === "delivery" && x.delivery?.providerId) : null;
     const m = o ? methodsOf((finSettings?.data ?? {}) as never).find((x) => x.id === o.delivery?.providerId) : null;
@@ -258,7 +258,7 @@ export default function Register() {
 
   // a check closed or voided elsewhere (another tablet, the waiter app) leaves the register
   useEffect(() => {
-    // the next order asks for its channel again (Saqr 2026-12-03): the old draft kept the closed order's channel
+    // the next order asks for its channel again: the old draft kept the closed order's channel
     if (activeId && check && !live && !receipt && dlg !== "pay") (setActiveId(null), setDraft(NEW_DRAFT(kind)));
   }, [activeId, check, live, receipt, dlg, setActiveId]);
   useEffect(() => {
@@ -302,7 +302,7 @@ export default function Register() {
   const visibleChannels = channelsOf(settings).filter((c) => c.visible && onInBranch(c, session.branchId) && (!captain || c.kind === "dine_in"));
   const startChannel = (c: SalesChannelDef, ref?: string) => {
     setChOpen(false);
-    // an aggregator order needs the app's order code first (Mohammed 2026-11-24)
+    // an aggregator order needs the app's order code first
     if (c.kind === "aggregator" && !ref) {
       setAggRef("");
       setAggCh(c);
@@ -313,16 +313,16 @@ export default function Register() {
     setShares(null);
     const d: TicketDraft = { ...NEW_DRAFT(modeOf(c.kind)), channelId: c.id, ...(c.kind === "aggregator" ? { source: "aggregator" as const, externalRef: ref ?? null } : {}) };
     setDraft(d);
-    // نظام الصالة (Saqr 2026-11-29): the cashier picks the table only in خدمة كاملة
+    // نظام الصالة: the cashier picks the table only in خدمة كاملة
     if (c.kind === "dine_in" && cashierPicksTable(hall)) setDlg("table");
-    // الخدمة الذاتية (Saqr 2026-12-04): a new dine-in order asks the pager number right away
+    // الخدمة الذاتية: a new dine-in order asks the pager number right away
     else if (c.kind === "dine_in" && pagerOn) {
       pagerDraft.current = d;
       afterPager.current = "draft";
       setDlg("pager");
     }
-    // delivery: the customer and driver are asked after the items, before the kitchen (Saqr 2026-11-29)
-    // the item tapped before the order type was picked goes into the new order (Saqr 2026-11-28)
+    // delivery: the customer and driver are asked after the items, before the kitchen
+    // the item tapped before the order type was picked goes into the new order
     else void openWithPending(d);
   };
   /** opens the order from a draft and adds the item waiting for it (tapped before the order type, table or customer was set) */
@@ -343,7 +343,7 @@ export default function Register() {
       const ch = o ? channelFor(settings, o) : null;
       if (ch) n.set(ch.id, (n.get(ch.id) ?? 0) + 1);
     }
-    // every sales channel of this branch keeps its own button, with its open count (0 = none); a channel that's off here still shows while it has open orders (Saqr 2026-11-24)
+    // every sales channel of this branch keeps its own button, with its open count (0 = none); a channel that's off here still shows while it has open orders
     return channelsOf(settings).filter((c) => n.get(c.id) || visibleChannels.some((v) => v.id === c.id)).map((c) => ({ c, n: n.get(c.id) ?? 0 }));
   }, [openChecks, openOrders, settings, visibleChannels]);
   const askChannel = () => (visibleChannels.length === 1 ? startChannel(visibleChannels[0]) : visibleChannels.length ? setChOpen(true) : newTicket(kind, true));
@@ -357,9 +357,9 @@ export default function Register() {
   }, [menu.items, channel, session.branchId]);
   const orderRef = check ? order?.externalRef : draft.externalRef;
 
-  // ضغطتين ورا بعض بسرعة (Saqr 2026-12-06): التانية بتستنى الفاتورة اللي الأولى بتفتحها بدل ما تفتح فاتورة تانية
+  // ضغطتين ورا بعض بسرعة: التانية بتستنى الفاتورة اللي الأولى بتفتحها بدل ما تفتح فاتورة تانية
   const opening = useRef<{ p: Promise<{ checkId: string; orderId: string }>; id?: string; orderId?: string } | null>(null);
-  // the slot stays until this screen holds the bill AND its order (Saqr 2026-12-08: a bill loaded before its order made a second order)
+  // the slot stays until this screen holds the bill AND its order
   const orderIds = orders.map((o) => o.id).join(",");
   useEffect(() => {
     const o = opening.current;
@@ -368,8 +368,7 @@ export default function Register() {
   /** Ensures a check exists (dine-in needs a table first). */
   const ensure = async (): Promise<{ checkId: string; orderId: string } | null> => {
     if (check && live) {
-      // the bill this screen is still opening: its order is on the way, never a second one (Saqr 2026-12-08: one bill printed
-      // in the kitchen as orders 20 and 21 when the server read didn't have the first order yet)
+      // the bill this screen is still opening: its order is on the way, never a second one
       if (opening.current?.id === check.id) return opening.current.p;
       // an order of this bill already on this screen (also one still being saved) is used as is
       const tableId = check.tableIds[0] ?? null;
@@ -382,7 +381,7 @@ export default function Register() {
       const o = await activeOrderFor(db, check, { source: "pos", mode: order?.mode ?? "dine_in", tableId, like: order });
       return { checkId: check.id, orderId: o.id };
     }
-    // الكاشير بيفتح فاضي، وأول صنف بيسأل عن نوع الطلب (Saqr 2026-11-28)
+    // الكاشير بيفتح فاضي، وأول صنف بيسأل عن نوع الطلب
     if (!draft.channelId && !draft.tableIds.length && !draft.customerId && visibleChannels.length) {
       askChannel();
       return null;
@@ -407,7 +406,7 @@ export default function Register() {
     return slot.p;
   };
 
-  /* طلب خرج مع المندوب (Saqr 2026-12-03): the bill is locked once the driver picked it up; the cashier is offered a new
+  /* طلب خرج مع المندوب: the bill is locked once the driver picked it up; the cashier is offered a new
      delivery order with the same customer and address instead */
   const outWithDriver = !!check && (order?.deliveryStatus === "picked_up" || order?.deliveryStatus === "delivered");
   const [outAsk, setOutAsk] = useState(false);
@@ -430,7 +429,7 @@ export default function Register() {
     pendingItem.current = null;
     const mods = choice?.modifiers ?? channelMods.filter((m) => item.modifierGroupIds.includes(m.groupId) && m.isDefault && m.available);
     const current = activeId === t.checkId ? items : [];
-    // أسرع (Saqr 2026-12-07): the line shows at once and the screen is not locked while it saves; send / pay wait for
+    // أسرع: the line shows at once and the screen is not locked while it saves; send / pay wait for
     // the lines still saving (adding) before they use them
     const p = addLine(db, { orderId: t.orderId, checkId: t.checkId, items: current, tableId: (activeId === t.checkId ? check?.tableIds[0] : undefined) ?? draft.tableIds[0] ?? null }, { item, modifiers: mods, qty: choice?.qty ?? 1, notes: choice?.notes ?? "", seat: choice?.seat ?? null, course: choice?.course ?? 1, separate: !choice }, menu.cats, menu.items)
       .then(() => undefined, (e) => fail(e));
@@ -442,17 +441,17 @@ export default function Register() {
   const adding = useRef<Promise<void>>(Promise.resolve());
 
   const mfgSettings = useLive("mfgSettings").data[0] ?? null;
-  /** سعر الإضافة حسب قناة البيع (Saqr 2026-12-04): options take the channel's price 2 or 3 from the side options list */
+  /** سعر الإضافة حسب قناة البيع: options take the channel's price 2 or 3 from the side options list */
   const channelMods = useMemo(() => modsAtLevel(listsOf(mfgSettings), session.branchId, menu.mods, channel?.level ?? 1), [mfgSettings, session.branchId, menu.mods, channel?.level]);
-  // نظام الصالة (Saqr 2026-11-29): اعدادات التشغيل > الصالة
+  // نظام الصالة: اعدادات التشغيل > الصالة
   const hall = hallOf(listsOf(mfgSettings), session.branchId);
   const pagerOn = needsPager(hall);
-  // يوم الشغل: من آخر إقفال يوم (Saqr 2026-12-06)
+  // يوم الشغل: من آخر إقفال يوم
   const daySince = workDayStart();
   const dayDineIn = useLive("orders", { where: { mode: "dine_in", ...(session.branchId ? { branchId: session.branchId } : {}) }, gte: { openedAt: daySince } }, { enabled: pagerOn }).data;
   const pagerOrders = dayDineIn.filter((o) => o.pager);
   const pagerItems = useLive("orderItems", { where: { orderId: pagerOrders.length ? pagerOrders.map((o) => o.id) : ["-"] } }, { enabled: pagerOn && pagerOrders.length > 0 }).data;
-  // ترتيب فئات الكاشير من اعدادات التشغيل (Saqr 2026-11-28); a category not listed goes after, by the menu order
+  // ترتيب فئات الكاشير من اعدادات التشغيل; a category not listed goes after, by the menu order
   const posOrder = printOf(listsOf(mfgSettings), session.branchId).posCatOrder;
   const posCats = useMemo(() => {
     if (!posOrder?.length) return menu.cats;
@@ -460,7 +459,7 @@ export default function Register() {
     return [...menu.cats].sort((a, b) => (at.get(a.id) ?? posOrder.length + a.sort) - (at.get(b.id) ?? posOrder.length + b.sort));
   }, [menu.cats, posOrder]);
   const stockOf = useBranchStock(session.branchId, menu.items);
-  // الوقت المتوقع للأوردر الجديد فوق زر الإرسال (Saqr 2026-11-26): refreshed as lines change and every 20s
+  // الوقت المتوقع للأوردر الجديد فوق زر الإرسال: refreshed as lines change and every 20s
   const [eta, setEta] = useState<number | null>(null);
   const toSend = items.filter((i) => i.status === "new");
   const etaKey = toSend.map((i) => i.itemId).sort().join(",");
@@ -475,16 +474,16 @@ export default function Register() {
   }, [etaKey, check?.id, db]); // eslint-disable-line react-hooks/exhaustive-deps
   const pick = (item: MenuItem, { forceSheet, sellOk, shiftOk }: { forceSheet: boolean; sellOk?: boolean; shiftOk?: boolean }) => {
     if (blockedOut()) return;
-    // مفيش عهدة مفتوحة (Saqr 2026-12-03): شاشة افتح وردية قبل تسجيل الطلب، وبعدها الصنف بيكمل
+    // مفيش عهدة مفتوحة: شاشة افتح وردية قبل تسجيل الطلب، وبعدها الصنف بيكمل
     if (!shift && !shiftOk && !entryOnly && !(check && live)) {
       afterShift.current = () => pick(item, { forceSheet, sellOk, shiftOk: true });
       setDlg("shift");
       return;
     }
     if (!item.available) return toast({ title: L("الصنف ده خلصان النهارده", "This item is sold out today"), tone: "warn" });
-    // Saqr 2026-11-25: an item short in the branch stock sells only with the permission
+    // an item short in the branch stock sells only with the permission
     if (!sellOk && stockOf(item)?.short && !memberCan(session.staff, listsOf(mfgSettings), "pos.sellOut")) {
-      // the role may have just been given the permission on another device: check the saved roles before refusing (Saqr 2026-11-26)
+      // the role may have just been given the permission on another device: check the saved roles before refusing
       void db.list("mfgSettings").then(([fresh]) => {
         if (fresh && memberCan(session.staff, listsOf(fresh), "pos.sellOut")) pick(item, { forceSheet, sellOk: true });
         else toast({ title: L("الصنف مش متوفر في الفرع", "Not in stock at this branch"), description: L("مكوناته مش كفاية في مخزون الفرع، والبيع محتاج صلاحية \"البيع لمنتجات غير متوفرة\".", "Needs the sell-out permission."), tone: "warn" });
@@ -492,9 +491,9 @@ export default function Register() {
       return;
     }
     if (!onSchedule(item)) return toast({ title: L("الصنف ده مش متاح دلوقتي", "Not served at this hour"), description: scheduleLabel(item.schedule, lang), tone: "warn" });
-    // a tap adds the item at once, as a line of its own with no extras (Saqr 2026-12-04); its options and notes open by
+    // a tap adds the item at once, as a line of its own with no extras; its options and notes open by
     // tapping the line in the bill, or by a long press on the item (forceSheet)
-    // قناة البيع قبل الخيارات الإضافية (Saqr 2026-12-03): من غير فاتورة مفتوحة، أول صنف بيسأل عن القناة الأول
+    // قناة البيع قبل الخيارات الإضافية: من غير فاتورة مفتوحة، أول صنف بيسأل عن القناة الأول
     if (forceSheet && !(check && live) && !draft.channelId && !draft.tableIds.length && !draft.customerId && visibleChannels.length) {
       pendingSheet.current = item;
       askChannel();
@@ -589,7 +588,7 @@ export default function Register() {
 
   /* ── ticket actions ── */
   const ticket = async () => (check ? loadTicket(db, check.id) : null);
-  // «موظف: الاسم» على طلب الموظف، فبيظهر على تيكت المطبخ (Saqr 2026-12-04)
+  // «موظف: الاسم» على طلب الموظف، فبيظهر على تيكت المطبخ
   const staffNoted = useRef<string | null>(null);
   useEffect(() => {
     if (!check || !live || !buyer || !order || staffNoted.current === check.id) return;
@@ -598,10 +597,10 @@ export default function Register() {
     if ((order.note ?? "").includes(tag)) return;
     void ticket().then((t) => t && setTicketMeta(db, t, { note: [tag, order.note ?? ""].filter(Boolean).join(" · ") })).catch(() => undefined);
   }, [check?.id, buyer?.memberId, order?.id]); // eslint-disable-line react-hooks/exhaustive-deps
-  // خصم الموظف بيتطبق على الدفع بكل الطرق، مش على حسابه بس (Saqr 2026-12-09): يتحط تلقائي أول ما شاشة الدفع تفتح، والكاشير يقدر يشيله
+  // خصم الموظف بيتطبق على الدفع بكل الطرق، مش على حسابه بس: يتحط تلقائي أول ما شاشة الدفع تفتح، والكاشير يقدر يشيله
   const staffOffRemoved = useRef<Set<string>>(new Set());
   const [staffPart, setStaffPart] = useState<Units | null>(null);
-  // وجبة الوردية بتتحسب مع الخصم قبل طريقة الدفع (Saqr 12-09 15:56): what the employee already took today
+  // وجبة الوردية بتتحسب مع الخصم قبل طريقة الدفع: what the employee already took today
   const [staffUsed, setStaffUsed] = useState<{ memberId: string; today: StaffRequest[] } | null>(null);
   useEffect(() => {
     if (!buyer) return;
@@ -623,7 +622,7 @@ export default function Register() {
     if (!check) return Promise.resolve(null);
     return on ? setBillDiscount(db, check.id, { kind: "amount", value: staffOffAmt }, staffOffName, null) : setBillDiscount(db, check.id, null, null, null);
   };
-  // Saqr 12-09 15:55: الخصم يتطبق على الفاتورة أول ما الموظف يتختار، ويتغير لو اتغير الموظف أو اتشال
+  // الخصم يتطبق على الفاتورة أول ما الموظف يتختار، ويتغير لو اتغير الموظف أو اتشال
   const staffOffKey = check && buyer ? `${check.id}:${buyer.memberId}` : "";
   useEffect(() => {
     if (!check || dlg === "staffPay" || check.status === "paid" || check.status === "void" || payments.some((p) => p.status === "captured")) return;
@@ -637,7 +636,7 @@ export default function Register() {
     if (cur === staffOffAmt && check.discountReason === staffOffName) return;
     void applyStaffOff(true).catch(() => undefined);
   }, [dlg, check?.id, check?.status, check?.discount, check?.discountReason, staffOffAmt, buyer?.memberId, payments.length]); // eslint-disable-line react-hooks/exhaustive-deps
-  // الدفع شغال بالتوازي مع الإرسال للمطبخ (Saqr 2026-11-26): sending does not lock the screen; payment waits for it only before its own send
+  // الدفع شغال بالتوازي مع الإرسال للمطبخ: sending does not lock the screen; payment waits for it only before its own send
   const sendingRef = useRef<Promise<unknown> | null>(null);
   const afterCustomer = useRef<"send" | "pay" | null>(null);
   const afterPager = useRef<"send" | "pay" | "draft" | null>(null);
@@ -669,7 +668,7 @@ export default function Register() {
     sendingRef.current = p.finally(() => sendingRef.current === p && (sendingRef.current = null));
     return p;
   };
-  /** توصيل: بيانات الزبون والمندوب بتتطلب بعد تسجيل الأصناف وقبل دخول الطلب للمطبخ (Saqr 2026-11-29) */
+  /** توصيل: بيانات الزبون والمندوب بتتطلب بعد تسجيل الأصناف وقبل دخول الطلب للمطبخ */
   const needsDelivery = () => !!check && order?.mode === "delivery" && (order.source ?? "pos") !== "aggregator" && items.some((i) => i.status === "new") && (!order.delivery?.address || (!order.driverId && !deliveryAsked.current.has(check.id)));
   const send = async (checked = false) => {
     if (!checked && needsDelivery()) {
@@ -681,7 +680,7 @@ export default function Register() {
       return setDlg("pager");
     }
     await adding.current;
-    // the ticket on screen (kept live), not two more reads (Saqr 2026-12-07)
+    // the ticket on screen (kept live), not two more reads
     const t = check && live && !itemsQ.loading && orders.length && items.length ? { check, orders, items } : await ticket();
     if (!t) return;
     const n = await sendNow(t);
@@ -690,7 +689,7 @@ export default function Register() {
       if (order?.mode === "dine_in") newTicket("dine_in");
     }
   };
-  // طلب ما دخلش المطبخ (Saqr 2026-12-06): الخروج منه بيسأل «دخّله المطبخ» أو «متابعة»
+  // طلب ما دخلش المطبخ: الخروج منه بيسأل «دخّله المطبخ» أو «متابعة»
   const [leaveAsk, setLeaveAsk] = useState<null | { next: () => void }>(null);
   const unsentNow = !!check && live && items.some((i) => i.status === "new");
   const leave = (next: () => void) => (unsentNow ? setLeaveAsk({ next }) : next());
@@ -716,7 +715,7 @@ export default function Register() {
   };
   const hold = async () => {
     // a check is thrown away only when the database says it has no line at all: the lines on screen may still be
-    // loading right after an item was tapped, and «ابعت» shows «علّق» until they arrive (Saqr 2026-12-04, orders 8/10/23/32)
+    // loading right after an item was tapped, and «ابعت» shows «علّق» until they arrive
     const t = check ? await ticket() : null;
     if (check && t && !t.items.length) await run(() => discardTicket(db, t));
     else if (check && t && t.items.some((i) => i.status === "new")) return void send();
@@ -730,7 +729,7 @@ export default function Register() {
     const t = await ticket();
     if (!t) return;
     if (t.items.some((i) => i.status !== "new" && i.status !== "void")) return (setCancelReason(L("العميل لغى", "Customer cancelled")), setCancelWaste(null), setDlg("cancel"));
-    // ما دخلتش المطبخ: سبب الإلغاء بس، من غير موافقة (Saqr 2026-12-08)
+    // ما دخلتش المطبخ: سبب الإلغاء بس، من غير موافقة
     if (t.items.some((i) => i.status === "new") && reason == null) return (setCancelReason(""), setCancelWaste(false), setDlg("discard"));
     await run(() => discardTicket(db, t, reason));
     newTicket(kind);
@@ -740,17 +739,17 @@ export default function Register() {
     setDlg(null);
     await discard(cancelReason.trim());
   };
-  /** the order already went to the kitchen: one approval and a reason void every line, then the check is cancelled (Saqr 2026-11-26) */
+  /** the order already went to the kitchen: one approval and a reason void every line, then the check is cancelled */
   const cancelSent = async (reason = cancelReason, waste = cancelWaste) => {
     const t = await ticket();
     if (!t || !reason.trim() || waste === null) return;
     const paidNow = payments.filter((p) => p.status === "captured");
-    // a paid order is refunded as part of the cancel (Saqr 2026-11-26)
+    // a paid order is refunded as part of the cancel
     const who = await approve(paidNow.length ? { kind: "refund" } : { kind: "void", afterSend: true }, paidNow.length ? L("إلغاء طلب مدفوع وإرجاع المبلغ", "Cancel a paid order and refund") : L("إلغاء طلب دخل المطبخ", "Cancel an order sent to the kitchen"), undefined, reason);
     if (!who) return;
     setDlg(null);
     const r = reason.trim();
-    // faster cancel (Saqr 2026-11-30): the screen moves on at once, the voids, refund and stock finish behind it
+    // faster cancel: the screen moves on at once, the voids, refund and stock finish behind it
     toast({ title: L("الطلب اتلغى", "Order cancelled"), tone: "success" });
     newTicket(kind);
     void (async () => {
@@ -763,7 +762,7 @@ export default function Register() {
     })();
   };
 
-  /** حذف آخر صنف في الفاتورة = إلغاء الفاتورة، برسالة السبب والهدر لو دخلت المطبخ (Saqr 2026-11-28) */
+  /** حذف آخر صنف في الفاتورة = إلغاء الفاتورة، برسالة السبب والهدر لو دخلت المطبخ */
   const isLastLine = (it: OrderItem) => !!check && !items.some((x) => x.id !== it.id && x.status !== "void");
   const cancelByLast = (it: OrderItem) => {
     if (!isLastLine(it)) return false;
@@ -772,25 +771,25 @@ export default function Register() {
     return true;
   };
 
-  /** الاستدعاء من غير بيجر: QR على فاتورة طلب الصالة يفتح شاشة الزبون (Saqr 2026-11-29) */
+  /** الاستدعاء من غير بيجر: QR على فاتورة طلب الصالة يفتح شاشة الزبون */
   const withPickup = (model: ReceiptModel, os: { id: string; mode: string }[]): ReceiptModel => {
     const o = os.find((x) => x.mode === "dine_in");
     return hall.system === "self" && hall.qr.on && o ? { ...model, pickup: { title: hall.qr.title || "تابع طلبك", body: hall.qr.welcome, qr: pickupUrl(o.id) } } : model;
   };
-  /** a closed order's receipt, to see and print again (Saqr 2026-11-26) */
+  /** a closed order's receipt, to see and print again */
   const showClosed = async (c: Check) => {
     if (!receiptSrc) return;
     const [rs, os, ps] = await Promise.all([db.list("receipts", { where: { checkId: c.id } }), db.list("orders", { where: { checkId: c.id } }), db.list("payments", { where: { checkId: c.id } })]);
     const r = [...rs].filter((x) => x.kind === "SC").sort((a, b) => b.issuedAt.localeCompare(a.issuedAt))[0];
     if (!r) return toast({ title: L("مفيش فاتورة للطلب ده", "No receipt for this order"), tone: "warn" });
     setDlg(null);
-    // طلب توصيل مقفول: بياناته والمندوب للمشاهدة بس (Saqr 2026-11-29)
+    // طلب توصيل مقفول: بياناته والمندوب للمشاهدة بس
     const dOrder = os.find((o) => o.mode === "delivery") ?? null;
     setClosedDel(dOrder ? { customerId: c.customerId ?? dOrder.customerId ?? null, delivery: dOrder.delivery, deliveryFee: dOrder.deliveryFee, pickupAt: null, driverId: dOrder.driverId ?? null, channelName: channelFor(settings, dOrder)?.name ?? null } : null);
     setReceipt({ model: withPickup(receiptSrc.fromReceipt(r, c, os, ps, null, null), os), etaError: null, title: L(`إيصال ${r.receiptNo}`, `Receipt ${r.receiptNo}`) });
     setClosed({ check: c, sale: r, orders: os, payments: ps, returns: rs.filter((x) => x.kind === "RC") });
   };
-  // الفاتورة المقفولة (Saqr 2026-12-04): تعديل طريقة الدفع والإرجاع، بصلاحية الدور أو بموافقة مدير
+  // الفاتورة المقفولة: تعديل طريقة الدفع والإرجاع، بصلاحية الدور أو بموافقة مدير
   const [closed, setClosed] = useState<{ check: Check; sale: Receipt; orders: Order[]; payments: Payment[]; returns: Receipt[] } | null>(null);
   const [closedAct, setClosedAct] = useState<"pay" | "refund" | null>(null);
   const [closedBy, setClosedBy] = useState<string | null>(null);
@@ -816,7 +815,7 @@ export default function Register() {
   };
 
   const policy = { discountApprovalPct: settings?.discountApprovalPct ?? 10 };
-  // الخصم للمدير وضمن صلاحيات الدور (Saqr 2026-12-04): with «الخصم على الصنف أو الفاتورة» it applies at once,
+  // الخصم للمدير وضمن صلاحيات الدور: with «الخصم على الصنف أو الفاتورة» it applies at once,
   // without it a manager approves with their PIN, whatever the percentage
   const canDiscount = memberCan(session.staff, listsOf(mfgSettings), "pos.discount");
   const approveDiscount = (pct: number, label: string, why?: string) => (canDiscount ? Promise.resolve(session.staff) : approve({ kind: "discount", pct, force: true }, label, policy, why));
@@ -915,13 +914,13 @@ export default function Register() {
     if (!(await owner.guard("الدفع"))) return;
     {
       setDlg("pay");
-      // فتح الدفع ما بيبعتش للمطبخ (Saqr 2026-12-09 16:11): الأصناف الجديدة بتدخل المطبخ لما الفاتورة تتدفع بالكامل (finish)
+      // فتح الدفع ما بيبعتش للمطبخ: الأصناف الجديدة بتدخل المطبخ لما الفاتورة تتدفع بالكامل (finish)
     }
   };
   const finish = async () => {
     if (!check) return;
-    // paid before it went to the kitchen: the kitchen ticket goes now that the bill is paid (Mohammed 2026-11-23, Saqr 2026-12-09)
-    // sent alongside the receipt (Saqr 12-09 18:11: paying waited on the kitchen): closeCheck keeps the order open for them
+    // paid before it went to the kitchen: the kitchen ticket goes now that the bill is paid
+    // sent alongside the receipt: closeCheck keeps the order open for them
     const sendingNew = items.some((i) => i.status === "new");
     if (sendingNew)
       void Promise.all([sendingRef.current, adding.current])
@@ -929,16 +928,16 @@ export default function Register() {
         .then((t) => (t && t.items.some((i) => i.status === "new") ? sendNow(t) : 0))
         .then((n) => n && toast({ title: L(`اتبعت ${n} صنف للمطبخ`, `Sent ${n} line${n > 1 ? "s" : ""} to the kitchen`), tone: "success" }))
         .catch(() => undefined);
-    // the receipt prints as soon as it is issued; orders, tables, stock and bookkeeping finish in the background (Saqr 2026-11-25)
+    // the receipt prints as soon as it is issued; orders, tables, stock and bookkeeping finish in the background
     const res = await run(() => closeCheck(db, check.id, { shift, device, background: true, kitchen: sendingNew }));
-    // paid by any other method with the staff price on: the day's meal and discount are kept on the employee (Saqr 12-09)
+    // paid by any other method with the staff price on: the day's meal and discount are kept on the employee
     if (res && buyer && staffCalc && isStaffDiscount(check)) void recordStaffMeal(db, { memberId: buyer.memberId, checkId: check.id, branchId: check.branchId, data: { name: buyer.profile.name, cashier: session.staff?.name ?? "", cashierId: session.staff?.id ?? null, gross: staffCalc.gross, meal: staffCalc.meal, discount: staffCalc.discount, pct: buyer.profile.pct, lines: staffCalc.lines, finEmployeeId: buyer.profile.finEmployeeId, receiptRef: res.receipt.receiptNo } }).then(() => setStaffUsed(null)).catch(() => undefined);
     if (!res || !receiptSrc) return;
     const fresh = res.ticket ?? (await loadTicket(db, check.id));
     const pays = res.payments ?? (await db.list("payments", { where: { checkId: check.id } }));
     setDlg(null);
     setShares(null);
-    // بعد الدفع الفاتورة بتتطبع على طول من غير معاينة (Saqr 2026-11-25); the preview stays for an ETA error
+    // بعد الدفع الفاتورة بتتطبع على طول من غير معاينة; the preview stays for an ETA error
     if (fresh) {
       const model = withPickup(receiptSrc.fromReceipt(res.receipt, fresh.check, fresh.orders, pays, null, res.zatca), fresh.orders);
       if (res.etaError) setReceipt({ model, etaError: res.etaError, title: L(`إيصال ${res.receipt.receiptNo}`, `Receipt ${res.receipt.receiptNo}`) });
@@ -960,11 +959,11 @@ export default function Register() {
       const ok = await run(() => redeemGiftCard(db, check, t.reference ?? "", t.amount, (p) => takePayment(db, check, p)));
       if (!ok) return;
     } else if (!(await run(() => takePayment(db, check, t)))) return;
-    // فتح الدرج عند الدفع حسب طريقة الدفع (Saqr 2026-12-04)
+    // فتح الدرج عند الدفع حسب طريقة الدفع
     const pm = t.payMethodId ? payMethodsOf((finSettings?.data ?? {}) as never, "sales").find((m) => m.id === t.payMethodId) : null;
     if (opensDrawer(pm, t.method)) void openCashDrawer(db, printOf(listsOf(mfgSettings), session.branchId), session.staff?.id ?? null).catch(() => undefined);
     const paid = paidAfterTake(check.id) ?? (await db.get("checks", check.id))?.paid ?? 0;
-    // دفع مش كاش لطلب توصيل (Saqr 2026-12-03): المندوب ما حصّلش كاش، فبياخد خدمته كاش من الصندوق. الخدمة دي
+    // دفع مش كاش لطلب توصيل: المندوب ما حصّلش كاش، فبياخد خدمته كاش من الصندوق. الخدمة دي
     // متخصومة من كاش الوردية أصلاً (Z)، فهنا رسالة وفتح الدرج بس.
     const fee = paid >= check.total && t.method !== "cash" && payDelivery && payDelivery.mode === "daily" && payDelivery.party > 0 && !payments.some((p) => p.method === "cash" && p.status !== "void") ? payDelivery : null;
     if (paid >= check.total) await finish();
@@ -974,13 +973,13 @@ export default function Register() {
       void db.audit("drawer.driver_fee", "checks", check.id, { amount: fee.party, method: t.method }).catch(() => undefined);
     }
   };
-  // آجل على حساب الزبون (Saqr 2026-12-09): نفس خطوات الموظف، بس الموافقة من مدير عنده «البيع الآجل للزبائن»
+  // آجل على حساب الزبون: نفس خطوات الموظف، بس الموافقة من مدير عنده «البيع الآجل للزبائن»
   const askCustomerCredit = async (part?: Units) => {
     if (!check || !customer) return;
     const fresh = (await db.get("customers", customer.id)) ?? customer;
     const now = await db.get("checks", check.id);
     const left = Math.max(0, (now?.total ?? check.total) - (now?.paid ?? 0));
-    // جزء آجل والباقي بطريقة تانية (Saqr 2026-12-09)
+    // جزء آجل والباقي بطريقة تانية
     const due = part && part > 0 ? Math.min(part, left) : left;
     if (!due) return;
     const owed = await owedBy(db, customer.id).catch(() => 0);
@@ -997,7 +996,7 @@ export default function Register() {
   /** after a part on an account: close the bill when it is paid, else back to the payment for the rest */
   const finishOrRest = async () => {
     if (!check) return;
-    // the paid total as takePayment just saved it (the read can still be behind: Saqr 12-09 18:18, the bill came back open)
+    // the paid total as takePayment just saved it (the read can still be behind: , the bill came back open)
     const now = await db.get("checks", check.id);
     const paid = Math.max(paidAfterTake(check.id) ?? 0, now?.paid ?? 0);
     if (paid >= (now?.total ?? check.total)) await finish();
@@ -1028,7 +1027,7 @@ export default function Register() {
     e.preventDefault();
     fn();
   };
-  // لوحة الأرقام في الكيبورد (Saqr 2026-12-07): «-» يدخّل الطلب للمطبخ، «+» طلب جديد. Not inside a dialog or while typing (the menu search is fine).
+  // لوحة الأرقام في الكيبورد: «-» يدخّل الطلب للمطبخ، «+» طلب جديد. Not inside a dialog or while typing (the menu search is fine).
   const numpadRef = useRef({ send: () => void send(), fresh: () => leave(askChannel) });
   numpadRef.current = { send: () => void send(), fresh: () => leave(askChannel) };
   useEffect(() => {
@@ -1081,7 +1080,7 @@ export default function Register() {
     [kind],
   );
 
-  /* ── header (Saqr 2026-11-25): who the order is for, its number, and the one or two small buttons its channel needs.
+  /* ── header: who the order is for, its number, and the one or two small buttons its channel needs.
      The type comes from "طلب جديد"; "تحويل الطلب" in (...) moves it to another channel. ── */
   const chKind = (check ? order?.source : draft.source) === "aggregator" ? "aggregator" : channel?.kind ?? (kind === "pickup" ? "takeaway" : kind);
   const delivery = order?.delivery ?? draft.delivery;
@@ -1098,7 +1097,7 @@ export default function Register() {
             <span className="num block truncate text-[12.5px] text-muted" dir={customer?.phone ? "ltr" : undefined}>{customer?.phone || L("أضف اسم ورقم الزبون", "Add the customer's name and phone")}</span>
           </span>
         </button>
-        {/* القناة ورقم الطلب زر تحويل الطلب لقناة بيع تانية (Saqr 2026-12-03) */}
+        {/* القناة ورقم الطلب زر تحويل الطلب لقناة بيع تانية */}
         <button type="button" onClick={() => setDlg("channel")} title={L("تحويل الطلب لقناة تانية", "Move the order to another channel")}
           className="grid shrink-0 place-items-center rounded-xl border border-primary/30 bg-primary-soft px-3 py-1 text-center hover:border-primary">
           <span className="flex max-w-28 items-center gap-1 text-[11px] font-semibold text-primary"><Shuffle className="size-3 shrink-0" /><span className="truncate">{channel?.name ?? ""}</span></span>
@@ -1146,7 +1145,7 @@ export default function Register() {
       eta={eta}
       onLine={(it) => {
         if (blockedOut()) return;
-        // a line not sent yet opens the extras, edits and notes straight away (Saqr 2026-12-04); a sent one opens void/discount
+        // a line not sent yet opens the extras, edits and notes straight away; a sent one opens void/discount
         const mi = it.status === "new" ? menu.items.find((x) => x.id === it.itemId) : undefined;
         if (mi) return (setEditLine(it), setModItem(mi));
         setLineTab("edit");
@@ -1194,14 +1193,14 @@ export default function Register() {
         <Button size="sm" variant="soft" icon={<Plus className="size-4" />} onClick={() => leave(askChannel)}>
           {L("طلب جديد", "New")}
         </Button>
-        {/* فواتير مفتوحة: القنوات بقت فلتر جوه الشاشة بعددها (Saqr 2026-12-02) */}
+        {/* فواتير مفتوحة: القنوات بقت فلتر جوه الشاشة بعددها */}
         <Button size="sm" variant="secondary" icon={<ClipboardList className="size-4" />} onClick={() => (setChFilter(null), setDlg("checks"))}>
           {L("فواتير مفتوحة", "Open bills")} <span className="num rounded-full bg-primary-soft px-1.5 text-[12px] text-primary">{rows.length}</span>
         </Button>
         {captain ? null : <Button size="sm" variant="secondary" icon={<ReceiptText className="size-4" />} onClick={() => setDlg("closed")}>
           {L("فواتير مغلقة", "Closed bills")}
         </Button>}
-        {/* طلبات التوصيل: زر ثابت فوق (Saqr 2026-11-29) */}
+        {/* طلبات التوصيل: زر ثابت فوق */}
         {captain ? null : <Button size="sm" variant="secondary" icon={<Bike className="size-4" />} onClick={() => setDlg("deliveries")}>
           {L("طلبات التوصيل", "Deliveries")} {openDeliveries ? <span className="num rounded-full bg-primary-soft px-1.5 text-[12px] text-primary">{openDeliveries}</span> : null}
           {openDeliveries ? <span className="rounded-full bg-brass px-2 text-[12px] font-bold text-black" title={L("المطلوب تحصيله من الفواتير المفتوحة بعد خصم نصيب مقدم الخدمة", "To collect")}>{L("للتحصيل", "Collect")} <span className="num">{formatMoney(deliveryCollect as Units, { lang })}</span></span> : null}
@@ -1211,7 +1210,7 @@ export default function Register() {
         <ScreenSize wide={wide} zoom={zoom} />
         <PrintStatusChip />
         <ShiftBranch />
-        {/* إقفال اليوم: قفل جنب الوردية (Saqr 2026-12-06) */}
+        {/* إقفال اليوم: قفل جنب الوردية */}
         {entryOnly ? null : <DayCloseLock branchId={session.branchId} />}
         {shift ? (
           <Link to="/pos/shift" className="hidden items-center gap-2 rounded-full border border-line bg-surface px-3 py-1.5 text-[13px] font-semibold text-ink-2 hover:bg-surface-2 sm:flex">
@@ -1306,7 +1305,7 @@ export default function Register() {
           const mi = menu.items.find((x) => x.id === it.itemId);
           if (!mi) return;
           if (it.status === "new" && !mi.modifierGroupIds.length) return toast({ title: L("الصنف ده مالوش اختيارات", "No options on this item"), tone: "warn" });
-          // a line already in the kitchen (Saqr 2026-12-04): approved like a void, then it comes back edited and the kitchen gets «تعديل»
+          // a line already in the kitchen: approved like a void, then it comes back edited and the kitchen gets «تعديل»
           if (it.status !== "new") {
             const who = await approve({ kind: "void", afterSend: true }, L(`تعديل ${loc(it.name)} بعد ما دخل المطبخ`, `Edit ${loc(it.name)} after it was sent`));
             if (!who) return;
@@ -1607,7 +1606,7 @@ export default function Register() {
   );
 }
 
-/** عرض كامل + تكبير وتصغير (Saqr 2026-12-09): بيتحفظ على الجهاز ده */
+/** عرض كامل + تكبير وتصغير: بيتحفظ على الجهاز ده */
 function ScreenSize({ wide, zoom }: { wide: boolean; zoom: number }) {
   const btn = "grid h-8 min-w-8 place-items-center rounded-full px-1.5 text-[13px] font-bold text-ink-2 hover:bg-surface-2 disabled:opacity-40";
   return (

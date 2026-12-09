@@ -29,7 +29,7 @@ export async function setItemStatus(db: Db, itemId: string, status: OrderItemSta
 
 /**
  * Recompute and store a check's totals from its live items (via @finance/tax).
- * Faster cashier (Saqr 2026-12-07): the reads go out together (settings and the VAT-exempt list from a short cache),
+ * Faster cashier: the reads go out together (settings and the VAT-exempt list from a short cache),
  * and one check is recomputed once at a time: taps that come while one runs share a single run after it, which reads
  * every line saved so far, so the last total written is always the full one.
  */
@@ -69,7 +69,7 @@ async function recomputeNow(db: Db, checkId: string): Promise<CheckTotals | null
 
 /** Next daily order number for a branch. (Supabase: the `next_order_number` SQL function is authoritative.) */
 /**
- * رقم الطلب: the day's highest + 1. Saqr 2026-12-09: two bills opened at once (or one whose save was still on the way)
+ * رقم الطلب: the day's highest + 1. : two bills opened at once (or one whose save was still on the way)
  * took the same number, so this device reserves each number it gives out and the calls run one at a time.
  */
 const reserved = new Map<string, number>();
@@ -97,7 +97,7 @@ export const ACTIVE_ORDER: Order["status"][] = ["open", "sent", "ready", "served
 export async function activeOrderFor(
   db: Db,
   check: Pick<Check, "id" | "branchId" | "tableIds" | "guests" | "customerId">,
-  init: { source: OrderSource; mode?: OrderMode; tableId?: string | null; status?: Order["status"]; /** an order of this check already known on this screen: a new one keeps its channel, device and delivery (Saqr 2026-12-08) */ like?: Order | null } = { source: "pos" },
+  init: { source: OrderSource; mode?: OrderMode; tableId?: string | null; status?: Order["status"]; /** an order of this check already known on this screen: a new one keeps its channel, device and delivery */ like?: Order | null } = { source: "pos" },
 ): Promise<Order> {
   const all = await db.list("orders", { where: { checkId: check.id, status: ACTIVE_ORDER }, orderBy: [{ field: "openedAt", dir: "desc" }] });
   const hit = (init.tableId ? all.find((o) => o.tableIds.includes(init.tableId!)) : null) ?? all[0];

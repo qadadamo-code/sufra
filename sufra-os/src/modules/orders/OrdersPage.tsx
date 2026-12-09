@@ -78,7 +78,7 @@ function periodRange(p: Period, day: string, until = day): { from: string; to: s
   const end = new Date(today); end.setDate(end.getDate() + 1); end.setHours(5, 0, 0, 0);
   const span = (a: Date, b: Date) => ({ from: a.toISOString(), to: new Date(b.getTime() - 1).toISOString() });
   const y = today.getFullYear(), m = today.getMonth(), d = today.getDate();
-  // اليوم وامبارح ويوم بعينه = يوم الشغل من إقفال اليوم (Saqr 2026-12-05)
+  // اليوم وامبارح ويوم بعينه = يوم الشغل من إقفال اليوم
   const wd = (k: string) => { const r = workDayRange(k); return { from: r.from, to: new Date(Date.parse(r.to) - 1).toISOString() }; };
   const todayKey = workDayOf();
   switch (p) {
@@ -103,14 +103,14 @@ export default function OrdersPage() {
   const { L, lang } = useT();
   const db = useDb();
   const { can, staff, branchId } = useSession();
-  // الطلبات ليوم واحد بس، وأكتر من يوم بصلاحية من الأدوار (Saqr 2026-12-03)
+  // الطلبات ليوم واحد بس، وأكتر من يوم بصلاحية من الأدوار
   const multiDay = memberCan(staff, listsOf(useLive("mfgSettings").data[0] ?? null), "pos.ordersRange");
-  // فلتر التاريخ (Saqr 2026-11-24): اليوم، أمس، آخر 30 يوم، الشهر الحالي، الشهر السابق، آخر 3 شهور، أو يوم معين، أو من تاريخ إلى تاريخ
+  // فلتر التاريخ: اليوم، أمس، آخر 30 يوم، الشهر الحالي، الشهر السابق، آخر 3 شهور، أو يوم معين، أو من تاريخ إلى تاريخ
   const [period, setPeriod] = useState<Period>("today");
   const [day, setDay] = useState(() => isoDay(new Date()));
   const [until, setUntil] = useState(() => isoDay(new Date()));
   const range = useMemo(() => periodRange(multiDay || ONE_DAY.includes(period) ? period : "today", day, until), [period, day, until, multiDay]);
-  // التشغيل (Saqr 2026-11-24): the orders of the branch picked at the top; كل الفروع for a user of every branch
+  // التشغيل: the orders of the branch picked at the top; كل الفروع for a user of every branch
   const view = useViewBranch();
   const bq = view.ids ? { branchId: view.ids } : {};
   const orders = useLive("orders", { where: bq, gte: { openedAt: range.from }, lte: { openedAt: range.to }, orderBy: [{ field: "openedAt", dir: "desc" }] }).data;
@@ -126,7 +126,7 @@ export default function OrdersPage() {
   const tables = useLive("tables").data;
   const customers = useLive("customers").data;
   const [q, setQ] = useState("");
-  // نوع الطلب بأسامي أنواع الطلبات المعرفة، وفلتر طريقة الدفع (Saqr 2026-12-06)
+  // نوع الطلب بأسامي أنواع الطلبات المعرفة، وفلتر طريقة الدفع
   const [kind, setKind] = useState<string>("all");
   const [payF, setPayF] = useState<string>("all");
   const [status, setStatus] = useState<StatusF>("all");
@@ -175,9 +175,9 @@ export default function OrdersPage() {
   const paid = checks.filter((c) => c.status === "paid");
   const sales = paid.reduce((a, c) => a + c.total, 0);
   const active = orders.filter((o) => o.status !== "closed" && o.status !== "void").length;
-  // the number on الطلبات in the menu counts every active order, from any day: the ones this view hides get a banner (Saqr 2026-11-24)
+  // the number on الطلبات in the menu counts every active order, from any day: the ones this view hides get a banner
   const allActive = useLive("orders", { where: { status: ["open", "sent", "ready", "served"], ...bq } }).data;
-  // paid orders left active close themselves (Saqr 2026-11-24)
+  // paid orders left active close themselves
   const activeKey = allActive.map((o) => `${o.id}:${o.status}:${o.checkId}`).join(",");
   const printMode = printOf(listsOf(useLive("mfgSettings").data[0]), branchId).kitchenPrint;
   useEffect(() => { if (allActive.length && can("pos.use")) void closePaidOrders(db, allActive, { printMode }).catch(() => undefined); }, [activeKey, printMode]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -189,7 +189,7 @@ export default function OrdersPage() {
     setStatus("active"); setKind("all"); setPayF("all"); setQ("");
   };
 
-  // تصدير الطلبات الظاهرة لإكسل (Saqr 2026-12-06)
+  // تصدير الطلبات الظاهرة لإكسل
   const exportRows = () => {
     const head = ["#", "التاريخ", "الوقت", "النوع", "ترابيزة / عميل", "الحالة", "الدفع", "مرتجع", "الإيصال", "الإجمالي"];
     downloadXlsx("الطلبات", head, rows.map((o) => {
@@ -320,7 +320,7 @@ function OrderDrawer({ orderId, onClose }: { orderId: string | null; onClose: ()
   const tables = useLive("tables").data;
   const [view, setView] = useState<{ model: ReceiptModel; title: string } | null>(null);
   const [refund, setRefund] = useState(false);
-  // تعديل طريقة الدفع لطلب مقفول من قائمة الطلبات (Saqr 2026-12-06): بصلاحية الدور، وإلا بالرقم السري للمدير
+  // تعديل طريقة الدفع لطلب مقفول من قائمة الطلبات: بصلاحية الدور، وإلا بالرقم السري للمدير
   const [editPay, setEditPay] = useState(false);
   const startEditPay = async () => {
     if (!memberCan(staff, listsOf(mfg), "pos.closedPay") && !(await approve({ kind: "refund" }, L("تعديل طريقة الدفع لفاتورة مقفولة", "Change a closed bill's payment method")))) return;

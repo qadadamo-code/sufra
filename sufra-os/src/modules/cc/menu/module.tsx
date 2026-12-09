@@ -2,7 +2,7 @@ import { lazy } from "react";
 import { BookOpen } from "lucide-react";
 import { defineModule } from "../../types";
 
-/** المنيو: الفئات والأصناف ومجموعات الخيارات (الحجم، كومبو، إكسترا، ملاحظات) وأسعارها، زي Bonbell (Mohammed, 2026-11-23). */
+/** المنيو: الفئات والأصناف ومجموعات الخيارات (الحجم، كومبو، إكسترا، ملاحظات) وأسعارها، زي Bonbell. */
 export default defineModule({
   id: "cc-menu",
   status: "ready",
@@ -12,5 +12,5 @@ export default defineModule({
   permission: "pos.use",
   nav: { path: "/menu", group: "service", order: 6 },
   routes: [{ path: "/menu/*", element: lazy(() => import("./MenuPage")) }],
-  keywords: ["menu", "منيو", "اصناف", "إضافات", "اضافات", "ملاحظات", "اكسترا", "كومبو", "bonbell", "بونبيل"],
+  keywords: ["menu", "منيو", "اصناف", "إضافات", "اضافات", "ملاحظات", "اكسترا", "كومبو"],
 });

@@ -1,5 +1,5 @@
 /**
- * مطابقة شركات التوصيل والعمولات (Saqr 2026-11-25): لكل حساب تحت التحصيل (طلبات، الفيزا، المحافظ…) وكل شهر،
+ * مطابقة شركات التوصيل والعمولات: لكل حساب تحت التحصيل (طلبات، الفيزا، المحافظ…) وكل شهر،
  * قديش دخل مبيعات، وقديش اتسوى (مستلم + عمولة + ضريبتها)، والباقي اللي لسه ما وصلش،
  * ونسبة العمولة النهائية المخصومة بعد ما يتقفل حساب الشهر.
  */
@@ -35,7 +35,7 @@ export default function DeliveryRecon() {
   const id = accountId || first?.id || "";
   const rows = useMemo(() => (id ? deliveryRecon(id, fin.entries, docs) : []), [id, fin.entries, docs]);
   const periodClosed = (m: string) => periodStatus(fin.settings, `${m}-01`) !== "open";
-  // الشهر بيتقفل بالملخص الشهري (إقفال شهر، Saqr 2026-12-04) أو بإقفال الفترة
+  // الشهر بيتقفل بالملخص الشهري (إقفال شهر، ) أو بإقفال الفترة
   const closed = (m: string) => periodClosed(m) || !!rows.find((r) => r.month === m)?.closedByStatement;
   const can = useFinPerms().has("vouchers");
   const [settle, setSettle] = useState<{ mode: SettleMode; month?: string } | null>(null);
@@ -95,7 +95,7 @@ export default function DeliveryRecon() {
   );
 }
 
-/** فواتير الشهر على حساب التسوية (Saqr 2026-12-04): كل فاتورة اتدفعت بطريقة دفع مربوطة بالحساب، واتسوت ولا لأ */
+/** فواتير الشهر على حساب التسوية: كل فاتورة اتدفعت بطريقة دفع مربوطة بالحساب، واتسوت ولا لأ */
 function MonthBills({ accountId, month, closed, onClose }: { accountId: string; month: string; closed: boolean; onClose: () => void }) {
   const db = useDb();
   const fin = useFinance();

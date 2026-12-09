@@ -1,5 +1,5 @@
 /**
- * اللاسلكي المنظم (Saqr 2026-11-25): management sets, per employee, whether they may use the radio and with whom,
+ * اللاسلكي المنظم: management sets, per employee, whether they may use the radio and with whom,
  * and the group chats. The owner always may, with everyone. Pure, so the settings screen, the talk screen and the
  * runtime agree.
  */
@@ -24,14 +24,14 @@ export function mayTalk(r: RadioSetup, a: Member, b: Member): boolean {
 /** the groups this member talks in (they must be allowed too) */
 export const groupsOf = (r: RadioSetup, m: Member | null | undefined) => (radioOn(r, m) && m ? r.groups.filter((g) => g.memberIds.includes(m.id)) : []);
 
-/** مباشر (Saqr 2026-11-25): voice plays at once and the floating mic talks directly; otherwise a notification to open */
+/** مباشر: voice plays at once and the floating mic talks directly; otherwise a notification to open */
 export const radioLive = (r: RadioSetup, m: Member | null | undefined): boolean => radioOn(r, m) && !!m && (r.access[m.id]?.live ?? m.role === "owner");
 
 /** the group every supervisor and driver is in (only supervisors talk in it) */
 export const DRIVERS_GROUP = "drivers-team";
 
 /**
- * لاسلكي المندوبين (Saqr 2026-12-03): built in, on top of what management set. A supervisor (مشرف المندوبين) talks to
+ * لاسلكي المندوبين: built in, on top of what management set. A supervisor (مشرف المندوبين) talks to
  * each driver and to all of them in «كل المندوبين"; a driver talks to the supervisors only. Both hear at once (مباشر).
  */
 export function withDriverTeam(r: RadioSetup, drivers: string[], supervisors: string[]): RadioSetup {

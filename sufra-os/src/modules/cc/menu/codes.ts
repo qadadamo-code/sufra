@@ -1,5 +1,5 @@
 /**
- * أكواد المنيو (Mohammed 2026-11-23): every category owns a block of 1000 codes, in its order: the first 1–999, the next
+ * أكواد المنيو: every category owns a block of 1000 codes, in its order: the first 1–999, the next
  * 1000–1999, then 2000–2999… Each item takes the next free number of its category's block (1, 2, 3… in the first).
  * The item code is its sku, so the cashier finds it by typing the number.
  */
@@ -12,7 +12,7 @@ export const blockRange = (start: number) => {
   return { from: b === 0 ? 1 : b * BLOCK, to: b * BLOCK + BLOCK - 1 };
 };
 /**
- * فئات بمدى أكواد (Saqr 2026-11-28): the category's own start and count when it has a count, else the old block of 1000.
+ * فئات بمدى أكواد: the category's own start and count when it has a count, else the old block of 1000.
  */
 export const rangeOf = (c: Pick<MenuCategory, "code" | "codeCount">) => {
   if (c.code == null) return null;

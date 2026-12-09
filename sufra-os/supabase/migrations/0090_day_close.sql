@@ -1,4 +1,4 @@
--- Westeros OS — إقفال اليوم بيوم الشغل (Saqr 2026-12-05).
+-- Sufra OS — إقفال اليوم بيوم الشغل (Saqr 2026-12-05).
 --   staff_requests kind 'dayclose': سجل إقفال يوم شغل لفرع (اليوم، من، إلى، اللي قفل، تلقائي ولا لأ، التقرير النهائي).
 --   فهرس فريد: يوم واحد لكل فرع، عشان الإقفال التلقائي من أكتر من جهاز ما يتكررش.
 -- A wider check, a new index and recreated policies only: no existing row changes.

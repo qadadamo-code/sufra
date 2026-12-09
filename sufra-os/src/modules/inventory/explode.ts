@@ -19,7 +19,7 @@ export interface ExplodeContext {
   recipes: Map<string, Recipe>;
   /** modifier id → its side option id: a side option's own recipe (أصناف البيع > الإضافات الجانبية) serves every item it is on */
   sideOf?: Map<string, string>;
-  /** مكونات الخيار (Saqr 2026-12-03): modifier id → the menu items inside its side option and how many of each */
+  /** مكونات الخيار: modifier id → the menu items inside its side option and how many of each */
   partsOf?: Map<string, { itemId: string; qty: number }[]>;
 }
 

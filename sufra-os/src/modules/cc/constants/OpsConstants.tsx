@@ -1,5 +1,5 @@
 /**
- * التشغيل > اعدادات التشغيل (Saqr 2026-11-25; moved out of ثوابت النظام the same day, one setup per branch):
+ * التشغيل > اعدادات التشغيل:
  *   الكاشير       طابعات النظام (الاسم، الـ IP، الورق)، الجهاز ده متوصل بأنهي طابعة، طابعة فواتير الكاشير،
  *                 طابعات كل فئة في المنيو (أكتر من طابعة للفئة)، وشكل فاتورة الكاشير
  *   شاشة المطبخ  تفعيل طابعة المطبخ (أو الشغل على شاشة المطبخ الداخلية بس)، وشكل طلبية المطبخ
@@ -38,7 +38,7 @@ const PARTS: Part[] = ["cashier", "callcenter", "kitchen", "hall", "delivery", "
 type Sub = "devices" | "printers" | "settings";
 
 /**
- * اعدادات التشغيل عامة لكل الفروع (Saqr 2026-12-08): الإعداد بيتحفظ لكل الفروع مرة واحدة، والأجهزة والطابعات كل واحد
+ * اعدادات التشغيل عامة لكل الفروع: الإعداد بيتحفظ لكل الفروع مرة واحدة، والأجهزة والطابعات كل واحد
  * فيهم مربوط بفرعه. كل خانة فيها قوائم فرعية: الأجهزة (والطابعات) والإعدادات.
  */
 export default function OpsConstants({ settings, readOnly }: { settings: MfgSettings; readOnly: boolean }) {
@@ -114,7 +114,7 @@ function KitchenPrinters({ settings, readOnly, setup }: { settings: MfgSettings;
       {printers.length && !setup.stationOn ? (
         <Card className="grid gap-3 p-4">
           <Head title="الجهاز ده" help="لما محطة الطباعة مقفولة، المتصفح بيطبع على الطابعة المتعرفة على الجهاز (ويندوز). اختار الطابعة اللي الجهاز ده بيطبع عليها، وهو هيطبع لوحده طلبيات المطبخ بتاعتها. علشان يطبع من غير ما يسأل كل مرة: شغّل كروم بخيار الطباعة الصامتة (--kiosk-printing) وخلي الطابعة دي هي الافتراضية في ويندوز." />
-          <Select aria-label="الجهاز ده متوصل بـ" value={mine ?? ""} onChange={(e) => { const v = e.target.value || null; setDevicePrinter(v); setMine(v); window.dispatchEvent(new Event("westeros-printer")); }}
+          <Select aria-label="الجهاز ده متوصل بـ" value={mine ?? ""} onChange={(e) => { const v = e.target.value || null; setDevicePrinter(v); setMine(v); window.dispatchEvent(new Event("sufra-printer")); }}
             options={[{ value: "", label: "الجهاز ده مش متوصل بطابعة" }, ...printers.map((p) => ({ value: p.id, label: `${p.name}${p.ip ? ` (${p.ip})` : ""}` }))]} />
         </Card>
       ) : null}
@@ -124,12 +124,12 @@ function KitchenPrinters({ settings, readOnly, setup }: { settings: MfgSettings;
 
 type Props = { setup: PrintSetup; save: (p: Partial<PrintSetup>) => Promise<unknown>; readOnly: boolean };
 
-/** التوصيل (Saqr 2026-11-29): طريقة قفل عهدة المندوبين مع تسليم الوردية، ومقدم خدمة التوصيل والمندوبين */
+/** التوصيل: طريقة قفل عهدة المندوبين مع تسليم الوردية، ومقدم خدمة التوصيل والمندوبين */
 function Delivery(p: Props) {
   return <div className="grid gap-4"><DriverRulesCard {...p} /><DeliverySection /></div>;
 }
 
-/** شاشة المندوب والمشرف (Saqr 2026-12-02): المسافة المسموحة للاستلام والتسليم، وأوقات التأخير */
+/** شاشة المندوب والمشرف: المسافة المسموحة للاستلام والتسليم، وأوقات التأخير */
 function DriverRulesCard({ setup, save, readOnly }: Props) {
   const r = driverRulesOf(setup.driverRules);
   const set = (k: keyof DriverRules, v: string) => {
@@ -137,7 +137,7 @@ function DriverRulesCard({ setup, save, readOnly }: Props) {
     if (n !== r[k]) void save({ driverRules: { ...r, [k]: n } });
   };
   const field = (k: keyof DriverRules, label: string, unit: string, hint?: string) => (
-    // الوحدة في اسم الخانة مش جوه الإدخال (Saqr 2026-12-03)
+    // الوحدة في اسم الخانة مش جوه الإدخال
     <Input key={k} label={`${label} (${unit})`} inputMode="numeric" dir="ltr" defaultValue={String(r[k])} disabled={readOnly} hint={hint} onBlur={(e) => set(k, e.target.value)} />
   );
   return (
@@ -155,7 +155,7 @@ function DriverRulesCard({ setup, save, readOnly }: Props) {
   );
 }
 
-/** قفل العهدة مع تسليم الوردية (Saqr 2026-11-29، اتنقل لخانة الكاشير 2026-11-30) */
+/** قفل العهدة مع تسليم الوردية */
 function ShiftCloseCard({ setup, save, readOnly }: Props) {
   const mode = setup.deliveryClose ?? "carry";
   return (
@@ -168,7 +168,7 @@ function ShiftCloseCard({ setup, save, readOnly }: Props) {
   );
 }
 
-/** أسباب حركات الدرج (Saqr 2026-12-03): الكاشير بيختار السبب من القايمة دي في الإيداع والصرف وفتح الصندوق */
+/** أسباب حركات الدرج: الكاشير بيختار السبب من القايمة دي في الإيداع والصرف وفتح الصندوق */
 export const DEFAULT_DRAWER_REASONS = { in: ["فكة زيادة", "من المالك"], out: ["تلج", "مواصلات", "خضار ناقص", "إيداع بنك"], no_sale: ["فكة لعميل", "تصحيح", "مراجعة"] };
 function DrawerReasonsCard({ setup, save, readOnly }: Props) {
   const r = setup.drawerReasons ?? DEFAULT_DRAWER_REASONS;
@@ -237,7 +237,7 @@ function Kitchen({ setup, save, readOnly, branchId }: Props & { branchId: string
   const paper = setup.printers.find((p) => p.id === setup.kitchenDefaultPrinterId)?.paper ?? "80";
   return (
     <div className="grid gap-5">
-      {/* نظام العمل في المطبخ أولاً، والإعدادات تحته حسبه (Saqr 2026-12-04 19:34) */}
+      {/* نظام العمل في المطبخ أولاً، والإعدادات تحته حسبه */}
       <Card className="grid gap-3 p-4">
         <Head title="نظام العمل في المطبخ" help={setup.kitchenPrint ? "نظام الطابعات: الطلبيات بتتطبع على طابعات الفئات، وشاشة المطبخ للعرض بس، وكل أوردر بيبقى جاهز لوحده لما وقته يخلص." : "شاشة KDS: الشيفات بيضغطوا «بدأ» و«جاهز» على شاشة المطبخ التفاعلية."} />
         <Segmented label="نظام العمل في المطبخ" value={setup.kitchenPrint ? "print" : "kds"} onChange={(v) => !readOnly && (v === "print") !== setup.kitchenPrint && setSwitchTo(v)} options={[{ value: "kds", label: "شاشة KDS", icon: <MonitorSmartphone /> }, { value: "print", label: "طابعات", icon: <Printer /> }]} />
@@ -277,7 +277,7 @@ function Kitchen({ setup, save, readOnly, branchId }: Props & { branchId: string
 }
 
 /** محطة الطباعة: the switch, the program download (permission "محطة الطباعة") and the station screen */
-/** وقت الأوردر في نظام الطابعات (Saqr 2026-11-26) */
+/** وقت الأوردر في نظام الطابعات */
 function KitchenTimeEdit({ setup, save, readOnly }: Props) {
   const t = kitchenTimeOf(setup.kitchenTime);
   const set = (p: Partial<KitchenTime>) => void save({ kitchenTime: { ...t, ...p } });
@@ -300,7 +300,7 @@ function KitchenTimeEdit({ setup, save, readOnly }: Props) {
   );
 }
 
-/** مراجعة الطلبات المتأخرة (Saqr 2026-11-27): شاشة المطبخ التفاعلية بس */
+/** مراجعة الطلبات المتأخرة: شاشة المطبخ التفاعلية بس */
 function ReviewEdit({ setup, save, readOnly }: Props) {
   const v = setup.kitchenReviewMin ?? DEFAULT_REVIEW_MIN;
   return (
@@ -313,7 +313,7 @@ function ReviewEdit({ setup, save, readOnly }: Props) {
   );
 }
 
-/** ترتيب بيانات طلبية المطبخ ومكانها (Saqr 2026-11-25) */
+/** ترتيب بيانات طلبية المطبخ ومكانها */
 function TicketOrder({ design, set, readOnly }: { design: KitchenTicketDesign; set: (p: Partial<KitchenTicketDesign>) => void; readOnly: boolean }) {
   const { order, bottom } = ticketLayout(design);
   const label = (k: string) => TICKET_KEYS.find((m) => m.key === k)?.label ?? k;
@@ -344,8 +344,8 @@ function TicketOrder({ design, set, readOnly }: { design: KitchenTicketDesign; s
   );
 }
 
-/** ترتيب خاص للفئات (Saqr 2026-11-28): the kitchen shows the lines in the order the categories are put here */
-/** الترتيب الخاص (Saqr 2026-11-30): الفئات في قائمة لوحدها، بتفتح لما تدوس «ترتيب خاص» أو «رتّب الفئات» */
+/** ترتيب خاص للفئات: the kitchen shows the lines in the order the categories are put here */
+/** الترتيب الخاص: الفئات في قائمة لوحدها، بتفتح لما تدوس «ترتيب خاص» أو «رتّب الفئات» */
 function CustomCatOrder({ cats, order, readOnly, onSave, open, setOpen, where = "طلبية وشاشة المطبخ" }: { cats: { id: string; name: { ar: string; en: string }; sort: number }[]; order: string[]; readOnly: boolean; onSave: (o: string[]) => void; open: boolean; setOpen: (v: boolean) => void; where?: string }) {
   const at = new Map(order.map((id, i) => [id, i]));
   const list = [...cats].sort((a, b) => (at.get(a.id) ?? order.length + a.sort) - (at.get(b.id) ?? order.length + b.sort));

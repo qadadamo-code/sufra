@@ -37,7 +37,7 @@ export function ExcelImport({ fields, run, skipNote = "من غير كود، أو
   const [sheet, setSheet] = useState<{ name: string; head: string[]; body: string[][] } | null>(null);
   const [map, setMap] = useState<Record<string, string>>({});
   const [plan, setPlan] = useState<ImportPlan | null>(null);
-  // نسبة الإنجاز وقت الحفظ (Saqr 2026-12-04)
+  // نسبة الإنجاز وقت الحفظ
   const [prog, setProg] = useState<{ done: number; total: number } | null>(null);
   const code = fields[0].key;
   const close = () => {

@@ -39,7 +39,7 @@ export interface ModuleNav {
   useBadge?: () => number | null;
   /** قائمة فرعية منسدلة تحت العنصر (hook — runs inside the shell): each item opens `to`, and is lit on any of `paths` */
   useSub?: () => { to: string; label: string; Icon: LucideIcon; paths: { to: string; end: boolean }[]; module?: ModuleDef }[];
-  /** the phone menu only: the screen's tabs, opened straight from the menu sheet (Saqr 2026-11-24) */
+  /** the phone menu only: the screen's tabs, opened straight from the menu sheet */
   useMobileSub?: () => { to: string; label: string; icon: import("react").ReactNode; end?: boolean }[];
   /** a menu that holds other menus (التشغيل): lit on any of these paths */
   activePaths?: string[];
@@ -71,7 +71,7 @@ export interface ModuleDef {
   tabs?: { path: string; title: Localized }[];
   /** extra search words for ⌘K */
   keywords?: string[];
-  /** نظام الصالة: the nav item shows only when the branch's hall system is one of these (Saqr 2026-11-29) */
+  /** نظام الصالة: the nav item shows only when the branch's hall system is one of these */
   hall?: ("self" | "semi" | "full")[];
 }
 

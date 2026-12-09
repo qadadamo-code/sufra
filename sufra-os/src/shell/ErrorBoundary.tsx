@@ -5,7 +5,7 @@ import { Button, EmptyState } from "@/ui";
 
 /** A page chunk from before the last release no longer exists on the server: the tab needs the new build. */
 const STALE = /dynamically imported module|Importing a module script failed|error loading dynamically|Unable to preload|is not a valid JavaScript MIME type/i;
-const RELOAD_KEY = "westeros.reloaded-at";
+const RELOAD_KEY = "sufra.reloaded-at";
 /** Reloads once for a stale build (at most once a minute, so a real outage cannot loop). */
 export function reloadIfStale(error: unknown): boolean {
   const msg = error instanceof Error ? error.message : String(error ?? "");

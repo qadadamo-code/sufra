@@ -1,4 +1,4 @@
-/** فتح درج الكاشير (Saqr 2026-12-03): the ESC/POS drawer pulse, sent through the print station to the receipt printer. */
+/** فتح درج الكاشير: the ESC/POS drawer pulse, sent through the print station to the receipt printer. */
 import type { Db } from "@/data/hooks";
 import { chunkOf, viaStation } from "@/modules/cc/print/station";
 import type { PrintSetup } from "@/data/types";

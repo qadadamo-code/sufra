@@ -48,7 +48,7 @@ begin
     update auth.users set encrypted_password = extensions.crypt(pw, extensions.gen_salt('bf')), updated_at = now() where id = uid;
   else
     uid := gen_random_uuid();
-    e := 'pin-' || replace(hit.id::text, '-', '') || '@devices.westeros.local';
+    e := 'pin-' || replace(hit.id::text, '-', '') || '@devices.sufra.local';
     insert into auth.users (instance_id, id, aud, role, email, encrypted_password, email_confirmed_at,
                             raw_app_meta_data, raw_user_meta_data, created_at, updated_at,
                             confirmation_token, recovery_token, email_change_token_new, email_change)

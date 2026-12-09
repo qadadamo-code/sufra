@@ -1,5 +1,5 @@
 /**
- * شاشة الزبون (QR على فاتورة الخدمة الذاتية, Saqr 2026-11-29): order stages, then an optional survey whose reward is a
+ * شاشة الزبون: order stages, then an optional survey whose reward is a
  * one-use code for the next order. Cloud: the guest_pickup / guest_pickup_survey functions (migration 0071).
  * Local (demo): the same rules on the browser's own data.
  */

@@ -1,17 +1,17 @@
-/** The daily production plan and the recipe-against-actual comparison, on the Westeros tenant. */
+/** The daily production plan and the recipe-against-actual comparison, on the Sufra tenant. */
 import { describe, expect, it } from "vitest";
 import { LocalAdapter } from "@/data/local/LocalAdapter";
 import { makeDb } from "@/data/hooks";
 import { staffId } from "@/data/seed";
 import type { MfgProduct, StockItem, StockMove } from "@/data/types";
-import { WESTEROS_BRANCH_ID, WESTEROS_RESTAURANT_ID } from "@/data/westeros/seed";
+import { DEMO_BRANCH_ID, DEMO_RESTAURANT_ID } from "@/data/bareSeed";
 import { buildStockedKitchen, buildTestKitchen, T } from "./testKitchen";
 import { saveBatch } from "./ops";
 import { buildPlan, roundUp } from "./plan";
 import { batchVariance, varianceReport } from "./variance";
 
-const R = WESTEROS_RESTAURANT_ID;
-const B = WESTEROS_BRANCH_ID;
+const R = DEMO_RESTAURANT_ID;
+const B = DEMO_BRANCH_ID;
 // Sunday 2026-11-15, noon in Cairo
 const NOW = "2026-11-15T10:00:00.000Z";
 
@@ -80,8 +80,8 @@ describe("daily production plan", () => {
 
 describe("recipe against actual", () => {
   const repo = new LocalAdapter({ memory: true, now: () => new Date(NOW), buildSeed: buildStockedKitchen });
-  const db = makeDb(repo, R, B, staffId("chef3"));
-  const chef = { id: staffId("chef3"), name: "شيف 3" };
+  const db = makeDb(repo, R, B, staffId("chef"));
+  const chef = { id: staffId("chef"), name: "الشيف صابر" };
   const { mayo, bag } = T;
   const madeAt = "2026-11-15T09:00:00.000Z";
 
@@ -111,7 +111,7 @@ describe("recipe against actual", () => {
     // the first batch (2 meals, 2 kg mayo, no bag) now has a standard too: exactly on the mayo, 2 bags under
     expect(rep.totals.compared).toBe(2);
     expect(rep.totals.over).toBe(m.diffValue);
-    expect(rep.byChef[0].name).toBe("شيف 3");
+    expect(rep.byChef[0].name).toBe("الشيف صابر");
     expect(rep.byItem.find((i) => i.itemId === mayo)?.diff).toBe(300);
     expect(rep.byItem.find((i) => i.itemId === bag)?.diff).toBe(-3);
   });

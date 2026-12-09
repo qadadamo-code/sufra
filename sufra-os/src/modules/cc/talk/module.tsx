@@ -2,7 +2,7 @@ import { lazy } from "react";
 import { RadioTower } from "lucide-react";
 import { defineModule } from "../../types";
 
-/** اللاسلكي for the employee (Saqr 2026-11-25): opened from the floating mic, shown only to employees management allowed. */
+/** اللاسلكي for the employee: opened from the floating mic, shown only to employees management allowed. */
 export default defineModule({
   id: "cc-talk",
   status: "ready",

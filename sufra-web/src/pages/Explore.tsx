@@ -1,11 +1,13 @@
 import { useEffect, useMemo, useState } from "react";
-import { Car, Footprints, LayoutGrid, List, Map as MapIcon, Navigation, SlidersHorizontal, X } from "lucide-react";
+import { BedDouble, Car, Coffee, Footprints, LayoutGrid, List, Map as MapIcon, Navigation, SlidersHorizontal, UtensilsCrossed, X } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { SufraMap, type MapPoint } from "@/components/sufra/map/SufraMap";
 import { LocateButton } from "@/components/sufra/LocateButton";
 import { SmartSearch } from "@/components/sufra/SmartSearch";
 import { RestaurantCard } from "@/components/sufra/bits";
-import { AMENITIES, anyGoogle, areaName, areas, cuisineName, cuisines, GROUPS, MOODS, restaurants, type Amenity, type CuisineGroup, type Mood, type Restaurant } from "@/lib/data";
+import { AMENITIES, anyGoogle, areaName, areas, cityById, cityOf, cuisineName, cuisines, GROUPS, kindOf, MOODS, places, restaurants, type Amenity, type CityId, type CuisineGroup, type Mood, type PlaceKind, type Restaurant } from "@/lib/data";
+import { setCity, useCity } from "@/lib/city";
+import { CitySwitcher } from "@/components/sufra/CitySwitcher";
 import { directionsUrl, fmtKm, haversineKm, travel } from "@/lib/geo";
 import { DAY_PARTS, isOpenNow, openDuring, type DayPart } from "@/lib/hours";
 import { useNow, useTaste } from "@/lib/hooks";
@@ -20,6 +22,7 @@ type Sort = "distance" | "visits" | "foryou" | "google" | "rating" | "price-asc"
 type ViewMode = "grid" | "list" | "map";
 interface F {
   q: string;
+  type: PlaceKind | "";
   group: CuisineGroup | "";
   cuisine: string;
   areas: string[];
@@ -35,7 +38,7 @@ interface F {
   isNew: boolean;
   maxKm: number;
 }
-const EMPTY: F = { q: "", group: "", cuisine: "", areas: [], prices: [], open: false, part: "", mood: "", amenities: [], minRating: 0, offer: false, delivery: false, reservations: false, isNew: false, maxKm: 0 };
+const EMPTY: F = { q: "", type: "", group: "", cuisine: "", areas: [], prices: [], open: false, part: "", mood: "", amenities: [], minRating: 0, offer: false, delivery: false, reservations: false, isNew: false, maxKm: 0 };
 
 function fromQuery(q: URLSearchParams): { f: F; sort: Sort; view: ViewMode } {
   const list = (k: string) => (q.get(k) ? q.get(k)!.split(",").filter(Boolean) : []);
@@ -43,6 +46,7 @@ function fromQuery(q: URLSearchParams): { f: F; sort: Sort; view: ViewMode } {
     f: {
       ...EMPTY,
       q: q.get("q") ?? "",
+      type: (["restaurant", "cafe", "hotel"].includes(q.get("type") ?? "") ? q.get("type") : "") as PlaceKind | "",
       group: (q.get("group") as CuisineGroup) ?? "",
       cuisine: q.get("cuisine") ?? "",
       areas: list("area"),
@@ -62,9 +66,11 @@ function fromQuery(q: URLSearchParams): { f: F; sort: Sort; view: ViewMode } {
     view: (q.get("view") as ViewMode) || "grid",
   };
 }
-function toQuery(f: F, sort: Sort, view: ViewMode) {
+function toQuery(f: F, sort: Sort, view: ViewMode, city: CityId) {
   const q = new URLSearchParams();
+  q.set("city", city);
   if (f.q) q.set("q", f.q);
+  if (f.type) q.set("type", f.type);
   if (f.group) q.set("group", f.group);
   if (f.cuisine) q.set("cuisine", f.cuisine);
   if (f.areas.length) q.set("area", f.areas.join(","));
@@ -89,7 +95,15 @@ export default function Explore({ route }: { route: Route }) {
   const { L, lang } = useLang();
   const now = useNow();
   const acc = useAccount();
-  const { home, source } = useHome();
+  const { home, source, areaId } = useHome();
+  // ?city= in a shared link wins once; afterwards the switcher (remembered per browser) drives it
+  useEffect(() => {
+    const c = route.query.get("city");
+    if (c && c in cityById) setCity(c as CityId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const qCity = route.query.get("city");
+  const city = useCity(qCity && qCity in cityById ? cityById[qCity as CityId].home : areaId, source === "gps" || !!(qCity && qCity in cityById));
   const { affinity } = useTaste(lang);
   const reduced = useReducedMotion();
   const init = useMemo(() => fromQuery(route.query), [route.query]);
@@ -100,13 +114,13 @@ export default function Explore({ route }: { route: Route }) {
   const [sel, setSel] = useState<string | null>(null);
 
   useEffect(() => {
-    const qs = toQuery(f, sort, view);
+    const qs = toQuery(f, sort, view, city);
     try {
       window.history.replaceState(null, "", `#/explore${qs ? "?" + qs : ""}`);
     } catch {
       /* ignore */
     }
-  }, [f, sort, view]);
+  }, [f, sort, view, city]);
 
   const set = <K extends keyof F>(k: K, v: F[K]) => setF((x) => ({ ...x, [k]: v }));
   const toggle = <K extends "areas" | "prices" | "amenities">(k: K, v: F[K][number]) =>
@@ -120,9 +134,11 @@ export default function Explore({ route }: { route: Route }) {
     const day = now.getDay();
     const favCuisines = acc ? ([...acc.favourites, ...acc.orders.map((o) => o.rid)].map((id) => restaurants.find((r) => r.id === id)?.cuisine).filter(Boolean) as string[]) : [];
     const ctx = { home, likedMoods: acc?.profile.moods ?? [], favCuisines, favourites: acc?.favourites ?? [], affinity };
-    const list = restaurants
+    const list = places
       .map((r) => ({ r, km: haversineKm(home, r) }))
       .filter(({ r, km }) => {
+        if (cityOf(r) !== city) return false;
+        if (f.type && kindOf(r) !== f.type) return false;
         if (f.q.trim()) {
           const m = matchScore(r, f.q);
           if (!m) return false;
@@ -130,7 +146,7 @@ export default function Explore({ route }: { route: Route }) {
         }
         if (f.group && cuisines[r.cuisine]?.group !== f.group) return false;
         if (f.cuisine && r.cuisine !== f.cuisine) return false;
-        if (f.areas.length && !f.areas.includes(r.area)) return false;
+        if (f.areas.length && f.areas.some((a) => areas.find((x) => x.id === a)?.city === city) && !f.areas.includes(r.area)) return false;
         if (f.prices.length && !f.prices.includes(r.price)) return false;
         if (f.open && !isOpenNow(r, now)) return false;
         if (f.part && !openDuring(r.hours, f.part, day)) return false;
@@ -155,13 +171,13 @@ export default function Explore({ route }: { route: Route }) {
       "price-desc": (a, b) => b.r.avg - a.r.avg,
     };
     return list.sort(cmp[sort]).map((x) => x.r);
-  }, [f, sort, now, home, acc, affinity]);
+  }, [f, sort, now, home, acc, affinity, city]);
 
   const activeCount =
-    (f.group ? 1 : 0) + (f.cuisine ? 1 : 0) + f.areas.length + f.prices.length + +f.open + (f.part ? 1 : 0) + (f.mood ? 1 : 0) + f.amenities.length + (f.minRating ? 1 : 0) + +f.offer + +f.delivery + +f.reservations + +f.isNew + (f.maxKm ? 1 : 0);
+    (f.type ? 1 : 0) + (f.group ? 1 : 0) + (f.cuisine ? 1 : 0) + f.areas.length + f.prices.length + +f.open + (f.part ? 1 : 0) + (f.mood ? 1 : 0) + f.amenities.length + (f.minRating ? 1 : 0) + +f.offer + +f.delivery + +f.reservations + +f.isNew + (f.maxKm ? 1 : 0);
 
   const points: MapPoint[] = useMemo(
-    () => results.map((r) => ({ id: r.id, lat: r.lat, lng: r.lng, label: r[lang], tone: r.offers.length ? "offer" : isOpenNow(r, now) ? "open" : "closed" })),
+    () => results.map((r) => ({ id: r.id, lat: r.lat, lng: r.lng, label: r[lang], kind: kindOf(r), tone: r.offers.length ? "offer" : kindOf(r) === "hotel" || isOpenNow(r, now) ? "open" : "closed" })),
     [results, lang, now],
   );
   const selected = sel ? results.find((r) => r.id === sel) : null;
@@ -177,9 +193,11 @@ export default function Explore({ route }: { route: Route }) {
     { id: "price-desc", label: L("الأغلى", "Price: high → low") },
   ];
 
+  const hotelsOnly = f.type === "hotel";
+  const cityAreas = areas.filter((a) => (a.city ?? "cairo") === city);
   const filters = (
     <div>
-      <Group title={L("المطبخ", "Cuisine")}>
+      {hotelsOnly ? null : <Group title={L("المطبخ", "Cuisine")}>
         <Chip on={!f.group && !f.cuisine} onClick={() => setF((x) => ({ ...x, group: "", cuisine: "" }))}>
           {L("الكل", "All")}
         </Chip>
@@ -193,7 +211,7 @@ export default function Explore({ route }: { route: Route }) {
           <select className="sf-input mt-1 h-10 text-sm" value={f.cuisine} onChange={(e) => set("cuisine", e.target.value)}>
             <option value="">{L("كل أنواع الأكل", "Any cuisine")}</option>
             {Object.entries(cuisines)
-              .filter(([, c]) => !f.group || c.group === f.group)
+              .filter(([, c]) => c.group !== "stay" && (!f.group || c.group === f.group))
               .map(([id, c]) => (
                 <option key={id} value={id}>
                   {c[lang]}
@@ -201,15 +219,15 @@ export default function Explore({ route }: { route: Route }) {
               ))}
           </select>
         </label>
-      </Group>
+      </Group>}
       <Group title={L("المنطقة", "Area")}>
-        {areas.map((a) => (
+        {cityAreas.map((a) => (
           <Chip key={a.id} on={f.areas.includes(a.id)} onClick={() => toggle("areas", a.id)}>
             {a[lang]}
           </Chip>
         ))}
       </Group>
-      <Group title={L("السعر", "Price")}>
+      {hotelsOnly ? null : <><Group title={L("السعر", "Price")}>
         {[1, 2, 3, 4].map((p) => (
           <Chip key={p} on={f.prices.includes(p)} onClick={() => toggle("prices", p)}>
             <span className="num" dir="ltr">{"$".repeat(p)}</span>
@@ -241,6 +259,7 @@ export default function Explore({ route }: { route: Route }) {
           </Chip>
         ))}
       </Group>
+      </>}
       <Group title={L("أقل تقييم", "Minimum rating")}>
         {[0, 3.5, 4, 4.5].map((v) => (
           <Chip key={v} on={f.minRating === v} onClick={() => set("minRating", v)}>
@@ -255,12 +274,12 @@ export default function Explore({ route }: { route: Route }) {
           </Chip>
         ))}
       </Group>
-      <Group title={L("كمان", "More")}>
+      {hotelsOnly ? null : <Group title={L("كمان", "More")}>
         <Chip on={f.offer} onClick={() => set("offer", !f.offer)}>{L("عليه عرض", "Has an offer")}</Chip>
         <Chip on={f.delivery} onClick={() => set("delivery", !f.delivery)}>{L("بيوصّل", "Delivers")}</Chip>
         <Chip on={f.reservations} onClick={() => set("reservations", !f.reservations)}>{L("بيقبل حجز", "Reservations")}</Chip>
         <Chip on={f.isNew} onClick={() => set("isNew", !f.isNew)}>{L("جديد", "New")}</Chip>
-      </Group>
+      </Group>}
     </div>
   );
 
@@ -274,14 +293,34 @@ export default function Explore({ route }: { route: Route }) {
     <div className="wrap gutter pb-10 pt-6">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <p className="sf-kicker">{L("استكشف القاهرة", "Explore Cairo")}</p>
-          <h1 className="text-[32px] font-bold leading-tight sm:text-[44px]">{L("كل الأماكن", "Every place")}</h1>
+          <p className="sf-kicker">{L(`استكشف ${cityById[city].ar}`, `Explore ${cityById[city].en}`)}</p>
+          <h1 className="text-[32px] font-bold leading-tight sm:text-[44px]">{f.type === "hotel" ? L("الفنادق", "Hotels") : f.type === "cafe" ? L("الكافيهات", "Cafés") : f.type === "restaurant" ? L("المطاعم", "Restaurants") : L("كل الأماكن", "Every place")}</h1>
         </div>
         <div className="flex flex-wrap items-center gap-3">
           <LocateButton />
           <p className="text-sm text-muted-foreground" aria-live="polite">
             <span className="num font-semibold text-foreground">{results.length}</span> {L("مكان", "places")}
           </p>
+        </div>
+      </div>
+
+      {/* city + type */}
+      <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-3">
+        <CitySwitcher city={city} />
+        <div className="flex flex-wrap gap-2" role="group" aria-label={L("نوع المكان", "Type of place")}>
+          {(
+            [
+              ["", L("الكل", "All"), null],
+              ["restaurant", L("مطاعم", "Restaurants"), UtensilsCrossed],
+              ["cafe", L("كافيهات", "Cafés"), Coffee],
+              ["hotel", L("فنادق", "Hotels"), BedDouble],
+            ] as [PlaceKind | "", string, typeof Coffee | null][]
+          ).map(([id, label, Icon]) => (
+            <button key={id || "all"} type="button" aria-pressed={f.type === id} onClick={() => setF((x) => ({ ...x, type: id, ...(id === "hotel" ? { group: "", cuisine: "", mood: "", prices: [], offer: false, delivery: false, reservations: false } : {}) }))} className="sf-chip h-9 px-3 text-[13px]">
+              {Icon ? <Icon className="size-4" aria-hidden /> : null}
+              {label}
+            </button>
+          ))}
         </div>
       </div>
 
@@ -294,7 +333,7 @@ export default function Explore({ route }: { route: Route }) {
           onSubmit={(v) => set("q", v)}
           onArea={(id) => setF((x) => ({ ...x, q: "", areas: x.areas.includes(id) ? x.areas : [...x.areas, id] }))}
           onCuisine={(id) => setF((x) => ({ ...x, q: "", cuisine: id, group: "" }))}
-          placeholder={L("مطعم، أكلة، منطقة…", "Restaurant, dish, area…")}
+          placeholder={L("مطعم، فندق، أكلة، منطقة…", "Restaurant, hotel, dish, area…")}
           className="min-w-0 flex-[1_1_220px] rounded-full border bg-card"
           inputClassName="h-11"
         />
@@ -326,6 +365,7 @@ export default function Explore({ route }: { route: Route }) {
 
       {activeCount ? (
         <div className="mt-3 flex flex-wrap items-center gap-2">
+          {f.type ? <ActiveChip label={f.type === "hotel" ? L("فنادق", "Hotels") : f.type === "cafe" ? L("كافيهات", "Cafés") : L("مطاعم", "Restaurants")} onClear={() => set("type", "")} /> : null}
           {f.open ? <ActiveChip label={L("مفتوح دلوقتي", "Open now")} onClear={() => set("open", false)} /> : null}
           {f.group ? <ActiveChip label={GROUPS.find((g) => g.id === f.group)![lang]} onClear={() => set("group", "")} /> : null}
           {f.cuisine ? <ActiveChip label={cuisineName(f.cuisine, lang)} onClear={() => set("cuisine", "")} /> : null}

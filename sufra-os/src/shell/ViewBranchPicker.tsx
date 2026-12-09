@@ -9,7 +9,7 @@ export function ViewBranchPicker({ noCentral }: { noCentral?: boolean } = {}) {
   const { branches, branchId, switchBranch } = useSession();
   const v = useViewBranch();
   const free = useContext(BranchFree);
-  // the menu, cashier, kitchen and orders have no central-kitchen choice (Saqr 2026-11-24)
+  // the menu, cashier, kitchen and orders have no central-kitchen choice
   const list = (v.allowed ? branches.filter((b) => v.allowed!.includes(b.id)) : branches).filter((b) => !noCentral || !b.isCentral);
   const value = v.value && list.some((b) => b.id === v.value) ? v.value : null;
   if (free) return <Badge tone="neutral" icon={<MapPin />}>كل الفروع</Badge>;

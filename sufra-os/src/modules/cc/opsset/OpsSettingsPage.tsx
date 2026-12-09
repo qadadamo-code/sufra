@@ -1,6 +1,5 @@
 /**
- * التشغيل > اعدادات التشغيل (Saqr 2026-11-25; general for all branches since 2026-12-08: no branch picker, each device
- * and printer belongs to its branch).
+ * التشغيل > اعدادات التشغيل.
  */
 import { SlidersHorizontal } from "lucide-react";
 import { useLive } from "@/data/hooks";
@@ -11,7 +10,7 @@ import { AreaGate, useArea } from "../useAccess";
 import { DraftScope } from "../Drafts";
 
 export default function OpsSettingsPage() {
-  // التعديلات بتتنفذ بعد «حفظ التعديلات» بس (Saqr 2026-12-08)
+  // التعديلات بتتنفذ بعد «حفظ التعديلات» بس
   return (
     <DraftScope>
       <div className="grid gap-5">

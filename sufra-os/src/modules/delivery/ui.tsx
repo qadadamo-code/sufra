@@ -118,11 +118,11 @@ export function DeliveryTabs() {
   const { L } = useT();
   const { can } = useSession();
   const tabs: { to: string; label: string; perm: Permission; end?: boolean }[] = [
-    { to: "/delivery", label: L("الوارد", "Inbox"), perm: "delivery.dispatch", end: true },
-    { to: "/delivery/dispatch", label: L("التوزيع", "Dispatch"), perm: "delivery.dispatch" },
-    { to: "/delivery/settle", label: L("كاش الطيارين", "Rider cash"), perm: "payments.take" },
-    { to: "/delivery/reports", label: L("التقارير", "Reports"), perm: "reports.view" },
-    { to: "/delivery/aggregators", label: L("تطبيقات التوصيل", "Delivery apps"), perm: "delivery.dispatch" },
+    { to: "/online-orders", label: L("الوارد", "Inbox"), perm: "delivery.dispatch", end: true },
+    { to: "/online-orders/dispatch", label: L("التوزيع", "Dispatch"), perm: "delivery.dispatch" },
+    { to: "/online-orders/settle", label: L("كاش الطيارين", "Rider cash"), perm: "payments.take" },
+    { to: "/online-orders/reports", label: L("التقارير", "Reports"), perm: "reports.view" },
+    { to: "/online-orders/aggregators", label: L("تطبيقات التوصيل", "Delivery apps"), perm: "delivery.dispatch" },
     { to: "/settings/delivery", label: L("المناطق والقواعد", "Zones & rules"), perm: "settings.edit" },
   ];
   return (

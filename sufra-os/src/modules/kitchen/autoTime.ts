@@ -1,5 +1,5 @@
 /**
- * نظام طابعات المطبخ (Saqr 2026-11-26): no one taps the kitchen screen, so each order gets a time when it enters the
+ * نظام طابعات المطبخ: no one taps the kitchen screen, so each order gets a time when it enters the
  * kitchen and is marked ready by itself when the time is up.
  *   the first 3 orders in the kitchen take 12 minutes each; each order past them takes 3 minutes more than the one
  *   before (4th 15, 5th 18 …); every distinct menu category in the order adds 1 minute.
@@ -7,7 +7,7 @@
  */
 import type { KitchenTime } from "@/data/types";
 
-/** مراجعة شاشة المطبخ (Saqr 2026-11-27): default minutes after send before review */
+/** مراجعة شاشة المطبخ: default minutes after send before review */
 export const DEFAULT_REVIEW_MIN = 30;
 export const DEFAULT_KITCHEN_TIME: KitchenTime = { baseMin: 12, baseOrders: 3, perOrder: 3, perCategory: 1 };
 

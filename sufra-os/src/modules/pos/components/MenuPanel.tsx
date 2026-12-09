@@ -9,7 +9,7 @@ import { matches } from "@/lib/arabic";
 import { cn } from "@/lib/cn";
 import { formatMoney } from "@/lib/money";
 import { spring, useReduced } from "@/ui";
-import { menuPhoto } from "@/data/westeros/menuImages";
+import { menuPhoto } from "@/data/dishPhotos";
 import { catIcon, Chip } from "./bits";
 import type { StockInfo } from "../stockInfo";
 
@@ -30,7 +30,7 @@ export const MenuPanel = forwardRef<HTMLInputElement, MenuPanelProps>(function M
   const reduced = useReduced();
   const [peek, setPeek] = useState<Peek | null>(null);
   const [picked, setCat] = useState<string | "all" | "discounts">("all");
-  // من غير خانة «الكل» (Saqr 2026-12-03): الكاشير بيفتح على أول فئة
+  // من غير خانة «الكل»: الكاشير بيفتح على أول فئة
   const cat = picked === "all" || (picked !== "discounts" && !cats.some((c) => c.id === picked)) ? (cats[0]?.id ?? "all") : picked;
   const discounted = useMemo(() => items.filter((i) => (i.discount ?? 0) > 0), [items]);
   const [q, setQ] = useState("");
@@ -76,7 +76,7 @@ export const MenuPanel = forwardRef<HTMLInputElement, MenuPanelProps>(function M
           ) : null}
         </label>
       </div>
-      {/* الفئات كلها ظاهرة من غير سكرول (Saqr 2026-12-03) */}
+      {/* الفئات كلها ظاهرة من غير سكرول */}
       <div ref={catWheel} className="flex flex-wrap gap-2 px-3 pb-2 @3xl:px-4" role="tablist" aria-label={L("الأقسام", "Categories")}>
         {discounted.length ? (
           <Chip active={cat === "discounts" && !q} color="var(--sf-danger)" onClick={() => (setCat("discounts"), setQ(""))} count={discounted.length}>
@@ -126,7 +126,7 @@ function PeekCard({ peek, info, onClose, onOptions }: { peek: Peek; info: StockI
       {peek.pinned ? <button type="button" aria-label={L("اقفل", "Close")} className="fixed inset-0 z-40 cursor-default" onClick={onClose} /> : null}
       <div role="tooltip" className={cn("fixed z-50 grid gap-2 rounded-2xl border border-line bg-surface p-3 text-[13px] shadow-sf-lg", !peek.pinned && "pointer-events-none")} style={{ width: W, ...style }}>
         <span className="font-bold leading-snug">{loc(peek.item.name)}</span>
-        {/* Saqr 2026-11-25: the ingredients here are the item's description in المنيو */}
+        {/* the ingredients here are the item's description in المنيو */}
         {loc(peek.item.description) ? <p className="leading-relaxed text-ink-2">{loc(peek.item.description)}</p> : <p className="text-muted">{L("مافي شرح مكونات بالمنيو.", "No description in the menu.")}</p>}
         <div className={cn("rounded-xl px-2.5 py-1.5 text-[12.5px] font-semibold", info?.short ? "bg-warn-soft text-warn" : "bg-ok/10 text-ok")}>
           {!info ? null : info.noRecipe ? L("! الصنف ما إله وصفة بأصناف البيع، فالمتاح بالفرع مش محسوب", "! No recipe, so branch stock isn't known")
@@ -158,11 +158,11 @@ function ItemTile({ item, cat, count, onPick, lang, fame, info, onPeek }: { item
     long.current = false;
     const el = e.currentTarget;
     const touch = e.pointerType !== "mouse";
-    // a mouse opens the options with a right click: holding the button a little on a slow screen is still a tap (Saqr 2026-12-04)
+    // a mouse opens the options with a right click: holding the button a little on a slow screen is still a tap
     if (!touch) return;
     press.current = setTimeout(() => {
       long.current = true;
-      // Saqr 2026-11-25: a long press shows the ingredients and what the branch has (the card has the options button)
+      // a long press shows the ingredients and what the branch has (the card has the options button)
       if (touch && onPeek) onPeek({ item, rect: el.getBoundingClientRect(), pinned: true });
       else onPick(item, { forceSheet: true });
     }, 480);
@@ -206,7 +206,7 @@ function ItemTile({ item, cat, count, onPick, lang, fame, info, onPeek }: { item
         style={count > 0 ? { ["--tw-ring-color" as string]: color } : undefined}
         aria-label={`${loc(item.name)} ${formatMoney(Math.max(0, item.price - (item.discount ?? 0)), { lang })}${off ? ` — ${L("خلصان", "sold out")}` : ""}`}
       >
-        {/* الصورة كبيرة، والعلامات فوقها زي الإشعار (Mohammed 2026-11-24) */}
+        {/* الصورة كبيرة، والعلامات فوقها زي الإشعار */}
         <span className="relative block aspect-[4/3] w-full overflow-hidden" style={{ background: `radial-gradient(circle at 50% 60%, color-mix(in srgb, ${color} 22%, transparent), color-mix(in srgb, ${color} 6%, transparent) 70%)` }}>
           {photo ? (
             <img src={photo} alt="" loading="lazy" decoding="async" onError={() => setBroken(true)} className="absolute inset-0 size-full object-cover transition-transform duration-200 group-hover:scale-[1.04]" />
@@ -216,7 +216,7 @@ function ItemTile({ item, cat, count, onPick, lang, fame, info, onPeek }: { item
             </span>
           )}
           <span className="absolute inset-x-1.5 top-1.5 flex flex-wrap items-start gap-1 pe-8 [&>span]:shadow-sf-sm">
-            {/* Saqr 2026-11-24: the discount mark is just %, no value; no spicy mark */}
+            {/* the discount mark is just %, no value; no spicy mark */}
             {item.discount && item.price ? <span className="num rounded-full bg-danger px-2 py-0.5 text-[11.5px] font-bold leading-4 text-white" aria-label={L("عليه خصم", "Discounted")}>%</span> : null}
             {fame ? (
               <span className={cn("inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-bold leading-4 [&_svg]:size-3", fame === "top" ? "bg-brass text-black" : "bg-info text-white")}>
@@ -266,7 +266,7 @@ function ItemTile({ item, cat, count, onPick, lang, fame, info, onPeek }: { item
   );
 }
 
-/** شريط الفئات بيتحرك بعجلة الماوس (Saqr 2026-12-03): the vertical wheel scrolls the row sideways */
+/** شريط الفئات بيتحرك بعجلة الماوس: the vertical wheel scrolls the row sideways */
 function useWheelRow() {
   const off = useRef<(() => void) | null>(null);
   return useCallback((el: HTMLDivElement | null) => {

@@ -74,7 +74,7 @@ export function makeDb(repo: Repo, restaurantId: string, branchId: string | null
 }
 
 /**
- * التعديلات المعلقة (Saqr 2026-12-08): inside a settings page (اعدادات التشغيل، ثوابت النظام) a write to the settings
+ * التعديلات المعلقة: inside a settings page (اعدادات التشغيل، ثوابت النظام) a write to the settings
  * tables is held as a draft until «حفظ التعديلات». useDb answers with the draft applied, and useLive shows it.
  */
 export interface DraftApi {

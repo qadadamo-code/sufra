@@ -1,5 +1,5 @@
 /**
- * خدمة التوصيل (Mohammed, 2026-11-22): طرق التوصيل (شركة خارجية أو توصيل تابع للمطعم)، طريقة تحصيل الرسوم،
+ * خدمة التوصيل: طرق التوصيل (شركة خارجية أو توصيل تابع للمطعم)، طريقة تحصيل الرسوم،
  * والرسوم لصالح مين ونسبة التحصيل، والباقي يروح لحساب الإيرادات. ومندوبو التوصيل، كل مندوب له حساب ذمم تحت الأصول المتداولة.
  * Methods live in fin_settings.data.delivery; drivers are fin_docs rows of kind "delivery-driver".
  */
@@ -26,7 +26,7 @@ export const COLLECTION_LABEL: Record<DeliveryMethod["collection"], string> = {
 };
 export const BENEFICIARY_LABEL: Record<DeliveryMethod["beneficiary"], string> = { company: "مندوب التوصيل (الشركة)", driver: "مندوب التوصيل", employees: "مندوب التوصيل", restaurant: "المطعم" };
 /** who may get the fee for each kind of delivery */
-export const BENEFICIARIES: Record<DeliveryMethod["type"], DeliveryMethod["beneficiary"][]> = { external: ["restaurant", "company"], own: ["restaurant", "driver"] } // لصالح المطعم أو المندوب بس (Saqr 2026-12-02);
+export const BENEFICIARIES: Record<DeliveryMethod["type"], DeliveryMethod["beneficiary"][]> = { external: ["restaurant", "company"], own: ["restaurant", "driver"] } // لصالح المطعم أو المندوب بس;
 
 export const newMethod = (id: string): DeliveryMethod => ({ id, name: "", type: "own", company: "", collection: "daily", feeBasis: "area", fixedFee: 0, monthlyFee: 0, beneficiary: "restaurant", employeeIds: [], sharePct: 0, active: true });
 export const FEE_BASIS_LABEL: Record<NonNullable<DeliveryMethod["feeBasis"]>, string> = { area: "حسب المنطقة", distance: "حسب المسافة من الفرع", fixed: "مبلغ ثابت لكل طلب", manual: "الكاشير يكتبها" };
@@ -84,17 +84,17 @@ export function zoneByArea<Z extends { name: { ar: string; en: string }; active:
   if (!a) return null;
   return zones.find((z) => z.active && (norm(z.name.ar) === a || norm(z.name.en).toLowerCase() === a.toLowerCase())) ?? null;
 }
-/** مقدمي الخدمة الشغالين في فرع الكاشير، والتلقائي منهم الأول (Saqr 2026-11-29) */
+/** مقدمي الخدمة الشغالين في فرع الكاشير، والتلقائي منهم الأول */
 export const providersFor = (methods: DeliveryMethod[], branchId: string | null | undefined) => {
   const on = methods.filter((m) => m.active && (!branchId || !(m.branchIds ?? []).length || (m.branchIds ?? []).includes(branchId)));
   return [...on.filter((m) => m.isDefault), ...on.filter((m) => !m.isDefault)];
 };
-// «موظفين محددين» اتشال (Saqr 2026-12-02): الطرق القديمة بتتعامل كـ «مندوب التوصيل»
+// «موظفين محددين» اتشال: الطرق القديمة بتتعامل كـ «مندوب التوصيل»
 export const methodsOf = (data: { delivery?: { methods: DeliveryMethod[] } }) => (data.delivery?.methods ?? []).map((m) => { const x = { ...newMethod(m.id), ...m }; return x.beneficiary === "employees" ? { ...x, beneficiary: "driver" as const, employeeIds: [] } : x; });
 /** the fee is on the invoice, so it is entered with the day's sales */
 export const onInvoice = (m: DeliveryMethod) => m.type === "own" || m.collection !== "outside";
 /**
- * طريقة التحصيل وحساب المندوب (Saqr 2026-12-02 9:25): «تحصيل يومي من الكاشير» المندوب بيحاسب بالصافي وبياخد نصيبه من الكاشير،
+ * طريقة التحصيل وحساب المندوب: «تحصيل يومي من الكاشير» المندوب بيحاسب بالصافي وبياخد نصيبه من الكاشير،
  * «رسوم شهرية ثابتة» بيحاسب على الفاتورة كاملة والرسوم بتتجمع لآخر الشهر، و«خارج الفاتورة» الرسوم ما بتدخلش الفاتورة أصلاً.
  */
 export const collectMode = (m: DeliveryMethod): "daily" | "monthly" | "outside" => (m.type === "own" ? "daily" : m.collection === "monthly" ? "monthly" : m.collection === "outside" ? "outside" : "daily");
@@ -152,7 +152,7 @@ export async function saveMethod(db: Db, m: DeliveryMethod): Promise<DeliveryMet
   };
   const problem = methodProblem(clean, all);
   if (problem) throw new JournalError(problem);
-  // one automatic choice for the cashier (Saqr 2026-11-29)
+  // one automatic choice for the cashier
   const others = clean.isDefault ? all.map((x) => (x.isDefault ? { ...x, isDefault: false } : x)) : all;
   const methods = others.some((x) => x.id === m.id) ? others.map((x) => (x.id === m.id ? clean : x)) : [...others, clean];
   await saveSettings(db, { delivery: { methods } });
@@ -189,7 +189,7 @@ export interface DriverData {
   note: string;
   /** his own account under ذمم مندوبي التوصيل */
   accountId: string;
-  /** حساب الدخول بتاعه (المستخدمين): بيفتح بيه «شاشة المندوب» (Saqr 2026-12-02) */
+  /** حساب الدخول بتاعه (المستخدمين): بيفتح بيه «شاشة المندوب» */
   memberId?: string;
 }
 export const driverOf = (d: FinDoc): DriverData => ({ role: "driver", title: "", nationalId: "", bike: "", phone: "", affiliation: "employee", companyMethodId: "", employeeId: "", note: "", accountId: "", ...(d.data as Partial<DriverData>) });

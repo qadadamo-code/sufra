@@ -1,5 +1,5 @@
 /**
- * على حساب موظف (Saqr 2026-12-04): الكاشير بيبعت الفاتورة للموظف، والموظف بيوافق بالرقم السري من جهازه.
+ * على حساب موظف: الكاشير بيبعت الفاتورة للموظف، والموظف بيوافق بالرقم السري من جهازه.
  * الخصم ووجبة الوردية بيتحسبوا من ملف الموظف ويتحطوا خصم على الفاتورة؛ أول ما يوافق الدفعة بتتسجل والشيك بيتقفل.
  */
 import { useEffect, useMemo, useState } from "react";
@@ -28,7 +28,7 @@ export function StaffPayDialog({ open, onClose, check, items, menu, buyer, part 
   items: OrderItem[];
   menu: MenuItem[];
   buyer: { memberId: string; profile: BuyProfile } | null;
-  /** جزء من الفاتورة على حسابه والباقي بطريقة تانية (Saqr 2026-12-09); null = all that is left */
+  /** جزء من الفاتورة على حسابه والباقي بطريقة تانية; null = all that is left */
   part?: Units | null;
   onPaid: () => Promise<void> | void;
 }) {
@@ -98,7 +98,7 @@ export function StaffPayDialog({ open, onClose, check, items, menu, buyer, part 
       setBusy(false);
     }
   };
-  /** زي إشعار موافقة المدير (Saqr 2026-12-09): زرار موافقة / رفض في الإشعار نفسه، وبيرن كل 3 ثواني لحد ما يرد */
+  /** زي إشعار موافقة المدير: زرار موافقة / رفض في الإشعار نفسه، وبيرن كل 3 ثواني لحد ما يرد */
   const push = (id: string, amount: Units) => {
     if (!restaurant || !buyer) return;
     void notifyMembers(repo, restaurant.id, [buyer.memberId], { title: "🛍 طلب شراء على حسابك", body: `${egp(amount)} · ${staff?.name ?? "الكاشير"} طالب موافقتك`, url: `${location.origin}${import.meta.env.BASE_URL.replace(/\/$/, "")}/approvals?id=${id}`, tag: `buy-${id}`, approvalId: id });
@@ -113,7 +113,7 @@ export function StaffPayDialog({ open, onClose, check, items, menu, buyer, part 
     }, 3000);
     return () => clearInterval(t);
   }, [req?.id, req?.status, ringFrom]); // eslint-disable-line react-hooks/exhaustive-deps
-  // الموظف يكتب الرقم السري بتاعه على الكاشير نفسه، قبل الإرسال أو وهو مستني (Saqr 2026-12-09)
+  // الموظف يكتب الرقم السري بتاعه على الكاشير نفسه، قبل الإرسال أو وهو مستني
   const [pinErr, setPinErr] = useState<string | null>(null);
   const pinHere = async (pin: string) => {
     if (!buyer || !restaurant) return false;

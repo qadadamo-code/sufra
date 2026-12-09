@@ -157,7 +157,7 @@ export interface FinSettingsData {
   ratesAt?: string | null;
   /** خدمة التوصيل: the delivery methods and how their fees are collected and shared (ثوابت النظام > خدمة التوصيل) */
   delivery?: { methods: DeliveryMethod[] };
-  /** طرق الدفع (Mohammed 2026-11-24): في البيع (الكاشير) وفي الشراء والمصاريف، كل طريقة مربوطة بحساب خزينة أو بنك */
+  /** طرق الدفع: في البيع (الكاشير) وفي الشراء والمصاريف، كل طريقة مربوطة بحساب خزينة أو بنك */
   payMethods?: { sales?: PayMethodDef[]; buying?: PayMethodDef[] };
 }
 
@@ -169,11 +169,11 @@ export interface PayMethodDef {
   base?: "cash" | "card" | "wallet" | "instapay";
   accountId: string;
   active: boolean;
-  /** البيع: الفروع (ids) اللي الطريقة مش ظاهرة في كاشيرها (Saqr 2026-11-24); empty = every branch */
+  /** البيع: الفروع (ids) اللي الطريقة مش ظاهرة في كاشيرها; empty = every branch */
   offBranches?: string[];
-  /** البيع: يفتح الدرج عند الدفع بيها (Saqr 2026-12-04); unset = only cash opens it */
+  /** البيع: يفتح الدرج عند الدفع بيها; unset = only cash opens it */
   openDrawer?: boolean;
-  /** البيع: قنوات البيع اللي الطريقة بتظهر فيها في الكاشير (Saqr 2026-12-04, طلبات); empty = every channel */
+  /** البيع: قنوات البيع اللي الطريقة بتظهر فيها في الكاشير; empty = every channel */
   channelIds?: string[];
   /** البيع: القنوات اللي الطريقة بتبقى متحددة فيها أول ما شاشة الدفع تفتح */
   defaultFor?: string[];
@@ -206,9 +206,9 @@ export interface DeliveryMethod {
   /** نسبة التحصيل: the beneficiary's share of the fee, 0 to 100; the rest goes to the revenue account */
   sharePct: number;
   active: boolean;
-  /** الفروع اللي الشركة شغالة فيها (Saqr 2026-11-29); empty or missing = every branch */
+  /** الفروع اللي الشركة شغالة فيها; empty or missing = every branch */
   branchIds?: string[];
-  /** الاختيار التلقائي في شاشة الكاشير (Saqr 2026-11-29) */
+  /** الاختيار التلقائي في شاشة الكاشير */
   isDefault?: boolean;
 }
 

@@ -77,10 +77,10 @@ export function toFinanceBill(b: ReceiptBill): Bill {
   };
 }
 
-/** Westeros tender → sufra-finance tender. "online" (pay link) settles through the card/gateway clearing account. */
+/** Sufra tender → sufra-finance tender. "online" (pay link) settles through the card/gateway clearing account. */
 // gift cards settle against the house account; the gift-card op reclasses it to the 2204 liability (marketing/DESIGN.md)
 export const finMethod = (m: PaymentMethod): FinMethod => (m === "online" ? "card" : m === "gift_card" || m === "employee" || m === "customer" ? "house" : m);
 
-/** Westeros payments keep the tip outside `amount`; finance counts it inside. */
+/** Sufra payments keep the tip outside `amount`; finance counts it inside. */
 export const toFinancePayments = (ps: { method: PaymentMethod; amount: Units; tip: Units }[]): FinPayment[] =>
   ps.map((p) => ({ method: finMethod(p.method), amount: toAmount(p.amount + p.tip), ...(p.tip ? { tip: toAmount(p.tip) } : {}) }));

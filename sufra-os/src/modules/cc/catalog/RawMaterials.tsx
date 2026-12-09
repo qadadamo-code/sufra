@@ -192,7 +192,7 @@ function RawDialog({ item, cc, cats, readOnly, onClose }: { item: StockItem | nu
   const [s, setS] = useState<RawSpec>(() => (item ? specOf(item, cc.lists) : { image: null, category: cats[0] ?? "", storageUnit: cc.lists.storageUnits[0] ?? "كيلو", mfgUnit: cc.lists.mfgUnits[0]?.name ?? "كيلو", perStorage: 1, lastPrice: 0, lastPurchaseDate: null, expiryDate: null }));
   const [busy, setBusy] = useState(false);
   const set = (p: Partial<RawSpec>) => setS((x) => ({ ...x, ...p }));
-  // المخزن التلقائي (Saqr 12-09): offered first on purchase invoices, still editable there; chosen from the warehouses of its نوع التخزين
+  // المخزن التلقائي: offered first on purchase invoices, still editable there; chosen from the warehouses of its نوع التخزين
   const [home, setHome] = useState(() => item?.defaultLocationIds.find((id) => cc.warehouses.some((l) => l.id === id)) ?? "");
   const homeChoices = cc.warehouses.filter((l) => !s.storeType || l.type === s.storeType || l.id === home);
   const many = cc.branches.length > 1;

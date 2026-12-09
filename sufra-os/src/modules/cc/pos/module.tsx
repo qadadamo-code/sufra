@@ -8,7 +8,7 @@ function useOpenChecks() {
   return useLive("checks", { where: { status: ["open", "bill_requested"] } }).data.length || null;
 }
 
-/** نقطة البيع (الكاشير): صالة وتيك أواي وتوصيل، الدفع والوردية. Part of المبيعات (Mohammed, 2026-11-23). */
+/** نقطة البيع (الكاشير): صالة وتيك أواي وتوصيل، الدفع والوردية. Part of المبيعات. */
 export default defineModule({
   id: "cc-pos",
   status: "ready",

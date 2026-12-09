@@ -54,7 +54,7 @@ export default function Treasury({ start = "accounts", kind: firstKind = "" }: {
   const { toast } = useToast();
   const perms = useFinPerms();
   const can = perms.has("vouchers");
-  // سندات القبض والصرف live only on /finance/vouchers (Saqr 12-09); the treasury page keeps transfers, counts, prepaid and bank recon
+  // سندات القبض والصرف live only on /finance/vouchers; the treasury page keeps transfers, counts, prepaid and bank recon
   const onVouchers = start === "vouchers";
   const [tab, setTab] = useState<Tab>(start);
   const [voucher, setVoucher] = useState<{ type: VoucherType; moneyId?: string } | null>(null);
@@ -161,7 +161,7 @@ function VoucherDialog({ fin, type, moneyId, onClose, onSaved }: { fin: Fin; typ
   const actor = useActor();
   const money = useMemo(() => moneyAccounts(fin.ix.ordered()), [fin.ix]);
   const suppliers = useLive("finDocs").data;
-  // نوع الحساب في سندات القبض والصرف (Saqr 12-09): حساب عام / موردين / زبائن (اللي يقبلوا آجل بس)
+  // نوع الحساب في سندات القبض والصرف: حساب عام / موردين / زبائن (اللي يقبلوا آجل بس)
   const customers = useLive("customers").data;
   const [side, setSide] = useState<"general" | "supplier" | "customer">("general");
   const creditCustomers = useMemo(() => new Set(customers.filter((c) => c.creditOn).map((c) => c.id)), [customers]);

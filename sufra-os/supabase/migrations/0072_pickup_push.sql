@@ -1,4 +1,4 @@
--- Westeros OS — تنبيه الزبون والموبايل مقفول (Saqr 2026-11-29): Web Push for the customer page of a self-service order.
+-- Sufra OS — تنبيه الزبون والموبايل مقفول (Saqr 2026-11-29): Web Push for the customer page of a self-service order.
 --   push_keys    the restaurant's VAPID key pair, made by the first staff device that needs it (never leaves staff devices / the DB)
 --   pickup_push  a customer's push subscription for one order; ready_at is set by a trigger when the order is ready,
 --                and one staff device claims it (notified_at) and sends the push through /api/push-relay

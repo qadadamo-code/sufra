@@ -1,5 +1,5 @@
 /**
- * اللاسلكي (الإعدادات), Saqr 2026-11-25: the walkie-talkie back, organised.
+ * اللاسلكي (الإعدادات): the walkie-talkie back, organised.
  *   الصلاحيات      each employee: allowed or not, and the employees they may talk to
  *   المجموعات      group chats and their members
  *   سجل المحادثات  every message with its time, sender and receiver (a person or a group)

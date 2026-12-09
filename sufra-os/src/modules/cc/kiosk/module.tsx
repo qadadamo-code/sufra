@@ -2,7 +2,7 @@ import { lazy } from "react";
 import { MonitorSmartphone } from "lucide-react";
 import { defineModule } from "../../types";
 
-/** الكشك (Saqr 2026-12-03): the customer orders by himself on a touch screen. Settings live in اعدادات التشغيل > الكشك. */
+/** الكشك: the customer orders by himself on a touch screen. Settings live in اعدادات التشغيل > الكشك. */
 export default defineModule({
   id: "cc-kiosk",
   status: "ready",

@@ -1,4 +1,4 @@
-/** صور وفيديوهات شاشة الاستدعاء (Saqr 2026-11-30): رفع من الجهاز على bucket "hall-media" (0074). */
+/** صور وفيديوهات شاشة الاستدعاء: رفع من الجهاز على bucket "hall-media" (0074). */
 import type { Repo } from "@/data/repo";
 import { uuid } from "@/lib/id";
 

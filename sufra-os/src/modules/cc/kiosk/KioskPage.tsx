@@ -1,5 +1,5 @@
 /**
- * الكشك /kiosk (Saqr 2026-12-03): a touch screen in the restaurant where the customer orders by himself.
+ * الكشك /kiosk: a touch screen in the restaurant where the customer orders by himself.
  * صالة أو تيك أواي → المنيو بالصور والاختيارات → المراجعة (ورقم الموبايل اختياري) → رقم الطلب.
  * The order is a normal cashier order on the kiosk's sales channel: with «الدفع عند الكاشير» it waits open at the
  * cashier, which collects and (with «بعد الدفع») sends it to the kitchen; with «على طول» the kitchen gets it at once.
@@ -29,7 +29,7 @@ const money = (u: number) => formatMoney(u as Units, { lang: "ar" });
 type Line = { key: string; item: MenuItem; mods: Modifier[]; qty: number; notes: string; unit: number };
 type Step = "welcome" | "menu" | "review" | "done";
 
-/** جهاز الكشك بيتسجل زي الكاشير (Saqr 2026-12-04 19:31): إجباري، ويستنى موافقة الإدارة */
+/** جهاز الكشك بيتسجل زي الكاشير: إجباري، ويستنى موافقة الإدارة */
 export default function KioskPage() {
   return <DeviceGate where="kiosk"><KioskScreen /></DeviceGate>;
 }
@@ -167,7 +167,7 @@ function KioskScreen() {
   const logo = (
     <button type="button" aria-label={restaurant?.name.ar ?? "المطعم"} onPointerDown={logoDown} onPointerUp={logoUp} onPointerLeave={logoUp} onContextMenu={(e) => e.preventDefault()}
       className="select-none text-[22px] font-black tracking-tight">
-      {restaurant?.name.ar || restaurant?.name.en || "وستروس"}
+      {restaurant?.name.ar || restaurant?.name.en || "سُفرة"}
     </button>
   );
 

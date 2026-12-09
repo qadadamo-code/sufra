@@ -1,5 +1,5 @@
 /**
- * شاشة الزبون /p/:orderId (QR على فاتورة الخدمة الذاتية, Saqr 2026-11-29). Full screen on the customer's phone:
+ * شاشة الزبون /p/:orderId. Full screen on the customer's phone:
  * asks for notifications first, shows the order's stages, rings and notifies when ready, then after pickup an optional
  * 3-question survey (its reward is a one-use code for the next order) and a Google review button (no reward on that).
  */

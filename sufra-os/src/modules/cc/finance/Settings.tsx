@@ -61,13 +61,13 @@ export default function Settings() {
     return [...out, { title: "أخرى", keys: [...left] }].filter((g) => g.keys.length);
   }, [keys]);
   const idOf = (code: string | undefined) => fin.ix.byCode.get(code ?? "")?.id ?? "";
-  // الأصناف حسب نوع الحركة (Saqr 12-09): مخزون المصنعات يعرض المصنعات بس، التعبئة يعرض التغليف، وهكذا
+  // الأصناف حسب نوع الحركة: مخزون المصنعات يعرض المصنعات بس، التعبئة يعرض التغليف، وهكذا
   const kindOfKey = (key: string): StockKey | null => ((STOCK_KEYS as readonly string[]).includes(key) ? (key as StockKey) : key === "cogs.packaging" ? "stock.packaging" : key === "cogs.raw" ? "stock.raw" : null);
   // تكلفة الخامات بتتحسب على كل صنف بيتصرف في البيع ماعدا التغليف (خامات ومصنعات)
   const fitsKey = (i: (typeof items)[number], key: string) => { if (key === "cogs.raw") return stockKeyOf(i, lists) !== "stock.packaging"; const k = kindOfKey(key); return !k || stockKeyOf(i, lists) === k; };
   const menuCats = useLive("menuCategories", { orderBy: [{ field: "sort" }] }).data;
   const menuItems = useLive("menuItems", { orderBy: [{ field: "sort" }] }).data;
-  // وجبات الموظفين على صنف أو فئة = أصناف وفئات المنيو اللي اتباعت كوجبة الوردية (Saqr 12-09)
+  // وجبات الموظفين على صنف أو فئة = أصناف وفئات المنيو اللي اتباعت كوجبة الوردية
   const scopesFor = (key: string) => (key === "staff.meals" ? SCOPES.filter((x) => x.id === "category" || x.id === "item").map((x) => ({ ...x, label: x.id === "category" ? "فئة منيو" : "صنف منيو" })) : SCOPES);
   const scopeOptions = (scope: FinLinkRule["scope"], key?: string) =>
     key === "staff.meals" && (scope === "category" || scope === "item")

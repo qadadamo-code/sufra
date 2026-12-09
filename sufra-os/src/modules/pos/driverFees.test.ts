@@ -3,7 +3,7 @@ import { driverFeesOf, withDriverFees, type ZReportU } from "./sale";
 
 const m = (id: string, beneficiary: string, sharePct: number) => ({ id, name: id, type: "own", company: "", collection: "daily", feeBasis: "area", fixedFee: 0, monthlyFee: 0, beneficiary, employeeIds: [], sharePct, active: true }) as never;
 
-describe("رسوم التوصيل لصالح المندوب (Saqr 2026-12-02)", () => {
+describe("رسوم التوصيل لصالح المندوب", () => {
   const methods = [m("rest", "restaurant", 0), m("drv", "driver", 100)];
   const rc = (checkId: string, cash: number) => ({ kind: "SC" as const, checkId, payments: [{ method: "cash" as const, amount: cash as never, tip: 0 as never }] });
   const od = (checkId: string, providerId: string, fee: number) => ({ checkId, mode: "delivery" as const, deliveryFee: fee as never, delivery: { address: "", area: "", notes: "", lat: null, lng: null, providerId } });

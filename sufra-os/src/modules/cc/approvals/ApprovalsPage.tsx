@@ -1,5 +1,5 @@
 /**
- * الموافقات المعلقة (Saqr 2026-12-08): كل طلبات الموافقة المستنية من الأجهزة، مين طلب والسبب والوقت، وأي مدير عنده
+ * الموافقات المعلقة: كل طلبات الموافقة المستنية من الأجهزة، مين طلب والسبب والوقت، وأي مدير عنده
  * الصلاحية يوافق برقمه السري أو يرفض. إشعار طلب الموافقة بيفتح الصفحة دي على الطلب نفسه.
  */
 import { useEffect, useMemo, useState } from "react";
@@ -31,7 +31,7 @@ export default function ApprovalsPage() {
   const lists = listsOf(useLive("mfgSettings").data[0] ?? null);
   const [from] = useState(since);
   const rows = useLive("staffRequests", { where: { kind: "approval" }, gte: { createdAt: from }, orderBy: [{ field: "createdAt", dir: "desc" }], limit: 100 }).data.filter((r) => r.kind === "approval");
-  // طلبات الشراء على حساب الموظفين (Saqr 2026-12-09): الموظف يوافق على طلبه هنا بالرقم السري، والمدير يشوف المستني
+  // طلبات الشراء على حساب الموظفين: الموظف يوافق على طلبه هنا بالرقم السري، والمدير يشوف المستني
   const buys = useLive("staffRequests", { where: { kind: "request" }, gte: { createdAt: from }, orderBy: [{ field: "createdAt", dir: "desc" }], limit: 100 }).data.filter((r) => r.kind === "request");
   const isManager = !!staff && ["owner", "admin", "manager"].includes(staff.role);
   const buyPending = buys.filter((r) => r.status === "pending" && (r.memberId === staff?.id || isManager));
@@ -88,7 +88,7 @@ export default function ApprovalsPage() {
     const r = rows.find((x) => x.id === wanted);
     if (!r) return;
     const act = params.get("act");
-    // زرار الإشعار ومفيش تسجيل في الخلفية: الموافقة / الرفض باسم اللي فاتح الموبايل لو عنده الصلاحية (Saqr 2026-12-08)
+    // زرار الإشعار ومفيش تسجيل في الخلفية: الموافقة / الرفض باسم اللي فاتح الموبايل لو عنده الصلاحية
     if (r.status === "pending" && act && staff && staff.id !== approvalOf(r).byId && approversFor(approvalOf(r).action as unknown as Action).includes(staff.role as never) && (() => { const p = permFor(approvalOf(r).action as unknown as Action); return !p || memberCan(staff, lists, p); })()) {
       if (act === "approve") void decideAs(r, staff);
       else void decline(r);

@@ -74,7 +74,7 @@ export async function voidPayment(db: Db, p: Payment) {
   await db.audit("payment.void", "payments", p.id, { amount: p.amount, method: p.method });
 }
 
-/** إرجاع دفعة لطلب بيتلغي (Saqr 2026-11-26): the money goes back to the customer; the payment stays as refunded */
+/** إرجاع دفعة لطلب بيتلغي: the money goes back to the customer; the payment stays as refunded */
 export async function refundOpenPayment(db: Db, p: Payment, reason: string, approvedBy: string | null) {
   await db.update("payments", p.id, { status: "refunded" });
   const paid = (await db.list("payments", { where: { checkId: p.checkId, status: "captured" } })).reduce((a, x) => a + x.amount, 0);
@@ -179,7 +179,7 @@ async function post(db: Db, branchId: string | null, fn: (l: Ledger) => JournalE
   }
 }
 
-/** يوم الشغل (Saqr 2026-12-05): from إقفال اليوم, else before 05:00 Cairo still belongs to yesterday */
+/** يوم الشغل: from إقفال اليوم, else before 05:00 Cairo still belongs to yesterday */
 export const businessDate = (d = new Date()) => workDayOf(d);
 
 /* ───────── closing a check ───────── */
@@ -198,7 +198,7 @@ export interface CloseResult {
 
 /** Called once the tenders cover the total: freezes the bill, issues the receipt + e-receipt, posts the sale, frees the table. */
 export async function closeCheck(db: Db, checkId: string, opts: { shift: Shift | null; device: string; background?: boolean; /** its new lines are being sent to the kitchen right now: they keep the order open like sent ones */ kitchen?: boolean }): Promise<CloseResult> {
-  // every read at once, the settings from the short cache (Saqr 2026-12-07: faster cashier)
+  // every read at once, the settings from the short cache
   const [t, [settings], exemptItems, pays, [fin]] = await Promise.all([loadTicket(db, checkId), listSoon(db, "settings"), listSoon(db, "menuItems", { where: { vatExempt: true } }), db.list("payments", { where: { checkId, status: "captured" } }), listSoon(db, "finSettings").catch(() => [])]);
   if (!t) throw new Error("check not found");
   if (t.check.status === "paid") {
@@ -227,13 +227,13 @@ export async function closeCheck(db: Db, checkId: string, opts: { shift: Shift |
   });
   const now = nowIso();
   await db.update("checks", checkId, { status: "paid", closedAt: now, receiptNo: receipt.receiptNo, etaUuid: receipt.etaUuid, paid: frozen.payable });
-  // the receipt is out: the rest (orders, tables, stock, loyalty, ledger, audit) can finish while the cashier moves on (Saqr 2026-11-25)
+  // the receipt is out: the rest (orders, tables, stock, loyalty, ledger, audit) can finish while the cashier moves on
   const after = (async () => {
     await Promise.all([
       ...t.orders.map((o) => {
-        // still cooking = sent to the kitchen and not ready; a line never sent (new) doesn't keep a paid order open (Saqr 2026-11-24)
+        // still cooking = sent to the kitchen and not ready; a line never sent (new) doesn't keep a paid order open
         const open = t.items.some((i) => i.orderId === o.id && (["sent", "preparing"].includes(i.status) || (opts.kitchen && i.status === "new")));
-        // a hall order with no table (خدمة ذاتية / شبه ذاتية, Saqr 2026-11-29) is paid first, so it stays open like a takeaway until it is cooked
+        // a hall order with no table is paid first, so it stays open like a takeaway until it is cooked
         return (o.mode === "dine_in" && o.tableIds.length > 0) || !open ? db.update("orders", o.id, { status: "closed", closedAt: now }) : null;
       }),
       ...t.check.tableIds.map(async (tid) => {
@@ -303,7 +303,7 @@ export async function refundSale(db: Db, sale: Receipt, picks: { lineId: string;
     postReturn(l, bill, toFinancePayments(tenders), { date: businessDate(), receiptId: receipt.receiptNo, originalReceiptId: sale.receiptNo, branch: sale.branchId, drawer: opts.device }),
   );
   await db.audit("payment.refund", "receipts", receipt.id, { of: sale.receiptNo, total: frozen.payable, method, reason: opts.reason, lines: picks }, opts.approvedBy);
-  // مرتجع والطلب لسه في المطبخ أو ما اتسلمش (Saqr 2026-12-06): الصنف اللي اترجع كله بيتلغي، فطابعة المطبخ بتطلع ورقة «إلغاء»
+  // مرتجع والطلب لسه في المطبخ أو ما اتسلمش: الصنف اللي اترجع كله بيتلغي، فطابعة المطبخ بتطلع ورقة «إلغاء»
   const ids = picks.filter((p) => p.qty > 0).map((p) => p.lineId);
   if (ids.length) {
     const its = await db.list("orderItems", { where: { id: ids } }).catch(() => []);
@@ -360,7 +360,7 @@ export interface ZReportU {
   lastNumber: number | null;
   /** receipt numbers of the device not in this shift (older reports have none) */
   missing?: number[];
-  /** فواتير مفتوحة اترحلت مع تسليم الوردية (Saqr 2026-11-29) */
+  /** فواتير مفتوحة اترحلت مع تسليم الوردية */
   carried?: { count: number; total: Units; numbers: number[] };
   sales: { count: number; net: Units; service: Units; vat: Units; delivery: Units; discount: Units; total: Units };
   returns: { count: number; net: Units; vat: Units; total: Units };
@@ -370,14 +370,14 @@ export interface ZReportU {
   rounding: Units;
   cash: { opening: Units; sales: Units; refunds: Units; moveIn: Units; moveOut: Units; expected: Units; counted: Units | null; difference: Units | null };
   vatDue: Units;
-  /** رسوم توصيل لصالح المندوب (Saqr 2026-12-02): مش في المبيعات ولا في المتوقع في الدرج */
+  /** رسوم توصيل لصالح المندوب: مش في المبيعات ولا في المتوقع في الدرج */
   driverFees?: Units;
-  /** طرق الدفع بالمرتجع، تطبيقات التوصيل، رسوم التوصيل، الفواتير المفتوحة لكل نوع (Saqr 2026-12-06) */
+  /** طرق الدفع بالمرتجع، تطبيقات التوصيل، رسوم التوصيل، الفواتير المفتوحة لكل نوع */
   detail?: ZDetail;
 }
 
 /**
- * رسوم التوصيل اللي المندوب بياخدها من الكاشير في فواتير الوردية (Saqr 2026-12-02): نصيب مقدم الخدمة من رسوم كل فاتورة
+ * رسوم التوصيل اللي المندوب بياخدها من الكاشير في فواتير الوردية: نصيب مقدم الخدمة من رسوم كل فاتورة
  * لو طريقة التحصيل «تحصيل يومي من الكاشير» (المندوب بيحاسب بالصافي)، وبيتخصم من الدرج مهما كانت طريقة الدفع.
  * «رسوم شهرية ثابتة» و«خارج الفاتورة» ما بيخصموش حاجة (9:25).
  */
@@ -423,7 +423,7 @@ export function zToUnits(z: ZReport): ZReportU {
 export const looseReceipts = (shift: Pick<Shift, "branchId" | "device" | "openedAt">) => ({ where: { branchId: shift.branchId, device: shift.device, shiftId: null }, gte: { issuedAt: shift.openedAt } });
 
 export function buildZ(shift: Shift, receipts: Receipt[], moves: { kind: CashMoveKind; amount: Units; reason: string }[], counted: Units | null, closedAt = nowIso()): ZReport {
-  // a receipt issued on this till while the shift was open, from a screen that passed no shift, belongs to it (Saqr 2026-11-29)
+  // a receipt issued on this till while the shift was open, from a screen that passed no shift, belongs to it
   const mine = (r: Receipt) => r.shiftId === shift.id || (!r.shiftId && r.branchId === shift.branchId && r.device === shift.device && r.issuedAt >= shift.openedAt && r.issuedAt <= closedAt);
   const docs: ShiftDoc[] = receipts
     .filter(mine)

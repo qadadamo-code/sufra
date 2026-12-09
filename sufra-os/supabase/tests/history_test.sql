@@ -11,7 +11,7 @@ begin
   end loop;
   return md5(acc);
 end $$;
-select id as owner from auth.users where email = 'owner@westeros.local' \gset
+select id as owner from auth.users where email = 'owner@sufra.demo' \gset
 select id as rid from public.restaurants limit 1 \gset
 select id as bid from public.branches where restaurant_id = :'rid' limit 1 \gset
 select pg_temp.act(:'owner');
@@ -100,7 +100,7 @@ end $$;
 select case when (select price from public.menu_items where id = :'it2') = :p2 + 50 then 'ATOMIC_OK' else 'ATOMIC_MISMATCH' end as atomic;
 
 -- 4. only the owner restores; outsiders see nothing
-select pg_temp.act((select id from auth.users where email = 'manager@westeros.local'));
+select pg_temp.act((select id from auth.users where email = 'manager@sufra.demo'));
 do $$ declare ok boolean := false; begin
   begin perform public.restore_to((select id from public.restaurants limit 1), now() - interval '1 minute'); exception when insufficient_privilege then ok := true; end;
   if not ok then raise exception 'a manager must not restore'; end if;

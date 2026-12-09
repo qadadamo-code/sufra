@@ -1,4 +1,4 @@
-/** إقفال اليوم (Saqr 2026-12-05): the light part (types, the closed days, auto-close timing) that the shell loads; the report and the close are in ./dayClose */
+/** إقفال اليوم: the light part (types, the closed days, auto-close timing) that the shell loads; the report and the close are in ./dayClose */
 import { useEffect, useMemo } from "react";
 import { useLive } from "@/data/hooks";
 import type { StaffRequest } from "@/data/types";

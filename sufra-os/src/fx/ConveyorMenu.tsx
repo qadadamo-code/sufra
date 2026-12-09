@@ -1,4 +1,4 @@
-// Adapted for Westeros from the 21st.dev component "Sushi conveyor menu".
+// Adapted for Sufra from the 21st.dev component "Sushi conveyor menu".
 import * as React from "react";
 import { createPortal } from "react-dom";
 

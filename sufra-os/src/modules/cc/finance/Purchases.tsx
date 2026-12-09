@@ -242,7 +242,7 @@ function InvoiceDialog({ fin, mode, suppliers, supplierId, of, request, onClose,
   const set = (key: number, p: Partial<Row>) => setRows((rs) => rs.map((r) => (r.key === key ? { ...r, ...p } : r)));
   const itemOptions = useMemo(() => [{ value: "", label: "اختر الصنف" }, ...items.filter((i) => i.active !== false).sort((a, b) => a.name.ar.localeCompare(b.name.ar, "ar")).map((i) => ({ value: i.id, label: `${i.name.ar}${i.sku ? ` · ${i.sku}` : ""}` }))], [items]);
   const locOptions = useMemo(() => [{ value: "", label: "اختر المخزن" }, ...locs.filter((l) => l.active).map((l) => ({ value: l.id, label: l.name.ar }))], [locs]);
-  // المخزن التلقائي (Saqr 12-09): the raw material's own warehouse comes first and stays editable; without one the
+  // المخزن التلقائي: the raw material's own warehouse comes first and stays editable; without one the
   // list shows the warehouses of its نوع التخزين
   const storeTypeOf = (it?: StockItem) => it?.spec?.storeType || "";
   // الربط الخاص: a raw material tied to a warehouse goes there only

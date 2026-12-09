@@ -122,7 +122,7 @@ export async function importUsers(db: Db, ctx: Ctx, rows: Record<string, string>
     (old ? plan.updated : plan.added).push({ code: String(code), name });
     if (dry) continue;
     const base = { name, phone: text("الموبايل", old?.phone) || null, email: text("الإيميل", old?.email) || null, branchIds, role: type.role, active };
-    const mid = old ? (await db.update("memberships", old.id, base)).id : (await db.insert("memberships", { ...base, userId: null, color: "#F8BB18", hasPin: false, lastSeenAt: null })).id;
+    const mid = old ? (await db.update("memberships", old.id, base)).id : (await db.insert("memberships", { ...base, userId: null, color: "#0d5a53", hasPin: false, lastSeenAt: null })).id;
     const em = { name: text("اسم شخص للطوارئ", prof?.emergencyContact?.name), phone: text("موبايل الطوارئ", prof?.emergencyContact?.phone) };
     const card = {
       position: { ar: text("المسمى الوظيفي", prof?.position.ar), en: prof?.position.en ?? "" },

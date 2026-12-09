@@ -1,4 +1,4 @@
-/** خدمة التوصيل (قائمة رئيسية في الإعدادات زي المستخدمين، 2026-11-23) (Mohammed, 2026-11-22): مقدمو خدمة التوصيل وتحصيل رسومها ونسبة التحصيل وطريقة حسابها، مناطق التوصيل وأسعارها، ومندوبو التوصيل. */
+/** خدمة التوصيل (قائمة رئيسية في الإعدادات زي المستخدمين، 2026-11-23): مقدمو خدمة التوصيل وتحصيل رسومها ونسبة التحصيل وطريقة حسابها، مناطق التوصيل وأسعارها، ومندوبو التوصيل. */
 import { useMemo, useState } from "react";
 import { Bike, MapPin, Pencil, Plus, Trash2, Truck } from "lucide-react";
 import { useDb, useLive } from "@/data/hooks";
@@ -42,7 +42,7 @@ export default function DeliveryList({ readOnly }: { readOnly: boolean }) {
         <CardHeader icon={<Truck />} title="مقدم خدمة التوصيل" subtitle="لكل مقدم خدمة: مين بيوصل، إزاي الرسوم بتتحسب وبتتحصل، الرسوم لصالح مين ونسبة التحصيل. الباقي بيروح لحساب الإيرادات." />
         {methods.some((m) => m.active) ? (
           <div className="px-5 pb-3">
-            {/* الاختيار التلقائي في الكاشير من هنا على طول (Saqr 2026-12-02) */}
+            {/* الاختيار التلقائي في الكاشير من هنا على طول */}
             <Select label="مقدم الخدمة التلقائي في الكاشير" disabled={readOnly || busy} value={methods.find((m) => m.isDefault && m.active)?.id ?? ""}
               hint="بيتختار لوحده في طلب التوصيل الجديد، والكاشير يقدر يغيره."
               options={[{ value: "", label: "من غير تلقائي" }, ...methods.filter((m) => m.active).map((m) => ({ value: m.id, label: m.name }))]}

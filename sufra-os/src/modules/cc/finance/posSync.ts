@@ -1,5 +1,5 @@
 /**
- * ترحيل الكاشير للحسابات. Saqr 2026-12-09: bills on an employee's or customer's account and the drawer's paid in / paid out
+ * ترحيل الكاشير للحسابات. : bills on an employee's or customer's account and the drawer's paid in / paid out
  * post right away; the shift's short goes on its owner's account, its over on فائض الورديات; every other closed bill
  * posts after «إقفال اليوم», each bill its own entry (sales, discount, delivery fee, tax, service) against the account
  * of how it was paid, dated the work day. Shifts posted before as one ملخص مبيعات stay as they are.
@@ -30,7 +30,7 @@ const CHANNEL_OF: Record<string, string> = { "dine-in": "sales.dinein", takeaway
 
 type Ctx = Awaited<ReturnType<typeof journalContext>>;
 
-/** حساب صندوق جهاز كاشير في الشجرة (Saqr 2026-12-08) */
+/** حساب صندوق جهاز كاشير في الشجرة */
 /** موظف الرواتب المربوط بالمستخدم: ملف الموظف أولاً، وبعده ملف الشراء على الحساب */
 export async function finEmployeeOf(db: Db, memberId: string): Promise<string | null> {
   const [file] = await db.list("hrDocs", { where: { kind: "file", memberId }, limit: 1 }).catch(() => []);
@@ -104,7 +104,7 @@ export function syncShifts(db: Db, actor: Actor): Promise<PosSyncResult> {
 export const CREDIT_SRC = "pos-credit";
 export const SHIFT_DIFF_SRC = "pos-shift-diff";
 export const DRAWER_SRC = "pos-drawer";
-/** فاتورة بيع مقفولة بتترحّل لوحدها بعد إقفال اليوم (Saqr 2026-12-09) */
+/** فاتورة بيع مقفولة بتترحّل لوحدها بعد إقفال اليوم */
 export const SALE_SRC = "pos-sale";
 /** the shifts whose sales are in الحسابات: per-receipt entries (meta.shiftId) or the older shift summary */
 export const postedShiftEntries = (entries: Pick<FinEntry, "id" | "sourceType" | "reversedBy" | "meta">[]) => {
@@ -125,14 +125,14 @@ async function run(db: Db, actor: Actor): Promise<PosSyncResult> {
   const done = new Set((await db.list("finDocs", { where: { kind: SALES_DAY } })).filter((d) => d.status === "posted").map((d) => salesOf(d).shiftId).filter(Boolean));
   const finData = (await db.list("finSettings"))[0]?.data ?? {};
   const methods = methodsOf(finData);
-  /** طرق الدفع للبيع (Saqr 2026-12-04): a non-cash method posts to its own account (طلبات تحت التسوية، بنك…) */
+  /** طرق الدفع للبيع: a non-cash method posts to its own account (طلبات تحت التسوية، بنك…) */
   const pmAccount = new Map(payMethodsOf(finData as never, "sales").map((m) => [m.id, m.accountId]));
   const drivers = await db.list("finDocs", { where: { kind: DRIVER } });
   const memberRows = await db.list("memberships");
   const members = new Map(memberRows.map((m) => [m.id, m.name]));
   /** the provider chosen at the till for the order of a receipt, and its driver when he is one of خدمة التوصيل's drivers */
   const orderOfCheck = async (checkId: string) => (await db.list("orders", { where: { checkId } })).find((o) => o.delivery?.providerId) ?? null;
-  // كاش كل وردية على صندوق الجهاز اللي اشتغلت عليه (Saqr 2026-12-08), else the branch's till as before
+  // كاش كل وردية على صندوق الجهاز اللي اشتغلت عليه, else the branch's till as before
   const devices = (await db.list("staffRequests", { where: { kind: "device" } })).filter((r) => r.status !== "cancelled");
   const deviceIdOf = (code: string) => devices.find((r) => String((r.data as { code?: string }).code ?? "").toUpperCase() === code.toUpperCase())?.id ?? null;
   const tillOf = (s: Pick<Shift, "device" | "branchId">) => (boxAccount(j, deviceIdOf(s.device)) ?? tillAccount(j, s.branchId)).id;
@@ -141,18 +141,18 @@ async function run(db: Db, actor: Actor): Promise<PosSyncResult> {
   /** the accounts the money of these receipts goes to, and the delivery provider of each */
   const receiptAccounts = async (s: Pick<Shift, "device" | "branchId">, receipts: Receipt[]) => {
     const till = tillOf(s);
-    // على حساب موظف (Saqr 2026-12-04): على حساب الموظف (سلف الموظفين) زي فاتورة مبيعات الموظفين، فبيتخصم من مرتبه
+    // على حساب موظف: على حساب الموظف (سلف الموظفين) زي فاتورة مبيعات الموظفين، فبيتخصم من مرتبه
     const staffAcc = new Map<string, string>();
     for (const r of receipts) if (r.payments.some((p) => p.method === "employee") && !staffAcc.has(r.checkId)) {
       const [q] = await db.list("staffRequests", { where: { kind: "request", checkId: r.checkId, status: "used" }, limit: 1 });
       if (!q) throw new JournalError(`فاتورة ${r.receiptNo} على حساب موظف من غير موافقته`);
       const d = q.data as { name?: string; finEmployeeId?: string | null };
-      // the payroll employee as linked now (Saqr 12-09: linked in ملف الموظف after the bill, or never copied to the buy profile)
+      // the payroll employee as linked now
       const finId = d.finEmployeeId || (q.memberId ? await finEmployeeOf(db, q.memberId) : null);
       const acc = await partyAccount(db, { key: "staff.advances", linkType: EMPLOYEE_LINK, linkId: finId || `member:${q.memberId}`, name: d.name ?? "", kind: "employee" });
       staffAcc.set(r.checkId, acc.id);
     }
-    // آجل على حساب زبون (Saqr 2026-12-09): على حساب الزبون تحت العملاء
+    // آجل على حساب زبون: على حساب الزبون تحت العملاء
     const custAcc = new Map<string, string>();
     for (const r of receipts) if (r.payments.some((p) => p.method === "customer") && !custAcc.has(r.checkId)) {
       const [p] = await db.list("payments", { where: { checkId: r.checkId, method: "customer" }, limit: 1 });
@@ -173,7 +173,7 @@ async function run(db: Db, actor: Actor): Promise<PosSyncResult> {
     return { accountOf, deliveryOf: (r: Receipt) => who.get(r.id) ?? null };
   };
 
-  // ١) البيع على حساب موظف أو آجل على زبون بيترحّل فوراً (Saqr 2026-12-09)، مش مستني إقفال الوردية
+  // ١) البيع على حساب موظف أو آجل على زبون بيترحّل فوراً، مش مستني إقفال الوردية
   const credit = posted(CREDIT_SRC);
   const recent = (await db.list("receipts", { gte: { issuedAt: `${from}T00:00:00.000Z` } })).filter((r) => cairoDay(r.issuedAt) >= from).sort((x, y) => x.issuedAt.localeCompare(y.issuedAt));
   const creditSc = new Set(recent.filter((r) => r.kind === "SC" && isCredit(r)).map((r) => r.id));
@@ -222,7 +222,7 @@ async function run(db: Db, actor: Actor): Promise<PosSyncResult> {
   }
   j = await journalContext(db);
 
-  // ٤) فواتير البيع المقفولة بتترحّل بعد إقفال اليوم (Saqr 2026-12-09)، كل فاتورة بقيد لوحدها على حساب طريقة الدفع بتاعتها، بتاريخ يوم الشغل
+  // ٤) فواتير البيع المقفولة بتترحّل بعد إقفال اليوم، كل فاتورة بقيد لوحدها على حساب طريقة الدفع بتاعتها، بتاريخ يوم الشغل
   const sold = posted(SALE_SRC);
   const closes = (await db.list("staffRequests", { where: { kind: "dayclose" } })).filter((r) => r.kind === "dayclose" && r.status !== "cancelled").map((r) => ({ branchId: r.branchId, ...(r.data as { day: string; fromAt: string; toAt: string }) })).filter((c) => c.day >= from && c.fromAt && c.toAt);
   for (const c of closes.sort((a, b) => a.toAt.localeCompare(b.toAt))) {
@@ -255,7 +255,7 @@ async function run(db: Db, actor: Actor): Promise<PosSyncResult> {
 }
 
 /**
- * عجز وفائض الوردية (Saqr 2026-12-09): العجز بيتقيد على حساب صاحب الوردية (سلف وعهد الموظفين، فبيتخصم من مرتبه)،
+ * عجز وفائض الوردية: العجز بيتقيد على حساب صاحب الوردية (سلف وعهد الموظفين، فبيتخصم من مرتبه)،
  * والفائض على «فائض الورديات» في الإيرادات الأخرى. Safe to run again: one entry per shift.
  */
 async function postShiftDiff(db: Db, s: Shift, till: string, owner: { id: string; name: string } | null): Promise<void> {
@@ -280,7 +280,7 @@ async function postShiftDiff(db: Db, s: Shift, till: string, owner: { id: string
   await postSystem(db, { date: cairoDay(s.closedAt ?? s.openedAt), memo, lines, branchId: s.branchId, kind: "auto", sourceType: SHIFT_DIFF_SRC, sourceId: s.id }, await journalContext(db));
 }
 
-/** إيداع وصرف درج الكاشير بيترحّلوا فوراً (Saqr 2026-12-09): الصرف على «مصروفات من درج الكاشير»، والإيداع على «إيداعات درج الكاشير تحت التسوية». */
+/** إيداع وصرف درج الكاشير بيترحّلوا فوراً: الصرف على «مصروفات من درج الكاشير»، والإيداع على «إيداعات درج الكاشير تحت التسوية». */
 async function postDrawerMoves(db: Db, from: string, tillOf: (s: Pick<Shift, "device" | "branchId">) => string): Promise<number> {
   const { isSafeReason } = await import("@/modules/pos/safeMoves");
   let j = await journalContext(db);
@@ -310,7 +310,7 @@ async function postDrawerMoves(db: Db, from: string, tillOf: (s: Pick<Shift, "de
 }
 
 /**
- * ترحيل نقود للخزينة / استلام من الخزينة (Saqr 2026-12-08): every move received at the safe (and approved by an
+ * ترحيل نقود للخزينة / استلام من الخزينة: every move received at the safe (and approved by an
  * accountant when its device posts by hand) becomes one entry between the device's box and the branch's till.
  * A gap the safe keeper found on receipt goes to فروق خزينة. Safe to run again: a move is posted once.
  */
@@ -345,7 +345,7 @@ export async function postSafeMoves(db: Db, j: Ctx): Promise<number> {
 }
 
 /**
- * تعديل طريقة الدفع لفاتورة مقفولة (Saqr 2026-12-06): لو وردية الفاتورة اترحّلت للحسابات خلاص، قيد تصحيح بيحوّل المبلغ
+ * تعديل طريقة الدفع لفاتورة مقفولة: لو وردية الفاتورة اترحّلت للحسابات خلاص، قيد تصحيح بيحوّل المبلغ
  * من حساب الطريقة القديمة لحساب الطريقة الجديدة. لو لسه ما اترحّلتش، ترحيل الوردية بيقرا الطريقة الجديدة لوحده.
  */
 export async function postPayMethodChange(

@@ -1,4 +1,4 @@
--- Westeros OS — كل موظفي المطعم بيقروا ثوابت النظام (Saqr 2026-12-03).
+-- Sufra OS — كل موظفي المطعم بيقروا ثوابت النظام (Saqr 2026-12-03).
 -- mfg_settings holds the roles and their permissions (userTypes / userTypeOf) and the ops settings. A cashier, waiter
 -- or driver signed in with their own account could not read it, so the app found no role for them: every screen
 -- showed and their allowed actions (selling an item that ran out) were refused. Reading is opened to every member

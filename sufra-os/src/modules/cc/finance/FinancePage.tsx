@@ -93,7 +93,7 @@ export default function FinancePage() {
   if (!groups.length) return <AreaGate id="finance.dashboard">{null}</AreaGate>;
   const current = groups.find((g) => g.pages.some(at)) ?? groups[0];
   const page = current.pages.find(at) ?? current.pages.find((p) => !p.hidden)!;
-  // الحسابات العامة والمشتريات والمصاريف لكل الفروع؛ المبيعات والموظفين حسب الفرع (Saqr 2026-12-02)
+  // الحسابات العامة والمشتريات والمصاريف لكل الفروع؛ المبيعات والموظفين حسب الفرع
   const free = current.id === "general" || current.id === "buying" || FREE_PATHS.some((x) => pathname === x || pathname.startsWith(`${x}/`));
   return (
     <BranchFree.Provider value={free}>
@@ -144,7 +144,7 @@ export default function FinancePage() {
   );
 }
 
-/** طرق الدفع بمكان واحد (Saqr 2026-11-25): البيع والشراء تبويبين بنفس الصفحة */
+/** طرق الدفع بمكان واحد: البيع والشراء تبويبين بنفس الصفحة */
 function PayMethodsBoth({ can }: { can: boolean }) {
   const { search } = useLocation();
   const [side, setSide] = useState<"sales" | "buying">(new URLSearchParams(search).get("side") === "buying" ? "buying" : "sales");

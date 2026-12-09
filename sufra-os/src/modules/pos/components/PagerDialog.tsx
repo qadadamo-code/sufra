@@ -1,4 +1,4 @@
-/** رقم جهاز الاستدعاء (بيجر) لطلب الصالة في الخدمة الذاتية (Saqr 2026-11-29): a busy pager stays taken until its order is handed over. */
+/** رقم جهاز الاستدعاء (بيجر) لطلب الصالة في الخدمة الذاتية: a busy pager stays taken until its order is handed over. */
 import { BellRing } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { Dialog } from "@/ui";

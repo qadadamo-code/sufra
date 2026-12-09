@@ -123,7 +123,7 @@ export function buildAlerts(x: AlertInputs): Alert[] {
       const late = x.now - Date.parse(d.promisedAt);
       if (late > grace)
         out.push({
-          id: `late:${o.id}`, kind: "late_delivery", severity: late > grace + 15 * 60_000 ? "high" : "warn", at: d.promisedAt, path: "/delivery/dispatch", branchId: o.branchId,
+          id: `late:${o.id}`, kind: "late_delivery", severity: late > grace + 15 * 60_000 ? "high" : "warn", at: d.promisedAt, path: "/online-orders/dispatch", branchId: o.branchId,
           title: { ar: `أوردر #${o.number} متأخر`, en: `Order #${o.number} is late` },
           detail: { ar: `متأخر ${Math.round(late / 60000)} دقيقة عن الوقت الموعود`, en: `${Math.round(late / 60000)} min past the promised time` },
         });
@@ -133,7 +133,7 @@ export function buildAlerts(x: AlertInputs): Alert[] {
   if (on("low_stock"))
     for (const s of x.lowStock)
       out.push({
-        id: `stock:${s.id}`, kind: "low_stock", severity: s.qty <= 0 ? "high" : "warn", at: new Date(x.now).toISOString(), path: "/inventory", branchId: s.branchId,
+        id: `stock:${s.id}`, kind: "low_stock", severity: s.qty <= 0 ? "high" : "warn", at: new Date(x.now).toISOString(), path: "/stores", branchId: s.branchId,
         title: { ar: `${s.name.ar} قرب يخلص`, en: `${s.name.en} running low` },
         detail: { ar: `الموجود ${s.qty} ${s.unit} (الحد ${s.par})`, en: `${s.qty} ${s.unit} left (par ${s.par})` },
       });

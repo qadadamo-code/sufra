@@ -8,7 +8,8 @@
  *  - No WebGL, tiles blocked or offline → onFail, and the wrapper swaps in the drawn offline map.
  */
 import { forwardRef, useEffect, useImperativeHandle, useRef } from "react";
-import maplibregl, { type ExpressionSpecification, type GeoJSONSource, type Map as MLMap, type Marker } from "maplibre-gl";
+import * as maplibregl from "maplibre-gl";
+import type { ExpressionSpecification, GeoJSONSource, Map as MLMap, Marker } from "maplibre-gl";
 import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
 import "maplibre-gl/dist/maplibre-gl.css";
 import { MAP_ATTRIBUTION } from "@/data/osm-attribution";
@@ -152,9 +153,11 @@ const MapLibreEngine = forwardRef<EngineHandle, EngineProps>(function MapLibreEn
       propsRef.current.onFail(why);
     };
     const timer = window.setTimeout(() => fail("tiles-timeout"), 12000);
+    let errors = 0;
     m.on("error", (e) => {
-      // the style or the first tiles failed → offline map; later tile hiccups are ignored
-      if (!ready) fail(String((e as { error?: Error }).error?.message ?? "error"));
+      // the style or the first tiles failed → offline map; a stray tile/glyph hiccup, or anything later, is ignored
+      errors++;
+      if (!ready && (!styleReady.current || errors >= 4)) fail(String((e as unknown as { error?: { message?: string } }).error?.message ?? "error"));
     });
     m.on("load", () => {
       styleReady.current = true;
@@ -214,6 +217,7 @@ const MapLibreEngine = forwardRef<EngineHandle, EngineProps>(function MapLibreEn
     markers.current.forEach((x) => x.remove());
     markers.current = [];
     const byId = new Map((p.points ?? []).map((x) => [x.id, x]));
+    const allHotels = !!p.points?.length && p.points.every((x) => x.kind === "hotel");
     const b = m.getBounds();
     const z = Math.round(m.getZoom());
     const pad = 0.2;
@@ -227,6 +231,7 @@ const MapLibreEngine = forwardRef<EngineHandle, EngineProps>(function MapLibreEn
       if (f.properties.cluster) {
         const n = f.properties.point_count ?? 0;
         const node = el(clusterHtml(n));
+        if (allHotels) node.classList.add("sf-cluster-hotel");
         node.setAttribute("role", "button");
         node.setAttribute("tabindex", "0");
         node.setAttribute("aria-label", p.labels.cluster(n));
@@ -253,7 +258,7 @@ const MapLibreEngine = forwardRef<EngineHandle, EngineProps>(function MapLibreEn
         };
         node.addEventListener("click", pick);
         node.addEventListener("keydown", (e) => (e.key === "Enter" || e.key === " ") && pick(e));
-        const mk = new maplibregl.Marker({ element: wrap(node), anchor: "bottom" }).setLngLat([lng, lat]).addTo(m);
+        const mk = new maplibregl.Marker({ element: wrap(node), anchor: "center" }).setLngLat([lng, lat]).addTo(m);
         if (sel) mk.getElement().style.zIndex = "5";
         markers.current.push(mk);
       }
@@ -322,7 +327,8 @@ const MapLibreEngine = forwardRef<EngineHandle, EngineProps>(function MapLibreEn
     if (!(s.lng > b.getWest() + w && s.lng < b.getEast() - w && s.lat > b.getSouth() + h && s.lat < b.getNorth() - h)) m.easeTo({ center: [s.lng, s.lat] });
   }, [props.selectedId, props.points]);
 
-  return <div ref={box} className="absolute inset-0" dir="ltr" data-engine="maplibre" />;
+  // inline position: maplibre-gl.css (unlayered) sets `.maplibregl-map { position: relative }`, which beats Tailwind utilities
+  return <div ref={box} style={{ position: "absolute", inset: 0 }} dir="ltr" data-engine="maplibre" />;
 });
 
 export default MapLibreEngine;

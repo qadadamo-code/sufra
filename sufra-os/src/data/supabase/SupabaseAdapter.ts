@@ -194,7 +194,7 @@ export class SupabaseAdapter implements Repo {
     this.remember(c, rows);
     this.setStatus({ online: true, lastSyncAt: nowIso(), error: null });
     this.lastReadOk = Date.now();
-    // the server answers again: writes that waited send now, not only on the browser's "online" event or a reload (Saqr 2026-12-07)
+    // the server answers again: writes that waited send now, not only on the browser's "online" event or a reload
     if (this.outbox.length) void this.flush();
     return { rows: rows as unknown as RowOf<C>[], fresh: true };
   }
@@ -210,7 +210,7 @@ export class SupabaseAdapter implements Repo {
     const t = this.table(op.c);
     const sel = op.c === "memberships" ? MEMBERSHIP_COLS : "*";
     if (op.op === "insert") {
-      // the cashier may write the audit log but not read it back (RLS), so it is sent without a select (Saqr 2026-12-03)
+      // the cashier may write the audit log but not read it back (RLS), so it is sent without a select
       if (op.c === "auditLog") {
         const { error } = await t.insert(rowToDb(op.data!));
         if (error) throw error;
@@ -248,7 +248,7 @@ export class SupabaseAdapter implements Repo {
       return optimisticRow ?? null;
     }
     // a change to a row whose insert is still on its way waits for it: else the server finds no row yet
-    // ("Cannot coerce the result to a single JSON object", Saqr 2026-12-07: a new item's code, a quick edit after a tap)
+    //
     const key = `${op.c}:${op.id}`;
     if (op.op !== "insert") await this.inserting.get(key)?.catch(() => undefined);
     let doneInsert: (() => void) | null = null;
@@ -284,7 +284,7 @@ export class SupabaseAdapter implements Repo {
     this.setStatus({ pending: this.outbox.length });
     this.retrySoon();
   }
-  /** a waiting write is tried again by itself a few seconds later (a phone that lost the network for a moment, Saqr 2026-12-07) */
+  /** a waiting write is tried again by itself a few seconds later */
   private retryTimer: ReturnType<typeof setTimeout> | null = null;
   private lastReadOk = 0;
   private retrySoon(ms = 4000) {

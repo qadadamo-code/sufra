@@ -1,5 +1,5 @@
 /**
- * الشرح جوه علامة استفهام (Saqr 2026-12-08): أي شرح بيبقى في «؟» جنب الحاجة، بيفتح لما تدوس عليه، بدل سطور
+ * الشرح جوه علامة استفهام: أي شرح بيبقى في «؟» جنب الحاجة، بيفتح لما تدوس عليه، بدل سطور
  * الشرح تحت كل عنوان.
  */
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -11,7 +11,7 @@ export function Help({ children, className }: { children: ReactNode; className?:
   const [pos, setPos] = useState<{ top: number; left: number; up: boolean } | null>(null);
   const ref = useRef<HTMLSpanElement>(null);
   const tip = useRef<HTMLSpanElement>(null);
-  // the explanation floats above everything (Saqr 12-09: it hid under the dialog it was in)
+  // the explanation floats above everything
   const place = () => {
     const b = ref.current?.getBoundingClientRect();
     if (!b) return;

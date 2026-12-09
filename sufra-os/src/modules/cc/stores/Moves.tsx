@@ -108,7 +108,7 @@ function MoveDialog({ cc, onClose }: { cc: Cc; onClose: () => void }) {
   const items = useMemo(() => (loc ? cc.all.filter((i) => i.active && cc.fits(loc, i)) : []), [cc, loc]);
   const good = lines.filter((l) => l.qty > 0);
   const short = type !== "opening" ? good.find((l) => { const it = cc.itemById.get(l.itemId); return it && toBaseQty(l.qty, it) > cc.onHand(l.itemId, from) + 1e-6; }) : undefined;
-  // الربط الخاص (Saqr 12-09): a tied item enters (رصيد أول / تحويل) only its own warehouse
+  // الربط الخاص: a tied item enters (رصيد أول / تحويل) only its own warehouse
   const tiedOf = useLinkedStores();
   const target = type === "transfer" ? to : type === "opening" ? from : "";
   const misplaced = target ? good.find((l) => { const t = tiedOf(cc.itemById.get(l.itemId)); return t && !t.includes(target); }) : undefined;

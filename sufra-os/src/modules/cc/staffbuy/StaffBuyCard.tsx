@@ -1,4 +1,4 @@
-/** ملف الموظف > الشراء من المطعم (Saqr 2026-12-04): يقدر يشتري على حسابه، الخصم والفئات، الحد الشهري، ووجبة الوردية. */
+/** ملف الموظف > الشراء من المطعم: يقدر يشتري على حسابه، الخصم والفئات، الحد الشهري، ووجبة الوردية. */
 import { useState } from "react";
 import { Check, Save, ShoppingBag } from "lucide-react";
 import { useDb } from "@/data/hooks";
@@ -68,7 +68,7 @@ export function StaffBuyCard({ hrx, member, file, edit }: { hrx: Hrx; member: Me
               </div>
             ) : null}
             <p className="text-[12.5px] text-muted">{phones.length ? `الكاشير هيتعرف عليه من: ${phones.join(" أو ")}` : "مفيش رقم موبايل للموظف: حطه في المستخدمين أو «تليفون إضافي» فوق."}</p>
-            {/* Saqr 2026-12-09: يبان في بياناته إن فواتيره على حساب الراتب */}
+            {/* يبان في بياناته إن فواتيره على حساب الراتب */}
             {file.finEmployeeId ? (
               <p className="rounded-xl bg-primary-soft px-3 py-2 text-[13px] font-semibold text-primary">
                 الفواتير اللي على حسابه بتتسجل فوراً على حساب الراتب بتاعه «{hrx.finById.get(file.finEmployeeId)?.name ?? member.name}» (سلف وعهد الموظفين) وبتتخصم من مرتبه، وكمان العجز في وردياته.

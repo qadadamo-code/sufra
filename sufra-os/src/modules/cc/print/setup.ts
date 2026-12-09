@@ -1,5 +1,5 @@
 /**
- * الطابعات (Saqr 2026-11-25): printers of the system, the cashier's receipt printer, the kitchen printer switch and
+ * الطابعات: printers of the system, the cashier's receipt printer, the kitchen printer switch and
  * the printers of each menu category. A browser cannot pick a printer by itself, so a printer is reached through the
  * device it is connected to: that device is marked "this device is printer X" and prints what is meant for X.
  * Pure, except the per-device mark (localStorage).
@@ -16,7 +16,7 @@ export const savedPrintOf = (lists: Pick<MfgLists, "printing" | "printingByBranc
 };
 
 /**
- * the printing setup this device works with (Saqr 2026-12-08): the branch's, with the receipts going to this device's
+ * the printing setup this device works with: the branch's, with the receipts going to this device's
  * own cashier printer when it has one, and the stickers to the branch's sticker printer (or its first one).
  */
 export const printOf = (lists: Pick<MfgLists, "printing" | "printingByBranch"> | null | undefined, branchId?: string | null): PrintSetup => {
@@ -28,7 +28,7 @@ export const printOf = (lists: Pick<MfgLists, "printing" | "printingByBranch"> |
   return { ...p, receiptPrinterId, stickerPrinterId };
 };
 
-const OWN_KEY = "westeros.pos.receiptPrinter";
+const OWN_KEY = "sufra.pos.receiptPrinter";
 /** this device's own cashier printer (kept on the device from its row in اعدادات التشغيل) */
 export function thisReceiptPrinter(): string | null {
   try {
@@ -46,7 +46,7 @@ export function keepReceiptPrinter(id: string | null) {
   }
 }
 
-/* ── اعدادات التشغيل عامة لكل الفروع (Saqr 2026-12-08) ── */
+/* ── اعدادات التشغيل عامة لكل الفروع ── */
 /** the fields that stay each branch's own; everything else is one setting for all branches */
 export const BRANCH_KEYS = ["printers", "receiptPrinterId", "kitchenDefaultPrinterId", "categoryPrinters", "stickerPrinterId", "dayAutoHour", "dayBlockOpen", "stationHostId", "stationAlert"] as const;
 /** the lists with a general setting changed in every branch */
@@ -115,7 +115,7 @@ export function printersFor(p: PrintSetup, categoryId: string | null | undefined
 }
 
 /**
- * the kitchen printers of one line, and the extra option lines it sends elsewhere (Saqr 2026-12-03): an option linked
+ * the kitchen printers of one line, and the extra option lines it sends elsewhere: an option linked
  * to a menu item (extra fries on a burger) also prints on that item's category printers, as its own line «مع البرجر»;
  * it stays under the burger on the burger's printer too.
  */
@@ -145,7 +145,7 @@ export function categoryRank(items: { id: string; categoryId: string | null }[],
   return new Map(items.map((m) => [m.id, m.categoryId ? pos.get(m.categoryId) ?? 9999 : 9999]));
 }
 
-const KEY = "westeros.printer.device";
+const KEY = "sufra.printer.device";
 /** which printer this device is connected to (null = none) */
 export function devicePrinter(): string | null {
   try {

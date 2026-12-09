@@ -35,7 +35,7 @@ export function finAlerts(a: { accounts: FinAccount[]; entries: FinEntry[]; sett
     if (soon) out.push({ id: "ap-soon", tone: "warning", text: `${fmt(soon)} ج.م للموردين تستحق خلال 7 أيام`, to: "/finance/purchases" });
     const unpaid = a.docs.filter((d) => d.kind === PAYROLL && d.status === "posted");
     if (unpaid.length) out.push({ id: "payroll", tone: "warning", text: `رواتب مستحقة لم تصرف: ${fmt(unpaid.reduce((s, d) => s + payrollOf(d).net, 0))} ج.م`, to: "/finance/payroll" });
-    // أسعار الموردين: a rise of 5% or more on an invoice of the last 30 days (Saqr 2026-11-25)
+    // أسعار الموردين: a rise of 5% or more on an invoice of the last 30 days
     const since = new Date(Date.parse(`${a.today}T00:00:00Z`) - 30 * 86_400_000).toISOString().slice(0, 10);
     const up = priceChanges(a.docs).filter((c) => c.changeBp >= 500 && c.date >= since);
     if (up.length) out.push({ id: "prices", tone: "warning", text: `${up.length} خامة سعرها طلع 5% أو أكتر بآخر فاتورة شراء`, to: "/finance/prices" });

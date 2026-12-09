@@ -1,5 +1,5 @@
 /**
- * ورق تنبيه المطبخ (Saqr 2026-12-04, kitchen printers mode): a cancelled line, a cancelled order, lines added to an order
+ * ورق تنبيه المطبخ: a cancelled line, a cancelled order, lines added to an order
  * already in the kitchen, and an edited line each print a slip on the printers of the lines' categories.
  */
 import { modPrint } from "@/lib/modCount";

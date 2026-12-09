@@ -1,7 +1,7 @@
 -- Checks for 0043_hr_docs.sql: who may read and write HR records. Run by tests/hr_docs.sh.
 \set ON_ERROR_STOP on
 create or replace function pg_temp.act(uid uuid) returns void language sql as $$ select set_config('request.jwt.claim.sub', coalesce(uid::text, ''), false) $$;
-select id as owner from auth.users where email = 'owner@westeros.local' \gset
+select id as owner from auth.users where email = 'owner@sufra.demo' \gset
 select id as rid from public.restaurants limit 1 \gset
 insert into auth.users (id, email) values ('22222222-2222-4222-8222-222222222222', 'a@test'), ('33333333-3333-4333-8333-333333333333', 'b@test');
 insert into public.memberships (restaurant_id, user_id, name, role) values (:'rid', '22222222-2222-4222-8222-222222222222', 'A', 'kitchen') returning id as ma \gset

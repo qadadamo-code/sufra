@@ -1,5 +1,5 @@
 /**
- * إشارة حالة الطباعة (Saqr 2026-12-09) على شاشة الكاشير وأجهزة الإدخال وشاشة المطبخ: الإنترنت، محطة الطباعة، وكل
+ * إشارة حالة الطباعة على شاشة الكاشير وأجهزة الإدخال وشاشة المطبخ: الإنترنت، محطة الطباعة، وكل
  * طابعة في الفرع (من آخر شغل اتبعتلها). أخضر = كله تمام، أحمر = فيه مشكلة، والضغط عليها بيوضح المشكلة وفين وإيه الحل.
  * وكمان جهاز الكاشير الرئيسي بيربط المحطة اللي شغالة عليه لوحده أول ما يلاقيها (من غير خطوة الربط).
  */
@@ -44,7 +44,7 @@ export function usePrintHealth() {
   const [jobs, setJobs] = useState<PrintJob[]>([]);
   const linking = useRef(false);
   const on = !!setup.stationOn;
-  // الجهاز المتحدد كمحطة بيتربط حتى لو المحطة لسه مقفولة، وأول ما يتربط بتتفعل لوحدها (Saqr 2026-12-09 19:41)
+  // الجهاز المتحدد كمحطة بيتربط حتى لو المحطة لسه مقفولة، وأول ما يتربط بتتفعل لوحدها
   const explicitHost = !!setup.stationHostId && me.id === setup.stationHostId;
   useEffect(() => {
     if (!on && !explicitHost) return;
@@ -77,7 +77,7 @@ export function usePrintHealth() {
       if (mineS && mineS.length && al?.on && al.to.length && !mineS.some(stationAlive)) {
         const last = mineS.map((x) => x.lastSeen).filter(Boolean).sort().pop() ?? null;
         const down = last ? Date.now() - Date.parse(last) : Infinity;
-        const key = `westeros.stationAlert.${branchId}`;
+        const key = `sufra.stationAlert.${branchId}`;
         let sent: string | null = null;
         try { sent = localStorage.getItem(key); } catch { /* private mode */ }
         if (down >= al.minutes * 60_000 && sent !== (last ?? "never")) {
@@ -174,7 +174,7 @@ export function PrintStatusChip({ className }: { className?: string }) {
   );
 }
 
-/** رسالة تثبيت المحطة (Saqr 2026-12-09): بتظهر على الجهاز اللي متحدد عليه محطة الطباعة بس، لحد ما المحطة تشتغل عليه */
+/** رسالة تثبيت المحطة: بتظهر على الجهاز اللي متحدد عليه محطة الطباعة بس، لحد ما المحطة تشتغل عليه */
 export function StationInstallPrompt() {
   const { branchId } = useSession();
   const mfg = useLive("mfgSettings").data[0];
@@ -182,7 +182,7 @@ export function StationInstallPrompt() {
   const me = useThisDevice();
   const isHost = !!setup.stationHostId && me.id === setup.stationHostId && me.active;
   const [missing, setMissing] = useState(false);
-  const [later, setLater] = useState(() => { try { return sessionStorage.getItem("westeros.stationLater") === "1"; } catch { return false; } });
+  const [later, setLater] = useState(() => { try { return sessionStorage.getItem("sufra.stationLater") === "1"; } catch { return false; } });
   useEffect(() => {
     if (!isHost) return setMissing(false);
     let off = false;
@@ -193,7 +193,7 @@ export function StationInstallPrompt() {
   }, [isHost]);
   if (!isHost || !missing || later) return null;
   const ios = typeof navigator !== "undefined" && /iphone|ipad|ipod|macintosh/i.test(navigator.userAgent) && "ontouchend" in document;
-  const close = () => { setLater(true); try { sessionStorage.setItem("westeros.stationLater", "1"); } catch { /* private mode */ } };
+  const close = () => { setLater(true); try { sessionStorage.setItem("sufra.stationLater", "1"); } catch { /* private mode */ } };
   return (
     <Dialog open onClose={close} size="lg" title="ثبّت محطة الطباعة على الجهاز ده"
       footer={<div className="flex justify-end"><Button variant="ghost" onClick={close}>بعدين</Button></div>}>

@@ -13,7 +13,7 @@ export interface DeleteResult {
   refused: { name: string; why: string }[];
 }
 
-const BOX = "size-4.5 cursor-pointer accent-[var(--color-brand,#F8BB18)]";
+const BOX = "size-4.5 cursor-pointer accent-[var(--color-brand,#0d5a53)]";
 
 /** The ticked rows among the rows the list shows now (a row hidden by the search or the filter is not acted on). */
 export function useSelection<T>(rows: T[], key: (r: T) => string) {

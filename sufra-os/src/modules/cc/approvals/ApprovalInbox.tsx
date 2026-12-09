@@ -1,5 +1,5 @@
 /**
- * موبايل المدير (Saqr 2026-12-04): طلب موافقة جاله بيظهر على أي صفحة مع رنة كل 3 ثواني (وإشعار لو الموبايل مقفول):
+ * موبايل المدير: طلب موافقة جاله بيظهر على أي صفحة مع رنة كل 3 ثواني (وإشعار لو الموبايل مقفول):
  * مين طلب، الطلب، السبب، والوقت، ويوافق بالرقم السري بتاعه أو يرفض.
  */
 import { useEffect, useRef, useState } from "react";
@@ -86,7 +86,7 @@ export function ApprovalInbox() {
   const lists = listsOf(useLive("mfgSettings").data[0] ?? null);
   const can = !!staff && (staff.role === "owner" || staff.role === "admin" || staff.role === "manager");
   const liveRows = useLive("staffRequests", { where: { kind: "approval", status: "pending" } }, { enabled: can }).data;
-  // أسرع موافقة (Saqr 2026-12-09 16:20): besides the live update, a light check every 2 s while the screen is on
+  // أسرع موافقة: besides the live update, a light check every 2 s while the screen is on
   const db = useDb();
   const [polled, setPolled] = useState<StaffRequest[] | null>(null);
   useEffect(() => {
@@ -121,9 +121,9 @@ export function ApprovalInbox() {
     window.addEventListener("pointerdown", ask, { once: true });
     return () => window.removeEventListener("pointerdown", ask);
   }, [receives, staff, restaurant, branchId, repo]);
-  // hand the sign-in to the service worker so the notification's «موافقة» / «رفض» buttons work (Saqr 2026-12-08 13:40)
+  // hand the sign-in to the service worker so the notification's «موافقة» / «رفض» buttons work
   useEffect(() => {
-    // any signed-in staff: an employee answers a purchase on his account from the notification too (Saqr 2026-12-09)
+    // any signed-in staff: an employee answers a purchase on his account from the notification too
     if (!staff || !("serviceWorker" in navigator)) return;
     const url = import.meta.env.VITE_SUPABASE_URL;
     const key = import.meta.env.VITE_SUPABASE_ANON_KEY;
@@ -144,7 +144,7 @@ export function ApprovalInbox() {
     const t = setInterval(go, 3000);
     return () => clearInterval(t);
   }, [req?.id]); // eslint-disable-line react-hooks/exhaustive-deps
-  // صفحة «الموافقات المعلقة» بتعرض الطلب نفسه: ما نفتحش شاشتين فوق بعض (Saqr 2026-12-08 13:26)
+  // صفحة «الموافقات المعلقة» بتعرض الطلب نفسه: ما نفتحش شاشتين فوق بعض
   const onPage = /\/approvals\/?$/.test(useLocation().pathname);
   return req && !onPage ? <Ask key={req.id} req={req} more={mine.length - 1} /> : null;
 }
@@ -160,7 +160,7 @@ function Ask({ req, more }: { req: StaffRequest; more: number }) {
   const [busy, setBusy] = useState(false);
   const approve = async (pin: string) => {
     if (!staff || !restaurant) return false;
-    // أي مدير عنده الصلاحية يقدر يوافق برقمه السري من الموبايل ده (Saqr 2026-12-08)
+    // أي مدير عنده الصلاحية يقدر يوافق برقمه السري من الموبايل ده
     const [m, cur] = await Promise.all([verifyApprover(repo, restaurant.id, lists, d.action as unknown as Action, d.byId, staff.id, pin), db.get("staffRequests", req.id).catch(() => null)]);
     if (!m) {
       setErr("الرقم السري غلط أو صاحبه مش عنده الصلاحية");

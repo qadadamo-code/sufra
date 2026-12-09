@@ -20,7 +20,7 @@ const boss = { id: null, name: "م", canApprove: true };
 async function sell(mode: "dine_in" | "takeaway" | "delivery", lines: [number, number][], providerId: string | null = null, fee = 0) {
   const cats = await db.list("menuCategories");
   const items = (await db.list("menuItems")).filter((i) => i.price > 0);
-  const delivery = mode === "delivery" ? { address: "ش 1", area: "مدينة نصر", notes: "", lat: null, lng: null, providerId, zoneId: null } : null;
+  const delivery = mode === "delivery" ? { address: "ش 1", area: "الزمالك", notes: "", lat: null, lng: null, providerId, zoneId: null } : null;
   const { check, order } = await openTicket(db, { mode, pickup: false, tableIds: [], guests: 2, customerId: null, deliveryFee: fee, delivery, pickupAt: null });
   for (const [ix, qty] of lines) {
     const t = (await loadTicket(db, check.id))!;

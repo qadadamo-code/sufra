@@ -20,7 +20,7 @@ export interface CheckRow {
   /** الموظف اللي فتح الطلب */
   staff?: string;
   items: number;
-  /** أصناف لسه ما دخلتش المطبخ (Saqr 2026-12-06) */
+  /** أصناف لسه ما دخلتش المطبخ */
   unsent?: number;
 }
 
@@ -33,14 +33,14 @@ export function CheckCard({ row, active, onClick, disabled }: { row: CheckRow; a
   const Icon = MODE_ICON[mode];
   const age = Math.floor((Date.now() - Date.parse(row.check.openedAt)) / 60_000);
   return (
-    // a plain button with a CSS press effect: the animated one could take the first tap on a tablet (Saqr 2026-11-28)
+    // a plain button with a CSS press effect: the animated one could take the first tap on a tablet
     <button
       type="button"
       disabled={disabled}
       onClick={onClick}
       className={cn("flex min-h-[104px] touch-manipulation flex-col rounded-2xl border bg-surface p-3 text-start shadow-sf-sm transition-[colors,transform] hover:border-line-strong active:scale-[0.97] disabled:opacity-40", active ? "border-primary ring-2 ring-primary/30" : "border-line")}
     >
-      {/* اختصار الفاتورة (Saqr 2026-11-24): الزبون أو الموظف وتحته الهاتف، رقم الفاتورة واضح، القيمة، عدد الأصناف، وقت الطلب ومدته، والطاولة أو كود تطبيق التوصيل */}
+      {/* اختصار الفاتورة: الزبون أو الموظف وتحته الهاتف، رقم الفاتورة واضح، القيمة، عدد الأصناف، وقت الطلب ومدته، والطاولة أو كود تطبيق التوصيل */}
       <span className="flex items-start gap-2">
         <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-surface-3 text-ink-2">
           <Icon className="size-[18px]" />
@@ -94,7 +94,7 @@ export function useCheckRows(checks: Check[], orders: Order[], items: OrderItem[
 }
 
 /**
- * فواتير مفتوحة (Saqr 2026-12-02): القنوات فلتر جوه الشاشة، وعلى كل قناة عدد فواتيرها المفتوحة.
+ * فواتير مفتوحة: القنوات فلتر جوه الشاشة، وعلى كل قناة عدد فواتيرها المفتوحة.
  * Without `channels` (e.g. picking a check to merge into) it filters by order type as before.
  */
 export function OpenChecksDialog({ open, onClose, rows, activeId, onPick, title, exclude, plain, channels, channelOf, initialChannel }: { open: boolean; onClose: () => void; rows: CheckRow[]; activeId: string | null; onPick: (c: Check) => void; title?: string; exclude?: string | null; /** no search and no filter */ plain?: boolean; channels?: { id: string; name: string; n: number }[]; channelOf?: (r: CheckRow) => string | null; initialChannel?: string | null }) {

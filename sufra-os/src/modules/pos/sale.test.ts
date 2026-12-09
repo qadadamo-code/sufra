@@ -133,7 +133,7 @@ describe("one order per check across floor, waiter and POS", () => {
   });
 });
 
-describe("a takeaway bill is one kitchen order (Saqr 2026-12-08: orders 20 and 21)", () => {
+describe("a takeaway bill is one kitchen order", () => {
   it("a stray second order hands its lines to the first at send and is voided", async () => {
     await repo.ready();
     const t = await ticket([["KOFTA", 1]]);

@@ -78,13 +78,13 @@ export interface AuthApi {
   onRecovery?(cb: () => void): Unsubscribe;
   /** PIN-only sign-in: finds the one active person with this PIN (throws code "pin_locked" after repeated misses) */
   verifyAnyPin(restaurantId: string, pin: string): Promise<Membership | null>;
-  /** the PIN of one of these people (the ones allowed to approve), first match in order (Saqr 2026-12-08) */
+  /** the PIN of one of these people (the ones allowed to approve), first match in order */
   verifyApproverPin?(restaurantId: string, pin: string, ids: string[]): Promise<Membership | null>;
   /** top management sets the password of a member who signs in by email */
   setMemberPassword?(restaurantId: string, membershipId: string, password: string): Promise<void>;
   /** top management changes the sign-in email of a member who signs in by email */
   setMemberEmail?(restaurantId: string, membershipId: string, email: string): Promise<void>;
-  /** sets/changes a PIN (top management only, Mohammed 2026-11-24) */
+  /** sets/changes a PIN */
   setPin(restaurantId: string, membershipId: string, pin: string): Promise<void>;
   /** a new device joins with the person's mobile number + PIN (no email); returns a one-time sign-in */
   linkDevice?(phone: string, pin: string): Promise<{ ok: boolean; reason?: "email"; email?: string; password?: string; restaurant_id?: string; membership_id?: string; name?: string }>;

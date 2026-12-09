@@ -103,7 +103,7 @@ const DISTRICTS: { at: [number, number]; ar: string; en: string }[] = [
   { at: [30.0362, 31.2318], ar: "جاردن سيتي", en: "GARDEN CITY" },
   { at: [30.0488, 31.2425], ar: "وسط البلد", en: "DOWNTOWN" },
   { at: [30.0265, 31.2105], ar: "الجيزة", en: "GIZA" },
-  { at: [30.0561, 31.3301], ar: "مدينة نصر", en: "NASR CITY" },
+  { at: [30.0561, 31.3301], ar: "الزمالك", en: "NASR CITY" },
   { at: [30.0911, 31.3225], ar: "مصر الجديدة", en: "HELIOPOLIS" },
   { at: [30.1046, 31.3742], ar: "شيراتون", en: "SHERATON" },
   { at: [30.1262, 31.3478], ar: "النزهة", en: "EL NOZHA" },

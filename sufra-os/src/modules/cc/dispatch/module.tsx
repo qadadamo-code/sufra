@@ -2,7 +2,7 @@ import { lazy } from "react";
 import { Radar } from "lucide-react";
 import { defineModule } from "../../types";
 
-/** شاشة مشرف المندوبين (Saqr 2026-12-02): الخريطة والطلبات والتعيين والتأخير والتقرير. بتظهر حسب الشاشات المعلّمة على الدور. */
+/** شاشة مشرف المندوبين: الخريطة والطلبات والتعيين والتأخير والتقرير. بتظهر حسب الشاشات المعلّمة على الدور. */
 export default defineModule({
   id: "cc-dispatch",
   status: "ready",

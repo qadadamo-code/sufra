@@ -4,7 +4,7 @@ import { defineModule } from "../../types";
 import { useHrSub } from "./sections";
 import { usePendingForMe } from "./usePending";
 
-/** الموارد البشرية (Mohammed, 2026-11-23): a main menu of its own, every list and record editable from management. */
+/** الموارد البشرية: a main menu of its own, every list and record editable from management. */
 export default defineModule({
   id: "cc-hr",
   status: "ready",

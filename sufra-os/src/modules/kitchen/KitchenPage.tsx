@@ -64,14 +64,14 @@ export function KitchenScreen({ kiosk = false }: { kiosk?: boolean }) {
   const stationValid = station && data.stationById.has(station) ? station : null;
   const stationOrder = useMemo(() => data.stations.map((s) => s.id), [data.stations]);
 
-  // ترتيب الأصناف حسب الفئة من اعدادات التشغيل > شاشة المطبخ (Saqr 2026-11-26)
+  // ترتيب الأصناف حسب الفئة من اعدادات التشغيل > شاشة المطبخ
   const { branchId: kBranch, staff } = useSession();
   const kLists = listsOf(useLive("mfgSettings").data[0]);
   const kSetup = printOf(kLists, kBranch);
   const hallStaff = hallOf(kLists, kBranch).system !== "self";
   const byCat = kSetup.kitchenSort === "category" || kSetup.kitchenSort === "custom";
-  // نظام الطابعات: the kitchen screen is for viewing only, orders become ready by themselves (Saqr 2026-11-26)
-  // أجهزة المطبخ (Saqr 2026-12-04 19:03): لما فيه جهاز مطبخ تفاعلي في الفرع، التعامل من عليه بس ولمستخدم عنده صلاحية
+  // نظام الطابعات: the kitchen screen is for viewing only, orders become ready by themselves
+  // أجهزة المطبخ: لما فيه جهاز مطبخ تفاعلي في الفرع، التعامل من عليه بس ولمستخدم عنده صلاحية
   // «التعامل مع شاشة المطبخ»؛ باقي الأجهزة اللي بتفتح المطبخ للعرض بس
   const thisDev = useThisDevice();
   const kDevices = useDevices();
@@ -85,7 +85,7 @@ export function KitchenScreen({ kiosk = false }: { kiosk?: boolean }) {
   const kMenu = useLive("menuItems", undefined, { enabled: byCat }).data;
   const kCats = useLive("menuCategories", undefined, { enabled: byCat }).data;
   const itemRank = useMemo(() => (byCat ? categoryRank(kMenu, kCats, kSetup.kitchenSort === "custom" ? kSetup.kitchenCatOrder : null) : null), [byCat, kMenu, kCats, kSetup.kitchenSort, kSetup.kitchenCatOrder]);
-  // مراجعة (Saqr 2026-11-27): lines waiting for review leave the tickets, all-day and الباس
+  // مراجعة: lines waiting for review leave the tickets, all-day and الباس
   const reviewOn = reviewMinOf(kSetup) > 0;
   const kItems = useMemo(() => data.items.filter((i) => !inReview(i)), [data.items]);
   const branchOrderIds = useMemo(() => new Set(data.orders.map((o) => o.id)), [data.orders]);

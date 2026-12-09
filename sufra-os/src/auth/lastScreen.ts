@@ -1,9 +1,9 @@
-/** آخر شاشة كان المستخدم فاتحها (Saqr 2026-12-07): أول ما يفتح النظام أو يدخل بالرقم السري بيرجع لها، لكل مستخدم على الجهاز ده. */
+/** آخر شاشة كان المستخدم فاتحها: أول ما يفتح النظام أو يدخل بالرقم السري بيرجع لها، لكل مستخدم على الجهاز ده. */
 import { useEffect } from "react";
 import { useLocation } from "react-router-dom";
 import { useSession } from "./session";
 
-const KEY = "westeros.lastScreen";
+const KEY = "sufra.lastScreen";
 const read = (): Record<string, string> => {
   try {
     return JSON.parse(localStorage.getItem(KEY) ?? "{}");

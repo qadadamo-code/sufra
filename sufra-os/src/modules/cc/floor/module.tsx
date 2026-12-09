@@ -2,7 +2,7 @@ import { lazy } from "react";
 import { LayoutGrid } from "lucide-react";
 import { defineModule } from "../../types";
 
-/** شكل الصالة: الترابيزات وأماكنها وأحجامها وأرقامها. بيتفتح من قناة الصالة في الحسابات > المبيعات > قنوات البيع (Mohammed 2026-11-23). */
+/** شكل الصالة: الترابيزات وأماكنها وأحجامها وأرقامها. بيتفتح من قناة الصالة في الحسابات > المبيعات > قنوات البيع. */
 export default defineModule({
   id: "cc-floor",
   status: "ready",

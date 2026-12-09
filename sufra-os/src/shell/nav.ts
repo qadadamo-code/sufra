@@ -12,7 +12,7 @@ import { hallOf } from "@/modules/cc/hall/setup";
 
 export const GROUPS = ["service", "manage", "admin"] as const;
 
-/** the till screens (cashier, orders, menu, kitchen screen): a central-kitchen branch only manufactures, so they're hidden there (Saqr 2026-11-24) */
+/** the till screens (cashier, orders, menu, kitchen screen): a central-kitchen branch only manufactures, so they're hidden there */
 export const TILL_MODULES = new Set(["cc-pos", "cc-callcenter", "cc-orders", "cc-menu", "cc-kitchen", "cc-waiter", "cc-host", "cc-services", "cc-dispatch", "cc-driver", "pos", "orders"]);
 export function useCentralBranch(): boolean {
   const { branchId, branches } = useSession();
@@ -22,8 +22,8 @@ export function useCentralBranch(): boolean {
   return !!branches.find((b) => b.id === branchId)?.isCentral;
 }
 
-/** التشغيل (Saqr 2026-11-24): manufacturing, menu, cashier, orders and the kitchen screen sit under one menu; each keeps its own routes and permissions */
-export const OPS_MODULES = ["cc-mfg", "cc-menu", "cc-pos", "cc-callcenter", "cc-orders", "cc-kitchen", "cc-waiter", "cc-host", "cc-services", "cc-dispatch", "cc-driver", "cc-approvals", "cc-opsset"];
+/** التشغيل: menu, cashier, orders and the kitchen screen sit under one menu; each keeps its own routes and permissions */
+export const OPS_MODULES = ["cc-menu", "cc-pos", "cc-callcenter", "cc-orders", "cc-kitchen", "cc-waiter", "cc-host", "cc-services", "cc-dispatch", "cc-driver", "cc-approvals", "cc-opsset"];
 function opsMenu(members: ModuleDef[]): ModuleDef {
   const first = members[0];
   const sub = members.map((m) => ({ to: m.nav!.path, label: m.title.ar, Icon: m.icon, paths: [{ to: m.nav!.path, end: false }], module: m }));
@@ -32,7 +32,7 @@ function opsMenu(members: ModuleDef[]): ModuleDef {
     status: "ready",
     icon: Workflow,
     title: { ar: "التشغيل", en: "Operations" },
-    description: { ar: "التصنيع والمنيو والكاشير والطلبات وشاشة المطبخ، حسب الفرع", en: "Manufacturing, menu, cashier, orders and kitchen, per branch" },
+    description: { ar: "المنيو والكاشير والطلبات وشاشة المطبخ والصالة، حسب الفرع", en: "Menu, cashier, orders, kitchen and hall screens, per branch" },
     routes: [],
     nav: { path: first.nav!.path, group: first.nav!.group, order: Math.min(...members.map((m) => m.nav!.order)), mobile: members.some((m) => m.nav!.mobile), useSub: () => sub, activePaths: members.map((m) => m.nav!.path), members },
   };
@@ -47,9 +47,9 @@ export function useNav() {
   const navLists = listsOf(useLive("mfgSettings").data[0]);
   const system = hallOf(navLists, branchId).system;
   const ccOff = navLists.callCenterOn === false;
-  // الموافقات المعلقة لصاحب صلاحية موافقة بس (Saqr 2026-12-08)
+  // الموافقات المعلقة لصاحب صلاحية موافقة بس
   const { staff } = useSession();
-  // والموظف اللي بيشتري على حسابه بيشوف طلباته فيها (Saqr 2026-12-09)
+  // والموظف اللي بيشتري على حسابه بيشوف طلباته فيها
   const buyer = useLive("staffRequests", { where: { kind: "profile", memberId: staff?.id ?? "-", status: "active" } }, { enabled: !!staff }).data.some((r) => r.memberId === staff?.id && r.status === "active");
   const approver = buyer || !!staff && (staff.role === "owner" || (["admin", "manager"].includes(staff.role) && (["approve.remote", "pos.void", "pos.discount", "pos.closedRefund", "pos.safeMove"] as const).some((p) => memberCan(staff, navLists, p))));
   return useMemo(() => {

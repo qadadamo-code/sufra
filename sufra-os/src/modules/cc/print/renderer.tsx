@@ -1,5 +1,5 @@
 /**
- * رسّام الطباعة (Saqr 2026-11-25: the station runs in the background with no screen). An open cashier screen draws the
+ * رسّام الطباعة. An open cashier screen draws the
  * branch's kitchen tickets (by menu category printers) and the jobs a phone could not draw (iPhone), and saves the bytes
  * in the job; the station program prints them. Several screens may be open: the database gives each ticket to one.
  */
@@ -45,7 +45,7 @@ export function usePrintRenderer() {
   const seen = useRef(new Set<string>());
   /** ticket (order|fired at|printer) → the lines this screen printed on it; null = another screen has that ticket */
   const owned = useRef(new Map<string, Set<string> | null>());
-  /** tickets whose claim is still on its way (طلبية مكررة ومقسومة, Saqr 2026-12-04): nothing more prints for them until it answers */
+  /** tickets whose claim is still on its way: nothing more prints for them until it answers */
   const claiming = useRef(new Set<string>());
   /** when this screen first saw each fired line (a line can reach a screen long after it was fired) */
   const firstSeen = useRef(new Map<string, number>());
@@ -82,7 +82,7 @@ export function usePrintRenderer() {
     for (const [k, unsorted] of plan) {
       const lines = rank ? [...unsorted].sort((a, b) => (rank.get(a.itemId) ?? 9999) - (rank.get(b.itemId) ?? 9999)) : unsorted;
       const [orderId, firedAt, pid] = k.split("|");
-      // نسختين من نفس الطلبية (Saqr 2026-12-03): the ticket is claimed once per order/send/printer, not per set of
+      // نسختين من نفس الطلبية: the ticket is claimed once per order/send/printer, not per set of
       // lines (two screens seeing the lines at different moments each printed a ticket). A line that shows up late
       // prints alone, on the screen that printed the ticket.
       const prev = owned.current.get(k);
@@ -132,7 +132,7 @@ export function usePrintRenderer() {
         }
         for (const l of lines) mineSet.add(l.id);
         claiming.current.delete(k);
-        // «إضافة» / «تعديل» when the order was already in the kitchen (Saqr 2026-12-04)
+        // «إضافة» / «تعديل» when the order was already in the kitchen
         const alert = sendAlert(all, lines, firedAt, (i) => kitchenRoutes(setup, catOf, i).some((r) => r.pid === pid));
         const data: KitchenTicketData = {
           ...base,
@@ -144,7 +144,7 @@ export function usePrintRenderer() {
           cashier: waiter?.name ?? null,
         };
         const chunks = await drawJob("kitchen", data as unknown as Record<string, unknown>, p, setup);
-        // the ticket stays in the job so the cashier can print it again if the printer fails (Saqr 2026-11-26)
+        // the ticket stays in the job so the cashier can print it again if the printer fails
         const payload = { ...data, orderId, itemIds: [...new Set(lines.map((l) => l.id.split("~")[0]))] } as unknown as Record<string, unknown>;
         await db.update("printJobs", id as string, chunks ? { data: chunks, payload, status: "queued" } : { payload, status: "queued" });
       })().catch(() => void claiming.current.delete(k)).finally(() => bump((x) => x + 1));
@@ -155,7 +155,7 @@ export function usePrintRenderer() {
     }
   }, [items, orders, kitchenOn, tick]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  /* ── إلغاء after the kitchen got it (Saqr 2026-12-04): one slip per order and printer ── */
+  /* ── إلغاء after the kitchen got it: one slip per order and printer ── */
   const voided = useLive("orderItems", { where: { status: "void" }, gte: { updatedAt: since } }, { enabled: kitchenOn }).data;
   const [vtick, vbump] = useState(0);
   useEffect(() => {
@@ -244,7 +244,7 @@ export function usePrintRenderer() {
   }, [on, canDraw, branchId, settings]); // eslint-disable-line react-hooks/exhaustive-deps
 }
 
-/** mounted once in the app shell: every open screen of the branch can draw the kitchen tickets (Saqr 2026-11-26) */
+/** mounted once in the app shell: every open screen of the branch can draw the kitchen tickets */
 export function PrintRenderer() {
   usePrintRenderer();
   return null;

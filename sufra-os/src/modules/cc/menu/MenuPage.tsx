@@ -1,5 +1,5 @@
 /**
- * المنيو (زي Bonbell، Mohammed 2026-11-23): الفئات على الجنب، أصناف الفئة في جدول (الصورة، الاسم، السعر، الخصم، الوصف،
+ * المنيو (زي Bonbell، ): الفئات على الجنب، أصناف الفئة في جدول (الصورة، الاسم، السعر، الخصم، الوصف،
  * ظاهر، مميز، القنوات)، وتفاصيل الصنف بمجموعات الخيارات بتاعته (الاسم، مطلوب أو اختياري، خيار واحد أو أكتر، أقل وأكتر عدد،
  * وكل خيار بسعره). الكاشير بيعرض المجموعات دي ويزود سعر كل خيار على الصنف.
  */
@@ -54,12 +54,12 @@ function Body() {
   const { toast } = useToast();
   const catsAll = useLive("menuCategories", { orderBy: [{ field: "sort" }] }).data;
   const itemsLive = useLive("menuItems", { orderBy: [{ field: "sort" }] }).data;
-  // أصناف اتحذفت بعد ما اتباع منها (Saqr 2026-12-05) ما بتظهرش تاني
+  // أصناف اتحذفت بعد ما اتباع منها ما بتظهرش تاني
   const deletedItems = listsOf(useLive("mfgSettings").data[0]).deletedItems;
   const itemsAll = useMemo(() => { const gone = new Set(deletedItems ?? []); return gone.size ? itemsLive.filter((i) => !gone.has(i.id)) : itemsLive; }, [itemsLive, deletedItems]);
   const groupsAll = useLive("modifierGroups", { orderBy: [{ field: "sort" }] }).data;
   const modsAll = useLive("modifiers", { orderBy: [{ field: "sort" }] }).data;
-  // منيو منفصل لكل فرع (Saqr 2026-11-24): the screen shows and edits one branch's menu, picked at the top
+  // منيو منفصل لكل فرع: the screen shows and edits one branch's menu, picked at the top
   const { branchId: working } = useSession();
   const vb = useViewBranch();
   const branchRows = useLive("branches").data;
@@ -94,7 +94,7 @@ function Body() {
   const [detail, setDetail] = useState<string | null>(null);
   const settings = useLive("mfgSettings").data[0];
   const { fame } = useFame();
-  // تكلفة الصنف شامل الخيارات الإجبارية، بصلاحية رؤية التكاليف (Saqr 2026-12-06)
+  // تكلفة الصنف شامل الخيارات الإجبارية، بصلاحية رؤية التكاليف
   const showCost = !moneyHidden();
   const costOf = useItemCost(groups, mods);
   const isAdmin = role === "owner" || role === "admin";
@@ -149,7 +149,7 @@ function Body() {
       toast({ tone: "error", title: "تعذر الحفظ", description: err(e) });
     }
   };
-  // ترتيب الأصناف جوه الفئة (Saqr 2026-12-06): ↑↓ بتبدّل الصنف مع اللي جنبه وبترقّم الفئة من جديد، والكاشير والكول سنتر والكشك بيمشوا على نفس الترتيب
+  // ترتيب الأصناف جوه الفئة: ↑↓ بتبدّل الصنف مع اللي جنبه وبترقّم الفئة من جديد، والكاشير والكول سنتر والكشك بيمشوا على نفس الترتيب
   const canOrder = manage && view === "menu" && !q.trim() && !!current && rows.length > 1;
   const moveItem = async (i: MenuItem, dir: -1 | 1) => {
     const list = [...rows];
@@ -216,7 +216,7 @@ function Body() {
       ) : (
         <div className="grid gap-4 lg:grid-cols-[260px_minmax(0,1fr)]">
           {view === "menu" ? (
-            /* الجوال (Saqr 2026-12-07): الفئات شريط أفقي فوق الأصناف بدل قائمة طويلة */
+            /* الجوال: الفئات شريط أفقي فوق الأصناف بدل قائمة طويلة */
             <div className="grid gap-2 md:hidden">
               <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1">
                 {cats.map((c) => (
@@ -260,7 +260,7 @@ function Body() {
                     ) : null}
                   </div>
                 ))}
-                {!cats.length ? <EmptyState compact icon={<BookOpen />} title="مافيش فئات" body="ضيف فئة، أو استورد المنيو من Bonbell." /> : null}
+                {!cats.length ? <EmptyState compact icon={<BookOpen />} title="مافيش فئات" body="ضيف أول فئة من زرار «فئة»." /> : null}
               </div>
             </Card>
           ) : null}
@@ -271,7 +271,7 @@ function Body() {
               {showCost && isAdmin && view === "menu" ? <Button size="sm" variant="outline" icon={<Settings2 />} onClick={() => setCostSet(true)}>إعدادات التكلفة</Button> : null}
               {manage && area.add && view === "menu" ? <Button size="sm" icon={<Plus />} disabled={!cats.length} onClick={() => setItem("new")}>إضافة صنف</Button> : null}
             </div>
-            {/* الجوال (Saqr 2026-12-07): كارت لكل صنف، كل خاناته واضحة والتعديل بلمسة */}
+            {/* الجوال: كارت لكل صنف، كل خاناته واضحة والتعديل بلمسة */}
             <div className="grid gap-2 md:hidden">
               {rows.map((i, ri) => {
                 const c = showCost ? costOf(i).total : null;
@@ -364,7 +364,7 @@ function Body() {
   );
 }
 
-/** علامة % بلون بارز على الصنف اللي عليه خصم (Mohammed 2026-11-24) */
+/** علامة % بلون بارز على الصنف اللي عليه خصم */
 export function DiscountBadge({ item }: { item: Pick<MenuItem, "price" | "discount"> }) {
   const p = pctOf(item);
   return p ? <span className="num ms-1.5 inline-flex items-center rounded-full bg-danger px-1.5 py-0.5 align-middle text-[11px] font-bold leading-none text-white" dir="ltr">{p}%</span> : null;
@@ -383,14 +383,14 @@ function Toggle({ on, onChange, disabled, label }: { on: boolean; onChange: (v: 
   );
 }
 
-/** تفاصيل الصنف: بياناته ومجموعات الخيارات بأسعارها للعرض بس (التعريف من «مجموعة خيارات»، Saqr 2026-12-04 23:05)، ومنه يتخفى خيار عن الصنف ده */
-/** التكلفة جنب السعر في كرت الصنف (Saqr 2026-12-06 09:47) */
+/** تفاصيل الصنف: بياناته ومجموعات الخيارات بأسعارها للعرض بس (التعريف من «مجموعة خيارات»، )، ومنه يتخفى خيار عن الصنف ده */
+/** التكلفة جنب السعر في كرت الصنف */
 function CostInfo({ item, groups, mods }: { item: MenuItem; groups: ModifierGroup[]; mods: Modifier[] }) {
   const c = useItemCost(groups, mods)(item).total;
   return <Info label="التكلفة">{c == null ? "—" : `${costText(c)} ج${item.price > 0 ? ` · ${Math.round((c / item.price) * 100)}%` : ""}`}</Info>;
 }
 
-/** إعدادات تكلفة المنيو للأدمن (Saqr 2026-12-06) */
+/** إعدادات تكلفة المنيو للأدمن */
 function CostSettings({ warn, onClose }: { warn: number; onClose: () => void }) {
   const db = useDb();
   const { toast } = useToast();
@@ -434,7 +434,7 @@ function ItemDetail({ item, cats, groups, mods, manage, canDelete, onEdit, onClo
   const mfgRow = useLive("mfgSettings").data[0];
   const mfgLists = listsOf(mfgRow);
   const offGroups = mfgLists.offGroups ?? [];
-  // الخيارات اللي مش لازمة للصنف ده متخفية عنه بس (Saqr 2026-12-04 23:05)
+  // الخيارات اللي مش لازمة للصنف ده متخفية عنه بس
   const offMods = new Set(mfgLists.itemOffMods?.[item.id] ?? []);
   const canDeleteSold = memberCan(useSession().staff, mfgLists, "menu.deleteSold");
   const flipMod = async (m: Modifier) => {
@@ -465,7 +465,7 @@ function ItemDetail({ item, cats, groups, mods, manage, canDelete, onEdit, onClo
       setBusy(false);
     }
   };
-  // ترتيب ظهور المجموعات في الصنف ده (Saqr 2026-12-05 21:33): نفس الترتيب في الكاشير والكول سنتر والكشك
+  // ترتيب ظهور المجموعات في الصنف ده: نفس الترتيب في الكاشير والكول سنتر والكشك
   const move = async (g: ModifierGroup, d: -1 | 1) => {
     const ids = [...item.modifierGroupIds];
     const i = ids.indexOf(g.id);
@@ -479,7 +479,7 @@ function ItemDetail({ item, cats, groups, mods, manage, canDelete, onEdit, onClo
     setBusy(true);
     try {
       if ((await db.list("orderItems", { where: { itemId: item.id }, limit: 1 })).length) {
-        // sold before: its orders point at it, so the row stays. With «حذف صنف اتباع منه» it leaves every screen (Saqr 2026-12-05)
+        // sold before: its orders point at it, so the row stays. With «حذف صنف اتباع منه» it leaves every screen
         await db.update("menuItems", item.id, { active: false });
         if (canDeleteSold && mfgRow) {
           await db.update("mfgSettings", mfgRow.id, { lists: { ...mfgLists, deletedItems: [...new Set([...(mfgLists.deletedItems ?? []), item.id])] } });
@@ -487,7 +487,7 @@ function ItemDetail({ item, cats, groups, mods, manage, canDelete, onEdit, onClo
         } else toast({ tone: "success", title: "الصنف اتباع قبل كده، فاتخفى بدل ما يتحذف", description: "الحذف الكامل محتاج صلاحية «حذف صنف اتباع منه»" });
       } else {
         await db.remove("menuItems", item.id);
-        // أصناف البيع في التصنيع هي نفس أصناف المنيو: the item leaves there too, with its components (Saqr 2026-11-25)
+        // أصناف البيع في التصنيع هي نفس أصناف المنيو: the item leaves there too, with its components
         for (const r of await db.list("recipes", { where: { ownerType: "menu_item", ownerId: item.id } })) await db.remove("recipes", r.id);
         toast({ tone: "success", title: "اتحذف الصنف من المنيو ومن أصناف البيع" });
       }
@@ -594,7 +594,7 @@ function CategoryDialog({ cat, cats, sort, count, onClose }: { cat: MenuCategory
   const menuBranch = useMenuBranch();
   const { toast } = useToast();
   const area = useArea();
-  // بداية الكود وعدد الأصناف (Saqr 2026-11-28): a new category is offered the numbers right after the last category, editable
+  // بداية الكود وعدد الأصناف: a new category is offered the numbers right after the last category, editable
   const r0 = (cat && rangeOf(cat)) ?? (() => { const s = suggestRange(cats); return { from: s.from, to: s.from + s.count - 1 }; })();
   const [d, setD] = useState({ ar: cat?.name.ar ?? "", en: cat?.name.en ?? "", imageUrl: cat?.imageUrl ?? null, active: cat?.active ?? true, from: String(r0.from), count: String(r0.to - r0.from + 1) });
   const from = Math.round(Number(d.from) || 0);
@@ -608,7 +608,7 @@ function CategoryDialog({ cat, cats, sort, count, onClose }: { cat: MenuCategory
     try {
       const row = { name: { ar: d.ar.trim(), en: d.en.trim() || d.ar.trim() }, imageUrl: d.imageUrl, active: d.active, code: from, codeCount: size };
       if (cat) await db.update("menuCategories", cat.id, row);
-      else await db.insert("menuCategories", { ...row, sort, color: "#F8BB18", icon: "utensils", stationId: null, branchId: menuBranch });
+      else await db.insert("menuCategories", { ...row, sort, color: "#0d5a53", icon: "utensils", stationId: null, branchId: menuBranch });
       toast({ tone: "success", title: "اتحفظت الفئة" });
       onClose();
     } catch (e) {

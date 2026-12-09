@@ -134,7 +134,7 @@ export function openDate(settings: Pick<FinSettingsData, "periods">, date: strin
   return d;
 }
 
-/** النقدية لا تمشي عكس طبيعتها (Saqr 12-09): a treasury, bank or wallet the entry pays out of can't end below zero. */
+/** النقدية لا تمشي عكس طبيعتها: a treasury, bank or wallet the entry pays out of can't end below zero. */
 export const CASH_KINDS = new Set(["cash", "bank", "wallet"]);
 export function cashProblem(lines: Pick<FinLine, "account" | "debit" | "credit">[], entries: Pick<FinEntry, "status" | "lines">[], byId: Map<string, FinAccount>): string {
   const net = new Map<string, number>();

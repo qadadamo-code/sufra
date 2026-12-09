@@ -31,7 +31,7 @@ type Msg =
 const USERS = "_users";
 const PINS = "_pins";
 const META = "_meta";
-const SEED_VERSION = "3+ops+inv+acct+hr"; // bump when the demo seed changes shape (2: delivery riders, zones, dispatch · 3: CRM, loyalty, marketing, ads) · +ops: cameras, support tickets, ops settings · +inv: inventory, recipes, purchasing · +acct: accounting history, cash accounts, bank statement · +hr: staff files, rota, attendance, leave, advances, payroll
+const SEED_VERSION = "3+ops+inv+acct+hr+cc"; // bump when the demo seed changes shape (2: delivery riders, zones, dispatch · 3: CRM, loyalty, marketing, ads) · +ops: cameras, support tickets, ops settings · +inv: inventory, recipes, purchasing · +acct: accounting history, cash accounts, bank statement · +hr: staff files, rota, attendance, leave, advances, payroll · +cc: Cost Control constants, user types, books, checklists
 
 export interface LocalAdapterOptions {
   /** IndexedDB database + BroadcastChannel name. Tests use unique names. */
@@ -44,7 +44,7 @@ export interface LocalAdapterOptions {
   now?: () => Date;
   /** where the email session is remembered */
   sessionKey?: string;
-  /** which tenant to start with (default: the base demo seed; the app passes the Westeros seed) */
+  /** which tenant to start with (default: the base demo seed; the app passes the Sufra seed) */
   buildSeed?: (now: Date) => Seed;
   /** bump to reseed browsers that hold an older seed */
   seedVersion?: string;

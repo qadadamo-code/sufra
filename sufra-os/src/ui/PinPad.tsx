@@ -7,7 +7,7 @@ import { useT } from "@/i18n/i18n";
 import { useHotkeys } from "./hotkeys";
 import { useReduced } from "./motion";
 
-/** New PINs are 6 digits (Mohammed 2026-11-24). Older 4–5 digit PINs still sign in with the "دخول" key / Enter. */
+/** New PINs are 6 digits. Older 4–5 digit PINs still sign in with the "دخول" key / Enter. */
 export const PIN_LENGTH = 6;
 export const PIN_RULE = /^\d{6}$/;
 const OLD_MIN = 4;
@@ -39,7 +39,7 @@ export function PinPad({ length = PIN_LENGTH, onComplete, disabled, error, size 
     if (!(pin.length === length || (go && pin.length >= OLD_MIN))) return;
     let alive = true;
     setBusy(true);
-    // a failed check (network, server) must never leave the pad frozen: it counts as a miss and the pad clears (Saqr 2026-12-04)
+    // a failed check (network, server) must never leave the pad frozen: it counts as a miss and the pad clears
     Promise.resolve().then(() => onComplete(pin)).catch((e) => (console.error("pin check", e), false)).then((ok) => {
       if (!alive) return;
       setBusy(false);

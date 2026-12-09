@@ -2,7 +2,7 @@ import { lazy } from "react";
 import { Bike } from "lucide-react";
 import { defineModule } from "../../types";
 
-/** شاشة المندوب (Saqr 2026-12-02): طلباته، الموقع، «استلمت» و«سلمت» بالمسافة. بتظهر حسب الشاشات المعلّمة على الدور. */
+/** شاشة المندوب: طلباته، الموقع، «استلمت» و«سلمت» بالمسافة. بتظهر حسب الشاشات المعلّمة على الدور. */
 export default defineModule({
   id: "cc-driver",
   status: "ready",

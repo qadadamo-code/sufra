@@ -34,14 +34,14 @@ export interface TicketActions {
   onSend: () => void;
   /** إعادة الإرسال للمطبخ: given only when the user may; the send button sends again once nothing is new */
   onResend?: () => void;
-  /** lines whose kitchen ticket did not print (Saqr 2026-11-26) */
+  /** lines whose kitchen ticket did not print */
   printFailed?: Set<string>;
   onFire: (course: number) => void;
   onHold: () => void;
   onPay: () => void;
-  /** العهدة مع مستخدم تاني (Saqr 2026-12-03): الدفع مع صاحبها، أو بموافقة مدير */
+  /** العهدة مع مستخدم تاني: الدفع مع صاحبها، أو بموافقة مدير */
   payWith?: string | null;
-  /** الوقت المتوقع لتجهيز الأوردر قبل الإرسال (Saqr 2026-11-26) */
+  /** الوقت المتوقع لتجهيز الأوردر قبل الإرسال */
   eta?: number | null;
   onDiscount: () => void;
   onSplit: () => void;
@@ -110,7 +110,7 @@ export function TicketPanel({ check, orders, items, header, busy, className, ...
                   {c.items.map((it) => {
                     const amount = lineUnitPrice(it) * it.qty;
                     const isNew = it.status === "new";
-                    // صنف اتضاف بعد ما الطلب دخل المطبخ: أزرق ومكتوب «جديد» (Saqr 2026-12-03)
+                    // صنف اتضاف بعد ما الطلب دخل المطبخ: أزرق ومكتوب «جديد»
                     const added = isNew && anySent;
                     return (
                       <motion.li

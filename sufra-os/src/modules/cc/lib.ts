@@ -78,7 +78,7 @@ export const toLine = (baseQty: number, item: Pick<StockItem, "kind" | "baseUnit
 export const toBaseQty = (qty: number, item: Pick<StockItem, "kind" | "baseUnit" | "packs">) => Math.round(qty * lineUnit(item).factor * 1000) / 1000;
 
 /**
- * أنواع المخازن: four fixed ones, each with its temperature, and the ones added in ثوابت النظام (Saqr 2026-11-28).
+ * أنواع المخازن: four fixed ones, each with its temperature, and the ones added in ثوابت النظام.
  * A warehouse, a raw material and a manufactured product each name one of them.
  */
 export const STORE_TYPES = [
@@ -144,7 +144,7 @@ export const SCREENS: { id: string; label: string }[] = [
   { id: "cc-summary", label: "الملخص" },
   { id: "cc-stores", label: "المخازن والفروع" },
   { id: "cc-constants", label: "ثوابت النظام" },
-  { id: "cc-mfg", label: "التصنيع" },
+  { id: "cc-recipes", label: "الوصفات والتكلفة" },
   { id: "cc-users", label: "المستخدمين" },
   { id: "cc-hr", label: "الموارد البشرية" },
   ...(FINANCE_ON ? [{ id: "cc-finance", label: "الحسابات" }, { id: "cc-delivery", label: "خدمة التوصيل" }] : []),
@@ -164,7 +164,7 @@ export const SCREENS: { id: string; label: string }[] = [
 /** the screens of the till: a type that opens only these (and the summary) works at the cashier level */
 export const POS_SCREENS = ["cc-pos", "cc-orders", "cc-kitchen"];
 const ROLE_SCREENS: Record<MfgUserType["role"], string[]> = {
-  kitchen: ["cc-summary", "cc-stores", "cc-catalog", "cc-mfg"],
+  kitchen: ["cc-summary", "cc-stores", "cc-catalog", "cc-recipes"],
   chef: ["cc-summary", "cc-stores", "cc-catalog", "cc-constants", "cc-mfg"],
   manager: ["cc-summary", "cc-stores", "cc-catalog", "cc-constants", "cc-mfg", "cc-menu", ...POS_SCREENS, "cc-opsset"],
   cashier: ["cc-summary", ...POS_SCREENS],

@@ -9,7 +9,7 @@ export function useOpenCalls() {
 export function useKitchenQueue() {
   return useLive("orderItems", { where: { status: ["sent", "preparing"] } }).data.filter((i) => !(i.reviewAt && !i.reviewResult)).length || null;
 }
-/** الطلبات الشغالة في الفرع المعروض فوق (Saqr 2026-11-24: the badge counted every branch, the page showed one) */
+/** الطلبات الشغالة في الفرع المعروض فوق */
 export function useActiveOrders() {
   const view = useViewBranch();
   return useLive("orders", { where: { status: ["open", "sent", "ready", "served"], ...(view.ids ? { branchId: view.ids } : {}) } }).data.length || null;

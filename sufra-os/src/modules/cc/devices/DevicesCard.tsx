@@ -1,5 +1,5 @@
 /**
- * اعدادات التشغيل > الكاشير > أجهزة الكاشير والكول سنتر (Saqr 2026-12-04): القفل على الأجهزة المسجلة، طلبات التسجيل
+ * اعدادات التشغيل > الكاشير > أجهزة الكاشير والكول سنتر: القفل على الأجهزة المسجلة، طلبات التسجيل
  * وموافقتها، فرع ونوع وكود كل جهاز، الإيقاف والحذف، وتقرير الطلبات على كل جهاز.
  */
 import { useMemo, useState } from "react";
@@ -26,7 +26,7 @@ const dayStart = (daysBack: number) => {
 
 const SECTION_OF: Record<DeviceKind, string> = { main: "الكاشير", entry: "الكاشير", callcenter: "الكول سنتر", kitchen: "المطبخ", captain: "الصالة", host: "الصالة", services: "الصالة", kiosk: "الكشك" };
 type LockKey = "posDevicesOnly" | "kitchenDevicesOnly" | "ccDevicesOnly";
-/** one section's devices (Saqr 2026-12-04 19:03): الكاشير (رئيسي ومساعد)، الكول سنتر، المطبخ، كابتن الأوردر في الصالة */
+/** one section's devices: الكاشير (رئيسي ومساعد)، الكول سنتر، المطبخ، كابتن الأوردر في الصالة */
 export function DevicesCard({ settings, readOnly, kinds = CASHIER_KINDS, title = "أجهزة الكاشير", subtitle = "كل جهاز له اسم وفرع ونوع: كاشير رئيسي أو مساعد إدخال طلبات. اسم الجهاز بيتسجل على كل طلب.", lock, report = true }: {
   settings: MfgSettings;
   readOnly: boolean;
@@ -62,7 +62,7 @@ export function DevicesCard({ settings, readOnly, kinds = CASHIER_KINDS, title =
   };
   const finAccounts = useLive("finAccounts").data;
   const [askBox, setAskBox] = useState<StaffRequest | null>(null);
-  /** a main cashier device without a box account: ask to open one (Saqr 2026-12-08) */
+  /** a main cashier device without a box account: ask to open one */
   const offerBox = (r: StaffRequest) => {
     if (readOnly || finAccounts.some((a) => a.linkType === BOX_LINK && a.linkId === r.id)) return;
     setAskBox(r);

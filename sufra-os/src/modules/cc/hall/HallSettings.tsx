@@ -1,5 +1,5 @@
 /**
- * اعدادات التشغيل > الصالة (Saqr 2026-11-29): نظام الصالة (خدمة ذاتية، شبه ذاتية، خدمة كاملة)، أجهزة الاستدعاء (بيجر)،
+ * اعدادات التشغيل > الصالة: نظام الصالة (خدمة ذاتية، شبه ذاتية، خدمة كاملة)، أجهزة الاستدعاء (بيجر)،
  * شاشة الاستدعاء (كيو)، الاستدعاء من غير بيجر (QR على الفاتورة: شاشة الزبون والاستطلاع والمكافأة)، وشكل الصالة (اتنقل من الحسابات).
  */
 import { Head, HelpLabel } from "../Help";
@@ -28,7 +28,7 @@ export default function HallSettings({ hall, save, readOnly }: Props) {
   const { can } = useSession();
   const { toast } = useToast();
   const set = (p: Partial<HallSetup>) => !readOnly && void save({ hall: { ...hall, ...p } });
-  // نظام واحد بس، وبتأكيد قبل التغيير وتنبيه بعده (Saqr 2026-12-02)
+  // نظام واحد بس، وبتأكيد قبل التغيير وتنبيه بعده
   const [nextSystem, setNextSystem] = useState<HallSystem | null>(null);
   const mode = selfModeOf(hall);
   const [nextMode, setNextMode] = useState<SelfMode | null>(null);

@@ -1,6 +1,6 @@
 /**
  * Web Push without a library (RFC 8291 payload encryption + RFC 8292 VAPID), all in WebCrypto.
- * Used by staff devices to call a customer whose phone is locked (Saqr 2026-11-29). The bytes go to the push service
+ * Used by staff devices to call a customer whose phone is locked. The bytes go to the push service
  * through /api/push-relay (browsers can't post to push services directly).
  */
 

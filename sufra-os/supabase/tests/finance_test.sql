@@ -1,7 +1,7 @@
 -- Checks for 0040_finance.sql: the five finance tables, their guards and who may touch them. Run by tests/finance.sh.
 \set ON_ERROR_STOP on
 create or replace function pg_temp.act(uid uuid) returns void language sql as $$ select set_config('request.jwt.claim.sub', coalesce(uid::text, ''), false) $$;
-select id as owner from auth.users where email = 'owner@westeros.local' \gset
+select id as owner from auth.users where email = 'owner@sufra.demo' \gset
 select id as rid from public.restaurants limit 1 \gset
 insert into auth.users (id, email) values ('11111111-1111-4111-8111-111111111111', 'kitchen@test');
 insert into public.memberships (restaurant_id, user_id, name, role) values (:'rid', '11111111-1111-4111-8111-111111111111', 'Test kitchen', 'kitchen');

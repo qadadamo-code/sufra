@@ -32,7 +32,7 @@ export function SupplyLabel({ s, size, index, of, fit, shift }: { s: SupplyStick
   return (
     <div dir="rtl" className="mfg-label" style={stickerBox(size, mm, fit, shift)}>
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", borderBottom: `${mm(0.3)} solid #000`, paddingBottom: mm(0.5), gap: mm(1.5) }}>
-        <span dir="ltr" style={{ fontSize: mm(3), fontWeight: 800, letterSpacing: "0.1em", lineHeight: 1.1 }}>WESTEROS</span>
+        <span dir="ltr" style={{ fontSize: mm(3), fontWeight: 800, letterSpacing: "0.1em", lineHeight: 1.1 }}>SUFRA</span>
         <span style={{ fontSize: mm(2.9), fontWeight: 800, lineHeight: 1.1, whiteSpace: "nowrap" }}>توريد خامات{s.storeType ? ` · ${s.storeType}` : ""}</span>
       </div>
       <div style={{ fontSize: mm(4.3), fontWeight: 800, lineHeight: 1.15, margin: `${mm(0.6)} 0 ${mm(0.4)}`, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{s.name}</div>

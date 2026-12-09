@@ -1,5 +1,5 @@
 /**
- * طلبيات المطبخ اللي ما اتطبعتش (Saqr 2026-11-26): the cashier sees each kitchen ticket that failed to print with the
+ * طلبيات المطبخ اللي ما اتطبعتش: the cashier sees each kitchen ticket that failed to print with the
  * reason, can print it again or dismiss it, and the lines show "ما اتطبعش في المطبخ".
  */
 import { useEffect, useMemo, useState } from "react";
@@ -50,7 +50,7 @@ export function useKitchenPrintIssues() {
     const look = () =>
       void db
         .list("printJobs", { where: { branchId, kind: ["kitchen", "receipt"], status: ["failed", "queued", "rendering", "printing"] }, gte: { createdAt: since() } })
-        // فواتير الجهاز ده بس (Saqr 2026-12-09: جهاز الإدخال يعرف إن اللي بعته ما وصلش)، وطلبيات المطبخ كلها
+        // فواتير الجهاز ده بس، وطلبيات المطبخ كلها
         .then((l) => (setJobs(l.filter((j) => j.kind === "kitchen" || (!!staffId && j.createdBy === staffId))), setNow(Date.now())))
         .catch(() => undefined);
     look();

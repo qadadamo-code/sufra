@@ -2,7 +2,7 @@ import { lazy } from "react";
 import { UserRound } from "lucide-react";
 import { defineModule } from "../../types";
 
-/** صفحتي: every employee's own page (Mohammed, 2026-11-23): attendance, schedule, requests, leave, training, reviews, warnings, payslips. */
+/** صفحتي: every employee's own page: attendance, schedule, requests, leave, training, reviews, warnings, payslips. */
 export default defineModule({
   id: "cc-me",
   status: "ready",

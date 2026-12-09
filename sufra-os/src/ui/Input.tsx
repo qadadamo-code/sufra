@@ -59,7 +59,7 @@ export const Textarea = forwardRef<HTMLTextAreaElement, TextareaHTMLAttributes<H
   );
 });
 
-/** شكل المفتاح (Saqr 2026-12-06): واضح إذا مفعل أو لا في كل السيستم: أخضر بعلامة ✓ مفعل، رمادي بعلامة ✕ مقفول */
+/** شكل المفتاح: واضح إذا مفعل أو لا في كل السيستم: أخضر بعلامة ✓ مفعل، رمادي بعلامة ✕ مقفول */
 export function SwitchTrack({ on, small }: { on: boolean; small?: boolean }) {
   return (
     <span aria-hidden className={cn("relative inline-flex shrink-0 items-center rounded-full transition-colors duration-200", small ? "h-6 w-11" : "h-7 w-12", on ? "bg-ok" : "bg-line-strong")}>
@@ -73,7 +73,7 @@ export function SwitchTrack({ on, small }: { on: boolean; small?: boolean }) {
 }
 
 export function Switch({ checked, onChange, label, description, disabled }: { checked: boolean; onChange: (v: boolean) => void; label: ReactNode; description?: ReactNode; disabled?: boolean }) {
-  // the label points at the switch itself: a «؟» button inside the label text must never take the tap (Saqr 2026-12-09)
+  // the label points at the switch itself: a «؟» button inside the label text must never take the tap
   const id = useId();
   return (
     <label htmlFor={id} className={cn("flex min-h-11 cursor-pointer items-center justify-between gap-4", disabled && "cursor-not-allowed opacity-60")}>

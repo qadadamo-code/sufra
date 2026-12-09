@@ -17,7 +17,7 @@ import { SettingsNav } from "../SettingsNav";
 import { canRestore, userTypeOf } from "@/modules/cc/lib";
 import { changedFields, fieldsText, opLabel, recordName, standing, tableLabel, undoable } from "./describe";
 
-const BOX = "size-4.5 shrink-0 cursor-pointer accent-[var(--color-brand,#F8BB18)]";
+const BOX = "size-4.5 shrink-0 cursor-pointer accent-[var(--color-brand,#0d5a53)]";
 /** value for <input type="datetime-local"> in local time */
 const localInput = (d: Date) => new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
 

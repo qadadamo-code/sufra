@@ -17,7 +17,7 @@ const digits = (s: string) => s.replace(/[٠-٩]/g, (d) => String("٠١٢٣٤٥�
 const day = (iso: string | null) => (iso ? iso.slice(0, 10) : "");
 interface Form { name: string; phone: string; email: string; address: string; area: string; birthday: string; gender: "" | "m" | "f"; tags: string; notes: string }
 const formOf = (c: Customer | null): Form => ({ name: c?.name ?? "", phone: c?.phone ?? "", email: c?.email ?? "", address: c?.addresses?.[0]?.address ?? "", area: c?.addresses?.[0]?.area ?? "", birthday: c?.birthday ?? "", gender: c?.gender ?? "", tags: (c?.tags ?? []).join("، "), notes: c?.notes ?? "" });
-/** استيراد وتصدير لحد 3 عناوين لكل زبون (Saqr 2026-12-04); the cashier can add more */
+/** استيراد وتصدير لحد 3 عناوين لكل زبون; the cashier can add more */
 const ADDR_N = [1, 2, 3] as const;
 const ADDR_HEAD = ADDR_N.flatMap((n) => [`العنوان ${n}`, `المنطقة ${n}`, `ملاحظات العنوان ${n}`]);
 const ADDR_FIELDS = ADDR_N.flatMap((n) => [
@@ -141,7 +141,7 @@ function CustomerDialog({ row, all, onClose }: { row: Customer | null; all: Cust
   const { toast } = useToast();
   const [f, setF] = useState<Form>(formOf(row));
   const [busy, setBusy] = useState(false);
-  // كل العناوين المسجلة وآخر خدمة توصيل لكل عنوان، قابلين للتعديل (Saqr 12-09)
+  // كل العناوين المسجلة وآخر خدمة توصيل لكل عنوان، قابلين للتعديل
   const [addrs, setAddrs] = useState<DeliveryInfo[]>(() => (row?.addresses ?? []).map((a) => ({ ...a })));
   const finData = useLive("finSettings").data[0]?.data;
   const providers = useMemo(() => methodsOf((finData ?? {}) as never).filter((m) => m.active !== false), [finData]);

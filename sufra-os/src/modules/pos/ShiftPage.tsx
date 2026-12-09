@@ -37,9 +37,9 @@ import { SafeMoveDialog, useSafeMoveFlow } from "./components/SafeParts";
 import { boxOf, boxWarn, type SafeDir } from "./safeMoves";
 import { useDevices } from "@/modules/cc/devices/model";
 
-// فئات العملة من ثوابت النظام > الحسابات (Saqr 2026-11-24), biggest first
+// فئات العملة من ثوابت النظام > الحسابات, biggest first
 
-/** عد الدرج لإقفال الوردية: نفس شاشة فتح الوردية، مبلغ واحد بلوحة الأرقام أو الكيبورد وزر «افتح الصندوق» (Saqr 2026-12-07). Blind: the expected amount is not shown. */
+/** عد الدرج لإقفال الوردية: نفس شاشة فتح الوردية، مبلغ واحد بلوحة الأرقام أو الكيبورد وزر «افتح الصندوق». Blind: the expected amount is not shown. */
 function CountDialog({ open, onClose, onDone, onKick }: { open: boolean; onClose: () => void; onDone: (u: Units) => void; onKick: () => void }) {
   const { L, lang } = useT();
   const [total, setTotal] = useState<Units>(0);
@@ -80,7 +80,7 @@ function MoveDialog({ kind, onClose, onDone, setReasons }: { kind: CashMoveKind 
   useEffect(() => {
     if (kind) (setAmount(0), setReason(""));
   }, [kind]);
-  // أسباب حركات الدرج من اعدادات التشغيل > الكاشير (Saqr 2026-12-03)
+  // أسباب حركات الدرج من اعدادات التشغيل > الكاشير
   const reasons = (kind ? setReasons[kind] : []).map((r) => ({ ar: r, en: r }));
   return (
     <Dialog
@@ -103,7 +103,7 @@ function MoveDialog({ kind, onClose, onDone, setReasons }: { kind: CashMoveKind 
             <MoneyKeypad value={amount} onChange={setAmount} />
           </>
         ) : null}
-        {/* سبب تاني يكتبه الكاشير جنب الأسباب المتحددة (Saqr 2026-12-05) */}
+        {/* سبب تاني يكتبه الكاشير جنب الأسباب المتحددة */}
         <ReasonPicker reasons={reasons} value={reason} onChange={setReason} />
       </div>
     </Dialog>
@@ -124,30 +124,30 @@ export default function ShiftPage() {
   const looseRows = useLive("receipts", shift ? looseReceipts(shift) : { where: { shiftId: "-" } }, { enabled: !!shift }).data;
   const receipts = useMemo(() => [...ownReceipts, ...looseRows], [ownReceipts, looseRows]);
   const moves = useLive("cashMovements", { where: { shiftId: shift?.id ?? "-" }, orderBy: [{ field: "createdAt", dir: "desc" }] }, { enabled: !!shift }).data;
-  // ورديات سابقة = ورديات يوم الشغل بس (Saqr 2026-12-04); the day starts 5 AM Cairo
-  // بعد إقفال اليوم الورديات السابقة بتبقى ورديات اليوم الجديد بس (Saqr 2026-12-06): from the closes, live
+  // ورديات سابقة = ورديات يوم الشغل بس; the day starts 5 AM Cairo
+  // بعد إقفال اليوم الورديات السابقة بتبقى ورديات اليوم الجديد بس: from the closes, live
   const dayCloses = useDayCloses(sessionBranch ?? shift?.branchId ?? null);
   const dayFrom = openDayStart(dayCloses).fromAt;
   const history = useLive("shifts", { where: { device, status: "closed" }, gte: { closedAt: dayFrom }, orderBy: [{ field: "closedAt", dir: "desc" }], limit: 20 }).data;
   const [dlg, setDlg] = useState<null | "open" | "count" | "device" | CashMoveKind>(null);
   const [report, setReport] = useState<{ z: ZReportU; kind: "X" | "Z"; zNumber: number | null; cashier: string | null } | null>(null);
   const [dev, setDev] = useState(device);
-  // قفل العهدة (Saqr 2026-11-29): الفواتير المفتوحة في الفرع، تتقفل الأول أو تترحل بإجماليها حسب اعدادات التشغيل > التوصيل
+  // قفل العهدة: الفواتير المفتوحة في الفرع، تتقفل الأول أو تترحل بإجماليها حسب اعدادات التشغيل > التوصيل
   const mfgSettings = useLive("mfgSettings").data[0] ?? null;
   const opsSetup = printOf(listsOf(mfgSettings), shift?.branchId ?? null);
   const closeMode = opsSetup.deliveryClose ?? "carry";
   const drawerReasons = opsSetup.drawerReasons ?? DEFAULT_DRAWER_REASONS;
-  // المتوقع في الدرج وأي رقم كاش بصلاحية (Saqr 2026-12-03)
+  // المتوقع في الدرج وأي رقم كاش بصلاحية
   const seeCash = memberCan(staff, listsOf(mfgSettings), "pos.expected");
-  // مبيعات الوردية متخفية عن الكاشير، وبتظهر بصلاحية (Saqr 2026-12-06)
+  // مبيعات الوردية متخفية عن الكاشير، وبتظهر بصلاحية
   const seeSales = memberCan(staff, listsOf(mfgSettings), "pos.shiftSales");
-  // خانة إقفال اليوم في الوردية بصلاحية «إقفال اليوم» بس، والكاشير يقفل من زرار القفل بالرقم السري (Saqr 2026-12-06)
+  // خانة إقفال اليوم في الوردية بصلاحية «إقفال اليوم» بس، والكاشير يقفل من زرار القفل بالرقم السري
   const seeDayClose = memberCan(staff, listsOf(mfgSettings), "pos.dayClose");
   const seeBoxes = memberCan(staff, listsOf(mfgSettings), "pos.boxView");
   const owner = useShiftOwner(shift);
   const allOpen = useLive("checks", { where: { status: ["open", "bill_requested"], ...(shift?.branchId ? { branchId: shift.branchId } : {}) } }, { enabled: !!shift }).data;
   const allOrders = useLive("orders", { where: { checkId: allOpen.length ? allOpen.map((c) => c.id) : ["-"] } }, { enabled: !!shift && allOpen.length > 0 }).data;
-  // الفاتورة اللي مفيهاش أصناف لاغية، مش مفتوحة (Saqr 2026-12-03)
+  // الفاتورة اللي مفيهاش أصناف لاغية، مش مفتوحة
   const linesQ = useLive("orderItems", { where: { orderId: allOrders.length ? allOrders.map((o) => o.id) : ["-"] } }, { enabled: allOrders.length > 0 });
   const openLines = linesQ.data;
   const openChecks = allOpen.filter((c) => linesQ.loading || (c.paid ?? 0) > 0 || openLines.some((i) => i.status !== "void" && allOrders.some((o) => o.id === i.orderId && o.checkId === c.id)));
@@ -160,11 +160,11 @@ export default function ShiftPage() {
     setDlg("count");
   };
 
-  // رسوم التوصيل اللي لصالح المندوب ما بتتحسبش في المتوقع (Saqr 2026-12-02)
+  // رسوم التوصيل اللي لصالح المندوب ما بتتحسبش في المتوقع
   const scIds = [...new Set(receipts.filter((r) => r.kind === "SC").map((r) => r.checkId))];
   const feeOrders = useLive("orders", { where: { checkId: scIds.length ? scIds : ["-"], mode: "delivery" } }, { enabled: scIds.length > 0 }).data;
   const finSettings = useLive("finSettings").data[0];
-  // تفاصيل التقرير (Saqr 2026-12-06): طلبات الإيصالات كلها (لنوع الفاتورة)، والفواتير المفتوحة لكل نوع
+  // تفاصيل التقرير: طلبات الإيصالات كلها (لنوع الفاتورة)، والفواتير المفتوحة لكل نوع
   const rcIds = [...new Set(receipts.map((r) => r.checkId))];
   const rcOrders = useLive("orders", { where: { checkId: rcIds.length ? rcIds : ["-"] } }, { enabled: rcIds.length > 0 }).data;
   const posSettings = useLive("settings").data[0] ?? null;
@@ -196,7 +196,7 @@ export default function ShiftPage() {
   }, [shiftPays, finSettings]); // eslint-disable-line react-hooks/exhaustive-deps
   const catName = (id: string) => (stations.find((s) => s.id === id) ? loc(stations.find((s) => s.id === id)!.name) : id === "food" ? L("أكل", "Food") : id);
 
-  // ترحيل نقود للخزينة / استلام من الخزينة (Saqr 2026-12-08): من جهاز الكاشير الرئيسي، والترحيل مش أكتر من الكاش في الصندوق
+  // ترحيل نقود للخزينة / استلام من الخزينة: من جهاز الكاشير الرئيسي، والترحيل مش أكتر من الكاش في الصندوق
   const devices = useDevices();
   const deviceRow = devices.find((r) => boxOf(r)?.deviceKind === "main" && String(boxOf(r)?.code ?? "").toUpperCase() === String(device ?? "").toUpperCase()) ?? null;
   const box = boxOf(deviceRow);
@@ -224,7 +224,7 @@ export default function ShiftPage() {
       approver = who.id;
     }
     await cashMove(db, shift, kind, amount, reason, approver);
-    // إيداع وصرف وفتح بدون بيع بيفتحوا الدرج المربوط في طابعة الفواتير (Saqr 2026-12-04)
+    // إيداع وصرف وفتح بدون بيع بيفتحوا الدرج المربوط في طابعة الفواتير
     void openCashDrawer(db, opsSetup, staff?.id ?? null).catch(() => undefined);
     setDlg(null);
     toast({ title: kind === "no_sale" ? L("الدرج اتفتح واتسجل", "Drawer opened (logged)") : L("اتسجلت", "Recorded"), tone: "success" });
@@ -239,7 +239,7 @@ export default function ShiftPage() {
       toast({ title: String((e as Error).message), tone: "error" });
     }
   };
-  // تقرير X/Z بيطبع على طابعة فواتير الكاشير على طول من محطة الطباعة، زي الفاتورة (Saqr 2026-12-04 23:45); without a station, the browser print
+  // تقرير X/Z بيطبع على طابعة فواتير الكاشير على طول من محطة الطباعة، زي الفاتورة; without a station, the browser print
   const zSetup = printOf(listsOf(mfgSettings), sessionBranch ?? shift?.branchId ?? null);
   const zPrinter = viaStation(zSetup, zSetup.receiptPrinterId);
   const print = () => {
@@ -301,7 +301,7 @@ export default function ShiftPage() {
           <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
             {seeCash ? <StatTile index={0} icon={<Banknote />} label={L("المتوقع في الدرج", "Expected in drawer")} value={<AnimatedMoney value={xr.cash.expected} />} sub={`${L("فكة", "float")} ${formatMoney(xr.cash.opening, { lang })}`} /> : null}
             {seeSales ? <StatTile index={1} icon={<FileBarChart2 />} tone="brass" label={L("مبيعات الوردية", "Shift sales")} value={<AnimatedMoney value={xr.sales.total} />} sub={`${xr.sales.count} ${L("إيصال", "receipts")}`} /> : null}
-            {/* كل طريقة دفع غير الكاش لوحدها (Saqr 2026-12-03) */}
+            {/* كل طريقة دفع غير الكاش لوحدها */}
             {(seeSales ? byPayMethod : []).map((m, i) => (
               <StatTile key={m.key} index={2 + i} icon={<ArrowDownToLine />} tone="info" label={m.label} value={<AnimatedMoney value={m.amount} />} sub={`${m.n} ${L("دفعة", "payments")}`} />
             ))}
@@ -404,7 +404,7 @@ export default function ShiftPage() {
         </Card>
       ) : null}
 
-      {/* إقفال اليوم بيوم الشغل (Saqr 2026-12-05) */}
+      {/* إقفال اليوم بيوم الشغل */}
       {seeDayClose ? <DayClosePanel branchId={sessionBranch ?? shift?.branchId ?? null} categoryName={catName} /> : null}
 
       <OpenShiftDialog open={dlg === "open"} onClose={() => setDlg(null)} device={device} onOpened={() => setDlg(null)} />

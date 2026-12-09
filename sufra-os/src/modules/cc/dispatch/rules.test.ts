@@ -5,7 +5,7 @@ const shop = { lat: 30.0626, lng: 31.3417 };
 const near = { lat: 30.06268, lng: 31.3417 }; // ~9 m
 const far = { lat: 30.0636, lng: 31.3417 }; // ~111 m
 
-describe("مندوب التوصيل (Saqr 2026-12-02)", () => {
+describe("مندوب التوصيل", () => {
   it("measures meters", () => {
     expect(metersBetween(shop, near)).toBeLessThan(15);
     expect(metersBetween(shop, far)).toBeGreaterThan(100);

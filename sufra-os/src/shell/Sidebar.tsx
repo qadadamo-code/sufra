@@ -96,7 +96,7 @@ function NavList({ collapsed, onPick }: { collapsed: boolean; onPick?: () => voi
   );
 }
 
-/* ───── phone: a side menu that opens from ☰ and hides again (Saqr 2026-11-24, instead of the bottom bar) ───── */
+/* ───── phone: a side menu that opens from ☰ and hides again ───── */
 let drawerOpen = false;
 const drawerSubs = new Set<() => void>();
 const setDrawer = (v: boolean) => { drawerOpen = v; drawerSubs.forEach((f) => f()); };

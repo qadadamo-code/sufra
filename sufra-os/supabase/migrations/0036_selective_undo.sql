@@ -16,9 +16,9 @@ begin
              where n.table_name = c.table_name and n.row_id = c.row_id and n.id > c.id and n.source = 'app' and n.undone_at is null) then
     raise exception 'newer change on the same record' using errcode = 'P0001';
   end if;
-  perform set_config('westeros.source', 'undo', true);
+  perform set_config('sufra.source', 'undo', true);
   perform public._revert_change(c);
-  perform set_config('westeros.source', '', true);
+  perform set_config('sufra.source', '', true);
   update change_log set undone_at = now() where id = c.id;
 end $$;
 revoke execute on function public._undo_one(bigint) from public, anon, authenticated;

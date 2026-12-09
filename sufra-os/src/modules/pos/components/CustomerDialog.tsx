@@ -23,10 +23,10 @@ export interface CustomerResult {
 }
 
 export function CustomerDialog({ open, onClose, kind, initial, onDone, channelName, readOnly = false }: {
-  /** فاتورة مقفولة: البيانات للمشاهدة بس (Saqr 2026-11-29) */
+  /** فاتورة مقفولة: البيانات للمشاهدة بس */
   readOnly?: boolean;
   open: boolean;
-  /** قناة البيع: the dialog is titled «طلب <القناة>» (Saqr 2026-11-29) */
+  /** قناة البيع: the dialog is titled «طلب <القناة>» */
   channelName?: string | null;
   onClose: () => void;
   kind: "delivery" | "pickup" | "takeaway";
@@ -43,13 +43,13 @@ export function CustomerDialog({ open, onClose, kind, initial, onDone, channelNa
   const [area, setArea] = useState("");
   const [notes, setNotes] = useState("");
   const [fee, setFee] = useState("35");
-  // the fee the cashier typed, or the last one paid for this address, wins over the one worked out from the area (Saqr 2026-12-02)
+  // the fee the cashier typed, or the last one paid for this address, wins over the one worked out from the area
   const [keepFee, setKeepFee] = useState(false);
   const [pickupIn, setPickupIn] = useState(20);
   // مقدم خدمة التوصيل ومنطقة العنوان أو لوكيشن الزبون: the fee is worked out from them
   const finSettings = useLive("finSettings").data[0];
   const { branchId, branches } = useSession();
-  // مقدمي الخدمة الشغالين في فرع الكاشير، والتلقائي الأول (Saqr 2026-11-29)
+  // مقدمي الخدمة الشغالين في فرع الكاشير، والتلقائي الأول
   const providers = useMemo(() => providersFor(methodsOf(finSettings?.data ?? {}), branchId), [finSettings, branchId]);
   const zones = useLive("deliveryZones", { orderBy: [{ field: "sort" }] }).data.filter((z) => z.active);
   const settingsRow = useLive("settings").data[0];
@@ -57,7 +57,7 @@ export function CustomerDialog({ open, onClose, kind, initial, onDone, channelNa
   const [zoneId, setZoneId] = useState("");
   const [loc, setLoc] = useState("");
   const [busy, setBusy] = useState(false);
-  // Saqr 2026-11-25: the customer's saved addresses (each keeps its delivery service), or a new one; the driver the order goes on
+  // the customer's saved addresses (each keeps its delivery service), or a new one; the driver the order goes on
   const [addrIdx, setAddrIdx] = useState(-1);
   const [driverId, setDriverId] = useState("");
   const allDrivers = useLive("finDocs").data.filter((x) => x.kind === DRIVER && x.status === "active" && driverOf(x).role === "driver");
@@ -84,11 +84,11 @@ export function CustomerDialog({ open, onClose, kind, initial, onDone, channelNa
   }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const digits = latinDigits(phone).replace(/\D/g, "");
-  // البحث عن الزبون بالموبايل أو بالاسم (Saqr 2026-11-29)
+  // البحث عن الزبون بالموبايل أو بالاسم
   const nameQ = name.trim();
   const matches = useMemo(() => (picked ? [] : digits.length >= 3 || nameQ.length >= 2 ? customers.filter((c) => (digits.length >= 3 && c.phone.includes(digits)) || (nameQ.length >= 2 && c.name.includes(nameQ))).slice(0, 6) : []), [customers, digits, nameQ, picked]);
   const exact = customers.find((c) => c.phone === digits) ?? null;
-  // الموظف بيتختار زي الزبون: برقم موبايله، أو «موظف» واسمه (Saqr 2026-12-04)
+  // الموظف بيتختار زي الزبون: برقم موبايله، أو «موظف» واسمه
   const staffRows = useLive("staffRequests", { where: { kind: "profile", status: "active" } }).data;
   const staffQ = staffQuery(name);
   const staffMatches = useMemo(() => {
@@ -153,7 +153,7 @@ export function CustomerDialog({ open, onClose, kind, initial, onDone, channelNa
   const km = origin && point ? straightKm(origin, point) : null;
   const auto = provider ? feeFor(provider, { zone, km }) : null;
   // the cashier can always change the fee; until then a saved address shows its last fee, a new one the fee of its area or distance
-  // «خارج الفاتورة»: الكاشير ما بيدخلش رسوم، ولا بتتسجل ولا بتتطبع (Saqr 2026-12-02 9:25)
+  // «خارج الفاتورة»: الكاشير ما بيدخلش رسوم، ولا بتتسجل ولا بتتطبع
   const outside = !!provider && !onInvoice(provider);
   const feeText = outside ? "0" : keepFee || auto == null ? fee : String(auto / 100_000);
   const basis = provider?.feeBasis ?? "area";
@@ -261,7 +261,7 @@ export function CustomerDialog({ open, onClose, kind, initial, onDone, channelNa
                         <span className="block truncate font-semibold">{a.address || "—"}</span>
                         <span className="block truncate text-[12px] text-muted">{[a.area, providers.find((m) => m.id === a.providerId)?.name].filter(Boolean).join(" · ") || "—"}</span>
                       </button>
-                      {/* حذف عنوان الزبون من هنا مع تأكيد (Saqr 2026-12-04) */}
+                      {/* حذف عنوان الزبون من هنا مع تأكيد */}
                       <button type="button" aria-label={L("حذف العنوان", "Delete address")} onClick={() => setDropAddr(i)}
                         className="absolute end-1 top-1 grid size-7 place-items-center rounded-lg text-muted hover:bg-danger-soft hover:text-danger"><Trash2 className="size-3.5" /></button>
                     </div>

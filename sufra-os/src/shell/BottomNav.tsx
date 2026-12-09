@@ -25,7 +25,7 @@ export function BottomNav() {
       {/* the liquid dock: a pill of gold water whose drop runs to the screen you pick (src/fx/LiquidNavbar) */}
       <div className="pointer-events-none fixed inset-x-0 bottom-0 z-40 flex justify-center px-3 pb-[max(10px,env(safe-area-inset-bottom))] md:hidden">
         <LiquidNavbar
-          className="wst-dock pointer-events-auto"
+          className="sf-dock pointer-events-auto"
           label={t("shell.menu")}
           tone={theme.dark ? "dark" : "light"}
           compact={false}

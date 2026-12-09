@@ -9,7 +9,7 @@ import type { Fin } from "./useFinance";
 import { useFinPerms } from "./perms";
 
 /**
- * رصيد الحساب جنب اختياره (Mohammed 2026-11-24): the posted balance of the picked account, for users given
+ * رصيد الحساب جنب اختياره: the posted balance of the picked account, for users given
  * "عرض رصيد الحساب" in المستخدمين ← الأدوار; nothing for the others.
  */
 export function useBalanceHint(fin: Fin, accountId: string | null | undefined): ReactNode {
@@ -141,7 +141,7 @@ export function AccountSelect({ fin, value, onChange, label, leaf = true, filter
   const hint = useBalanceHint(fin, leaf ? value : null);
   const select = <Select label={label} aria-label={typeof label === "string" ? label : placeholder} className={cn(!noOpen && value ? "min-w-0 flex-1" : className)} value={value} onChange={(e) => onChange(e.target.value)} options={options} hint={hint} />;
   if (noOpen || !value) return select;
-  // فتح الحساب (Saqr 2026-12-09): كشف الحساب في شاشة منفصلة، والشاشة اللي شغال عليها تفضل زي ما هي
+  // فتح الحساب: كشف الحساب في شاشة منفصلة، والشاشة اللي شغال عليها تفضل زي ما هي
   const open = () => window.open(`${import.meta.env.BASE_URL.replace(/\/$/, "")}/finance/reports/ledger?account=${encodeURIComponent(value)}`, "_blank", "noopener");
   return (
     <div className={cn("flex items-end gap-1.5", className)}>
@@ -160,7 +160,7 @@ export function printTable(title: string, subtitle: string, head: string[], rows
     return `<${tag} style="text-align:${x.align === "end" ? "left" : "right"};${x.bold ? "font-weight:700;" : ""}${x.indent ? `padding-right:${8 + x.indent * 14}px;` : ""}">${esc(x.text)}</${tag}>`;
   };
   const html = `<!doctype html><html dir="rtl" lang="ar"><head><meta charset="utf-8"><title>${esc(title)}</title><style>
-    @page{size:A4;margin:14mm}body{font-family:Tajawal,Arial,sans-serif;color:#000;font-size:12px}h1{font-size:18px;margin:0 0 2px}p{margin:0 0 10px;color:#444}
+    @page{size:A4;margin:14mm}body{font-family:'IBM Plex Sans Arabic',Arial,sans-serif;color:#000;font-size:12px}h1{font-size:18px;margin:0 0 2px}p{margin:0 0 10px;color:#444}
     table{width:100%;border-collapse:collapse}th,td{border:1px solid #999;padding:4px 8px}th{background:#eee;text-align:right}tfoot td{font-weight:700;background:#f5f5f5}
   </style></head><body><h1>${esc(title)}</h1><p>${esc(subtitle)}</p><table><thead><tr>${head.map((h) => `<th>${esc(h)}</th>`).join("")}</tr></thead><tbody>${rows.map((r) => `<tr>${r.map((c) => cell(c)).join("")}</tr>`).join("")}</tbody>${foot ? `<tfoot><tr>${foot.map((c) => cell(c)).join("")}</tr></tfoot>` : ""}</table></body></html>`;
   const frame = document.createElement("iframe");
@@ -195,7 +195,7 @@ export function Confirm({ open, onClose, onConfirm, title, description, confirmL
 /** Prints a free page (a voucher, a statement): right-to-left, black on white. */
 export function printDoc(title: string, body: string) {
   const html = `<!doctype html><html dir="rtl" lang="ar"><head><meta charset="utf-8"><title>${esc(title)}</title><style>
-    @page{size:A5 landscape;margin:12mm}body{font-family:Tajawal,Arial,sans-serif;color:#000;font-size:13px}h1{font-size:20px;margin:0;text-align:center}
+    @page{size:A5 landscape;margin:12mm}body{font-family:'IBM Plex Sans Arabic',Arial,sans-serif;color:#000;font-size:13px}h1{font-size:20px;margin:0;text-align:center}
     .row{display:flex;justify-content:space-between;gap:16px;margin:8px 0}.box{border:1px solid #000;padding:6px 10px;border-radius:4px}.lbl{color:#444}.sign{margin-top:36px;display:flex;justify-content:space-between}
     .sign span{border-top:1px solid #000;padding-top:4px;min-width:140px;text-align:center}
   </style></head><body>${body}</body></html>`;
@@ -221,7 +221,7 @@ export function sheetDay(s: string | undefined): string | null {
   return null;
 }
 
-/** الفروع اللي الإعداد شغال فيها (Saqr 2026-11-24): a toggle per branch (not the central kitchen); writes the branches it's off in */
+/** الفروع اللي الإعداد شغال فيها: a toggle per branch (not the central kitchen); writes the branches it's off in */
 export function BranchChips({ off, onChange, disabled }: { off?: string[]; onChange: (off: string[]) => void; disabled?: boolean }) {
   const branches = useLive("branches").data.filter((b) => !b.isCentral);
   if (branches.length < 2) return <span className="text-[12.5px] text-muted">كل الفروع</span>;
@@ -241,7 +241,7 @@ export function BranchChips({ off, onChange, disabled }: { off?: string[]; onCha
   );
 }
 
-/** أكتر من طريقة دفع (Saqr 2026-12-09): extra tills/banks that pay part; the main way pays what is left */
+/** أكتر من طريقة دفع: extra tills/banks that pay part; the main way pays what is left */
 export interface SplitRow { moneyId: string; amount: string }
 export function SplitPays({ rows, onChange, total, mainLabel, accounts }: { rows: SplitRow[]; onChange: (rows: SplitRow[]) => void; total: Units; mainLabel: string; accounts: Fin["accounts"] }) {
   const sum = rows.reduce((a, r) => a + fromText(r.amount), 0);

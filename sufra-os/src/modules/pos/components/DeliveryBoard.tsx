@@ -1,5 +1,5 @@
 /**
- * طلبات التوصيل (Saqr 2026-11-29): a fixed button at the top of the cashier opens every delivery order of the branch, short and simple.
+ * طلبات التوصيل: a fixed button at the top of the cashier opens every delivery order of the branch, short and simple.
  *   - invoice: open / closed;  delivery: في المطبخ → في التسليم (الباس) → الطيار في الطريق → تم التسليم
  *   - number, driver, customer, phone, order time and how long it has taken
  *   - search + filters (invoice, delivery state, driver); the total of what is shown
@@ -26,7 +26,7 @@ export function stageOf(o: Pick<Order, "deliveryStatus">, items: Pick<OrderItem,
   if (o.deliveryStatus === "delivered") return "delivered";
   if (o.deliveryStatus === "picked_up") return "road";
   const live = items.filter((i) => i.status !== "void");
-  // لسه ما اتبعتش للمطبخ (Saqr 2026-12-02)
+  // لسه ما اتبعتش للمطبخ
   if (!live.length || live.every((i) => i.status === "new")) return "new";
   return live.every((i) => i.status === "ready" || i.status === "served") ? "pass" : "kitchen";
 }
@@ -40,7 +40,7 @@ export function rankOf(open: boolean, stage: DeliveryStage) {
 const isOpen = (c: Check | undefined) => !!c && (c.status === "open" || c.status === "bill_requested");
 
 export function DeliveryBoard({ open, onClose, customers, drivers, onPick, collect }: {
-  /** إجمالي التحصيل للفواتير المفتوحة بعد خصم نصيب مقدم الخدمة (Saqr 2026-12-02) */
+  /** إجمالي التحصيل للفواتير المفتوحة بعد خصم نصيب مقدم الخدمة */
   collect?: Units;
   open: boolean;
   onClose: () => void;
@@ -50,7 +50,7 @@ export function DeliveryBoard({ open, onClose, customers, drivers, onPick, colle
 }) {
   const { L, lang } = useT();
   const { branchId } = useSession();
-  // يوم الشغل: من آخر إقفال يوم (Saqr 2026-12-06)
+  // يوم الشغل: من آخر إقفال يوم
   const since = workDayStart();
   const br = branchId ? { branchId } : {};
   const today = useLive("orders", { where: { mode: "delivery", ...br }, gte: { openedAt: since } }, { enabled: open }).data;
@@ -135,7 +135,7 @@ export function DeliveryBoard({ open, onClose, customers, drivers, onPick, colle
                     <span className="num font-semibold text-ink">{formatMoney(r.total, { lang })}</span>
                   </span>
                 </button>
-                {/* خرج للتوصيل / اتسلم: بيحددها المندوب من شاشته، مش الكاشير (Saqr 2026-12-02) */}
+                {/* خرج للتوصيل / اتسلم: بيحددها المندوب من شاشته، مش الكاشير */}
               </div>
             ))}
           </div>

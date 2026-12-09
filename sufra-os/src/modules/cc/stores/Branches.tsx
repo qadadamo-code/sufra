@@ -56,10 +56,10 @@ function BranchDialog({ row, code, cc, onClose }: { row: Branch | null; code: nu
   const db = useDb();
   const { toast } = useToast();
   const [d, setD] = useState({ name: row?.name.ar ?? "", address: row?.address?.ar ?? "", mapUrl: row?.mapUrl ?? "", managerId: row?.managerId ?? "", isCentral: !!row?.isCentral });
-  // مواعيد العمل لكل يوم من / إلى (Saqr 2026-12-05)
+  // مواعيد العمل لكل يوم من / إلى
   const [hours, setHours] = useState<WeekHours>(() => weekHoursOf(row?.openingHours ?? null));
   const [busy, setBusy] = useState(false);
-  // فرع جديد: رسالة تأكيد، واختيار إنشاء خزنة وعهدة كاشير باسم الفرع في شجرة الحسابات (Saqr 2026-12-02)
+  // فرع جديد: رسالة تأكيد، واختيار إنشاء خزنة وعهدة كاشير باسم الفرع في شجرة الحسابات
   const [confirm, setConfirm] = useState(false);
   const [accounts, setAccounts] = useState(true);
   const save = async () => {
@@ -104,7 +104,7 @@ function BranchDialog({ row, code, cc, onClose }: { row: Branch | null; code: nu
           hint={!d.mapUrl.trim() ? "الإحداثيات من جوجل ماب: اضغط مطولاً على مكان الفرع وانسخ الرقمين" : coordsOf(d.mapUrl) ? `تمام: ${coordsOf(d.mapUrl)!.lat.toFixed(5)}, ${coordsOf(d.mapUrl)!.lng.toFixed(5)}` : "اللينك ده مفيهوش الإحداثيات (زي اللينك المختصر maps.app.goo.gl). في جوجل ماب اضغط مطولاً على مكان الفرع وانسخ الرقمين اللي بيظهروا فوق، وحطهم هنا"} />
         <Select label="اسم مدير الفرع" value={d.managerId} onChange={(e) => setD({ ...d, managerId: e.target.value })} options={[{ value: "", label: "اختر من المستخدمين" }, ...cc.members.map((m) => ({ value: m.id, label: m.name }))]} />
         <label className="flex min-h-11 cursor-pointer items-center gap-2.5 rounded-lg border border-line px-3 text-[14.5px] hover:bg-surface-2 sm:col-span-2">
-          <input type="checkbox" className="size-4.5 accent-[var(--color-brand,#F8BB18)]" checked={d.isCentral} onChange={(e) => setD({ ...d, isCentral: e.target.checked })} />
+          <input type="checkbox" className="size-4.5 accent-[var(--color-brand,#0d5a53)]" checked={d.isCentral} onChange={(e) => setD({ ...d, isCentral: e.target.checked })} />
           <span>مطبخ مركزي<span className="block text-[12.5px] text-muted">التشغيلات المصنعة تتخزن في مخازن هذا الفرع</span></span>
         </label>
         <WeekHoursEditor value={hours} onChange={setHours} />
@@ -113,7 +113,7 @@ function BranchDialog({ row, code, cc, onClose }: { row: Branch | null; code: nu
         footer={<div className="flex justify-end gap-2"><Button variant="ghost" disabled={busy} onClick={() => setConfirm(false)}>رجوع</Button><Button loading={busy} onClick={() => void save()}>إنشاء الفرع</Button></div>}>
         <div className="grid gap-3 text-[14px]">
           <label className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-line p-3 hover:bg-surface-2">
-            <input type="checkbox" className="mt-0.5 size-4.5 accent-[var(--color-brand,#F8BB18)]" checked={accounts} onChange={(e) => setAccounts(e.target.checked)} />
+            <input type="checkbox" className="mt-0.5 size-4.5 accent-[var(--color-brand,#0d5a53)]" checked={accounts} onChange={(e) => setAccounts(e.target.checked)} />
             <span>أنشئ حسابات الفرع في شجرة الحسابات
               <span className="block text-[12.5px] text-muted">خزنة {d.name.trim()} (تحت خزائن الفروع) وعهدة كاشير {d.name.trim()} (تحت عهد الكاشير).</span>
             </span>
@@ -125,7 +125,7 @@ function BranchDialog({ row, code, cc, onClose }: { row: Branch | null; code: nu
   );
 }
 
-/* ── مواعيد العمل (Saqr 2026-12-05) ── */
+/* ── مواعيد العمل ── */
 export const WEEK_DAYS = ["الأحد", "الاتنين", "التلات", "الأربع", "الخميس", "الجمعة", "السبت"];
 type WeekHours = { open: string; close: string; closed: boolean }[];
 function weekHoursOf(h: Branch["openingHours"]): WeekHours {
@@ -151,7 +151,7 @@ function WeekHoursEditor({ value, onChange }: { value: WeekHours; onChange: (w: 
           <span className="w-16 text-[14px] font-semibold">{WEEK_DAYS[i]}</span>
           <label className="flex items-center gap-1.5 text-[13px] text-muted">من<input type="time" dir="ltr" disabled={x.closed} value={x.open} onChange={(e) => set(i, { open: e.target.value })} className="num h-9 rounded-lg border border-line bg-surface px-2 text-[14px] text-ink disabled:opacity-40" /></label>
           <label className="flex items-center gap-1.5 text-[13px] text-muted">إلى<input type="time" dir="ltr" disabled={x.closed} value={x.close} onChange={(e) => set(i, { close: e.target.value })} className="num h-9 rounded-lg border border-line bg-surface px-2 text-[14px] text-ink disabled:opacity-40" /></label>
-          <label className="flex cursor-pointer items-center gap-1.5 text-[13px]"><input type="checkbox" className="size-4 accent-[var(--color-brand,#F8BB18)]" checked={x.closed} onChange={(e) => set(i, { closed: e.target.checked })} />إجازة</label>
+          <label className="flex cursor-pointer items-center gap-1.5 text-[13px]"><input type="checkbox" className="size-4 accent-[var(--color-brand,#0d5a53)]" checked={x.closed} onChange={(e) => set(i, { closed: e.target.checked })} />إجازة</label>
         </div>
       ))}
     </div>

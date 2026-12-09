@@ -36,7 +36,7 @@ export interface VoucherInput {
    * Then `amount` and `vat` are typed in the money account's currency.
    */
   fx?: VoucherFx;
-  /** مصروف بأكتر من طريقة دفع (Saqr 2026-12-09): these tills/banks pay part of it; the main one (or the credit account) pays the rest */
+  /** مصروف بأكتر من طريقة دفع: these tills/banks pay part of it; the main one (or the credit account) pays the rest */
   splits?: { moneyId: string; amount: Units; method?: string }[];
   /** عملة المبلغ: the amount was typed in another currency and turned into `amount` at this rate */
   paidIn?: { currency: string; amount: Units; rate: number };

@@ -1,5 +1,5 @@
 /**
- * آجل الزبائن (Saqr 2026-12-09): a customer marked «يقبل حساب آجل» gets an account under العملاء, shows in the
+ * آجل الزبائن: a customer marked «يقبل حساب آجل» gets an account under العملاء, shows in the
  * vouchers, and may buy on account at the cashier with a manager's approval, up to his حد الآجل.
  */
 import type { Db } from "@/data/hooks";

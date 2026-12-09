@@ -34,7 +34,7 @@ describe("marketing ops (local backend)", () => {
     const { check, order } = await openTicket(db, { mode: "takeaway", pickup: false, tableIds: [], guests: 1, customerId: customer.id, deliveryFee: 0, delivery: null, pickupAt: null });
     await addLine(db, { orderId: order.id, checkId: check.id, items: [], tableId: null }, { item: item("Mixed grill for two"), modifiers: [], qty: 1, notes: "", seat: null, course: 1 }, cats);
     const before = (await db.get("checks", check.id))!;
-    const preview = await evaluateCheck(db, check.id, { codes: ["sufra15"], rewards: [], points: 0 }, "pos", new Date("2026-11-03T09:00:00Z"));
+    const preview = await evaluateCheck(db, check.id, { codes: ["sufra15"], rewards: [], points: 0 }, "pos", new Date());
     expect(preview.result.applied.map((a) => a.code)).toContain("SUFRA15");
     await applyToCheck(db, check.id, { codes: ["SUFRA15"], rewards: [], points: 0 });
     const after = (await db.get("checks", check.id))!;

@@ -5,7 +5,7 @@ import { printOf } from "@/modules/cc/print/setup";
 import { autoCloseDue, openDayStart, useDayCloses } from "../workDays";
 
 /**
- * الإقفال التلقائي (Saqr 2026-12-05): any open cashier screen of the branch closes the day at the hour set in اعدادات التشغيل > الكاشير.
+ * الإقفال التلقائي: any open cashier screen of the branch closes the day at the hour set in اعدادات التشغيل > الكاشير.
  * The unique index lets only one device win; the others just see the new close.
  */
 export function DayAutoClose({ branchId }: { branchId: string | null }) {

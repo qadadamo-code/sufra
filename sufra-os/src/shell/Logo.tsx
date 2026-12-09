@@ -1,29 +1,27 @@
 import { cn } from "@/lib/cn";
-import { LOGO_GOLD, LOGO_PATHS, LOGO_VIEWBOX } from "./logoPaths";
+import { useT } from "@/i18n/i18n";
 
-/** The Westeros mark: the gold burger-and-wordmark artwork on its black tile. */
+/** The Sufra plate mark (same as sufra-web's favicon), drawn with tokens. */
 export function Mark({ className }: { className?: string }) {
-  const [x, y, w, h] = LOGO_VIEWBOX.split(" ").map(Number);
   return (
-    <svg viewBox={LOGO_VIEWBOX} className={cn("size-9 shrink-0", className)} aria-hidden>
-      <rect x={x} y={y} width={w} height={h} rx={w * 0.22} fill="#000" />
-      <g fill={LOGO_GOLD}>
-        {LOGO_PATHS.map((d, i) => (
-          <path key={i} d={d} />
-        ))}
-      </g>
+    <svg viewBox="0 0 64 64" className={cn("size-9 shrink-0", className)} aria-hidden>
+      <circle cx="32" cy="32" r="29" fill="var(--sf-brass)" />
+      <circle cx="32" cy="32" r="22.5" fill="none" stroke="color-mix(in srgb, var(--sf-brass-soft) 90%, white)" strokeWidth="2.4" />
+      <circle cx="32" cy="32" r="16" fill="#f7f3ea" />
+      <circle cx="38" cy="27" r="5" fill="#0d5a53" />
     </svg>
   );
 }
 
 export function Logo({ compact, className }: { compact?: boolean; className?: string }) {
+  const { t } = useT();
   return (
     <span className={cn("inline-flex items-center gap-2.5", className)}>
-      <Mark className="size-11" />
+      <Mark />
       {!compact ? (
-        <span className="leading-none" dir="ltr">
-          <span className="block font-sans text-[17px] font-extrabold tracking-[0.14em]">WESTEROS</span>
-          <span className="mt-0.5 block text-[10.5px] font-bold tracking-[0.22em] text-brass-text">OS · BURGER &amp; MORE</span>
+        <span className="leading-none">
+          <span className="block font-display text-[21px] font-semibold">{t("app.name")}</span>
+          <span className="block text-[11px] font-semibold tracking-wide text-muted">{t("app.os")}</span>
         </span>
       ) : null}
     </span>

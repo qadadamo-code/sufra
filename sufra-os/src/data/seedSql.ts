@@ -59,12 +59,12 @@ function insert(table: string, rows: Record<string, unknown>[], skip: string[] =
   const keys = (union ? [...new Set(rows.flatMap((r) => Object.keys(r)))] : Object.keys(rows[0])).filter((k) => !skip.includes(k));
   const extraKeys = extra ? Object.keys(extra(rows[0])) : [];
   const cols = [...keys.map(col), ...extraKeys].join(", ");
-  const values = rows.map((r) => `  (${[...keys.map((k) => (union && !(k in r) ? "default" : lit(k, r[k]))), ...(extra ? Object.values(extra(r)) : [])].join(", ")})`).join(",\n");
+  const values = rows.map((r) => `  (${[...keys.map((k) => ((union && !(k in r)) || r[k] === undefined ? "default" : lit(k, r[k]))), ...(extra ? Object.values(extra(r)) : [])].join(", ")})`).join(",\n");
   return `insert into public.${table} (${cols}) values\n${values}\non conflict (id) do nothing;\n\n`;
 }
 
 export interface SeedSqlOptions {
-  /** another tenant's seed (Westeros) instead of the demo restaurant */
+  /** another tenant's seed (Sufra) instead of the demo restaurant */
   build?: (now: Date) => Pick<ReturnType<typeof buildSeed>, "data" | "pins">;
   staff?: { key: string; name: string; role: string; email?: string }[];
   password?: string;

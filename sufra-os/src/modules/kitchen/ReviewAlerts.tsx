@@ -1,5 +1,5 @@
 /**
- * تقرير مراجعة المطبخ مع إنهاء اليوم (Saqr 2026-11-27): when the day ends (every shift of the branch closed) or a
+ * تقرير مراجعة المطبخ مع إنهاء اليوم: when the day ends (every shift of the branch closed) or a
  * review is left from an earlier day, the members with "مراجعة طلبات المطبخ المتأخرة" get a message listing the
  * orders still waiting in «مراجعة», with the supervising chef and the time of each, and a button to the review tab.
  */

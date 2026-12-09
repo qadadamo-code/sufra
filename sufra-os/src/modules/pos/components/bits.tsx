@@ -47,11 +47,11 @@ export function Stepper({ value, onChange, min = 0, max = 99, size = "md", label
   );
 }
 
-/** Amount keypad (Saqr 2026-12-04): digits are whole pounds ("50" → 50); after the comma up to two piastre digits ("50.25"). */
+/** Amount keypad: digits are whole pounds ("50" → 50); after the comma up to two piastre digits ("50.25"). */
 export function MoneyKeypad({ value, onChange, className }: { value: Units; onChange: (u: Units) => void; className?: string }) {
   const { L } = useT();
   const reduced = useReduced();
-  // a value filled in for the cashier (the amount due, a quick amount) is replaced by the first digit, not added to (Saqr 2026-12-03)
+  // a value filled in for the cashier (the amount due, a quick amount) is replaced by the first digit, not added to
   const last = useRef<{ u: Units; text: string } | null>(null);
   const text = last.current && last.current.u === value ? last.current.text : "";
   const set = (t: string) => {
@@ -69,7 +69,7 @@ export function MoneyKeypad({ value, onChange, className }: { value: Units; onCh
     set(text === "0" ? k : text + k);
   };
   const keys = ["1", "2", "3", "4", "5", "6", "7", "8", "9", ".", "0", "del"];
-  // الكتابة من الكيبورد (Saqr 2026-12-05): أرقام (عربي أو إنجليزي)، نقطة أو فاصلة، Backspace يمسح، Delete يصفّر
+  // الكتابة من الكيبورد: أرقام (عربي أو إنجليزي)، نقطة أو فاصلة، Backspace يمسح، Delete يصفّر
   const pressRef = useRef(press);
   pressRef.current = press;
   useEffect(() => {

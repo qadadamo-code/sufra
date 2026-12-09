@@ -23,7 +23,7 @@ import { useSession } from "./session";
 export const permFor = (a: Action): SupplyPerm | null =>
   a.kind === "void" ? (a.afterSend ? "pos.void" : null) : a.kind === "refund" ? "pos.closedRefund" : a.kind === "discount" || a.kind === "comp" ? "pos.discount" : a.kind === "safe.move" ? "pos.safeMove" : a.kind === "safe.receive" ? "pos.safeReceive" : a.kind === "customer.credit" ? "pos.customerCredit" : null;
 
-/** who may approve the action with their PIN: allowed level + the users-list permission, owner first (Saqr 2026-12-08) */
+/** who may approve the action with their PIN: allowed level + the users-list permission, owner first */
 export const approverIdsFor = (everyone: Membership[], lists: Parameters<typeof memberCan>[1], action: Action, except: (string | null | undefined)[]) => {
   const perm = permFor(action);
   return everyone.filter((x) => !except.includes(x.id) && x.active !== false && approversFor(action).includes(x.role) && (!perm || memberCan(x, lists, perm))).sort((a, b) => (a.role === "owner" ? -1 : b.role === "owner" ? 1 : 0)).map((x) => x.id);
@@ -42,7 +42,7 @@ export function ApprovalProvider({ children }: { children: ReactNode }) {
   const [, setRoster] = useState<Membership[]>([]);
   const [picked, setPicked] = useState<Membership | null>(null);
   const reqRef = useRef<Request | null>(null);
-  // موافقة المدير من موبايله (Saqr 2026-12-04)
+  // موافقة المدير من موبايله
   const lists = listsOf(useLive("mfgSettings", undefined, { enabled: !!session.staff }).data[0] ?? null);
   const [everyone, setEveryone] = useState<Membership[]>([]);
   const [remoteId, setRemoteId] = useState<string | null>(null);
@@ -56,7 +56,7 @@ export function ApprovalProvider({ children }: { children: ReactNode }) {
     async (action: Action, label: string, policy?: Policy, why?: string) => {
       const staff = session.staff;
       if (!staff || !scope.restaurantId) return null;
-      // صلاحيات الدور من قائمة المستخدمين (Saqr 2026-12-08): a cashier without «إلغاء» / «الخصم» asks a manager, whatever the built-in level
+      // صلاحيات الدور من قائمة المستخدمين: a cashier without «إلغاء» / «الخصم» asks a manager, whatever the built-in level
       const perm = permFor(action);
       const d = authorize(staff.role, action, policy);
       const denied = !d.ok && d.needs === "denied";
@@ -96,9 +96,9 @@ export function ApprovalProvider({ children }: { children: ReactNode }) {
 
   const check = async (pin: string) => {
     if (!scope.restaurantId || !req) return false;
-    // the PIN says who approves (Saqr 2026-12-04): no need to pick the name first; a picked name is only a fallback
+    // the PIN says who approves: no need to pick the name first; a picked name is only a fallback
     // for an old short PIN two people share
-    // only the people allowed to approve this action are checked (a PIN another employee shares can't block it) (Saqr 2026-12-08)
+    // only the people allowed to approve this action are checked (a PIN another employee shares can't block it)
     const perm = permFor(req.action);
     const ids = approverIdsFor(everyone, lists, req.action, [session.staff?.id]);
     const locked = (e: { code?: string }) => {
@@ -109,7 +109,7 @@ export function ApprovalProvider({ children }: { children: ReactNode }) {
       ? await repo.auth.verifyApproverPin(scope.restaurantId, pin, ids).catch((e: { code?: string; message?: string }) => (/verify_approver_pin|function/i.test(e?.message ?? "") ? repo.auth.verifyAnyPin(scope.restaurantId!, pin).catch(locked) : locked(e)))
       : await repo.auth.verifyAnyPin(scope.restaurantId, pin).catch(locked);
     if (!m && picked) m = await repo.auth.verifyPin(scope.restaurantId, picked.id, pin);
-    // not one of the approvers: say why instead of «الرقم غلط» (Saqr 2026-12-08 13:22)
+    // not one of the approvers: say why instead of «الرقم غلط»
     if (!m && ids.length && repo.auth.verifyApproverPin) {
       const any = await repo.auth.verifyAnyPin(scope.restaurantId, pin).catch((e: { code?: string; message?: string }) => {
         if (e?.code === "pin_shared" || /pin_shared/.test(e?.message ?? "")) toast({ title: lang === "ar" ? "الرقم السري ده متسجل لأكتر من مستخدم" : "This PIN belongs to more than one user", description: lang === "ar" ? "غيّر الرقم السري من المستخدمين وجرب تاني." : "Change it in Users and try again.", tone: "warn" });
@@ -125,19 +125,19 @@ export function ApprovalProvider({ children }: { children: ReactNode }) {
       return false;
     }
     const db = makeDb(repo, scope.restaurantId, scope.branchId, scope.actorId);
-    // the approval never waits on the log: a failed log write must not refuse a correct PIN (Saqr 2026-12-03)
+    // the approval never waits on the log: a failed log write must not refuse a correct PIN
     void db.audit(`approval.${req.action.kind}`, "approval", null, { action: req.action, label: req.label }, m.id).catch((e) => console.error("approval audit", e));
     setTimeout(() => finish(m), 350);
     return true;
   };
 
-  // the phones that ring: only people who may approve this action (Saqr 2026-12-08)
+  // the phones that ring: only people who may approve this action
   const targets = req && session.staff ? firstRing(everyone.filter((m) => { const p = permFor(req.action); return !p || memberCan(m, lists, p); }), lists, approversFor(req.action), session.staff.id) : [];
   const askRemote = async () => {
     const staff = session.staff;
     if (!req || !staff || !scope.restaurantId || !targets.length) return;
     const ring = ringOf(lists, staff);
-    // السبب من الشاشة اللي قبلها، واللي الكاشير بيكتبه شرح إضافي (Saqr 2026-12-08 13:23)
+    // السبب من الشاشة اللي قبلها، واللي الكاشير بيكتبه شرح إضافي
     const data: ApprovalData = { label: req.label, reason: [req.why, reason.trim()].filter(Boolean).join(" · "), by: staff.name, byId: staff.id, to: targets, escalated: false, action: req.action as unknown as Record<string, unknown>, ringSec: ring.ringSec, onTimeout: ring.onTimeout, ringFrom: new Date().toISOString() };
     try {
       const row = await db().insert("staffRequests", { kind: "approval", memberId: staff.id, checkId: null, branchId: scope.branchId, status: "pending", amount: 0, data: data as unknown as Record<string, unknown>, createdBy: staff.id });
@@ -148,7 +148,7 @@ export function ApprovalProvider({ children }: { children: ReactNode }) {
       toast({ title: lang === "ar" ? "تعذر إرسال الطلب" : "Could not send", description: e instanceof Error ? e.message : String(e), tone: "error" });
     }
   };
-  // the manager answered on his phone (live, and polled every 3 s in case the live update is late: Saqr 2026-12-08 13:21)
+  // the manager answered on his phone (live, and polled every 3 s in case the live update is late: )
   const settle = (row: { status: string; data: Record<string, unknown> } | null) => {
     if (!row || !reqRef.current) return false;
     const d = approvalOf(row);
@@ -173,7 +173,7 @@ export function ApprovalProvider({ children }: { children: ReactNode }) {
     const t = setInterval(() => void db().get("staffRequests", remoteId).then((row) => settle(row)).catch(() => undefined), 1000);
     return () => clearInterval(t);
   }, [remoteId]); // eslint-disable-line react-hooks/exhaustive-deps
-  // الإشعار بيرن كل 3 ثواني على موبايل المدير لحد ما يرد (Saqr 2026-12-08 11:39): the same tag re-alerts (renotify)
+  // الإشعار بيرن كل 3 ثواني على موبايل المدير لحد ما يرد: the same tag re-alerts (renotify)
   useEffect(() => {
     if (!remote || remote.status !== "pending" || !scope.restaurantId) return;
     const d = approvalOf(remote);
@@ -189,7 +189,7 @@ export function ApprovalProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!remote || remote.status !== "pending" || !scope.restaurantId) return;
     const d = approvalOf(remote);
-    // 20 s grace after the ring: an answer typed at the last second still counts (Saqr 2026-12-08 13:21)
+    // 20 s grace after the ring: an answer typed at the last second still counts
     const left = Date.parse(d.ringFrom) + d.ringSec * 1000 + 20_000 - Date.now();
     const t = setTimeout(async () => {
       // the answer may have arrived just now: never cancel an approved request
@@ -201,7 +201,7 @@ export function ApprovalProvider({ children }: { children: ReactNode }) {
         void notifyMembers(repo, scope.restaurantId!, owners, { title: `🔔 ${d.by} طالب موافقة (المديرين ما ردوش)`, body: `${d.label}${d.reason ? ` · ${d.reason}` : ""}`, url: `${appUrl()}approvals?id=${remote.id}`, tag: `approval-${remote.id}`, approvalId: remote.id });
         setRemoteMsg(lang === "ar" ? "المديرين ما ردوش، الطلب اتبعت للمالك" : "No answer, sent to the owner");
       } else {
-        // جهاز الكاشير ما بيرفضش لوحده (Saqr 2026-12-08 13:40): بيقول إن الطلب لسه ما اتوافقش عليه، ولو حد وافق بعدها بيتنفذ
+        // جهاز الكاشير ما بيرفضش لوحده: بيقول إن الطلب لسه ما اتوافقش عليه، ولو حد وافق بعدها بيتنفذ
         setRemoteMsg(lang === "ar" ? "طلبك غير موافق عليه لحد دلوقتي (محدش رد). لو حد وافق هيتنفذ على طول." : "Not approved yet (no answer). It goes through as soon as someone approves.");
       }
     }, Math.max(0, left));
@@ -213,7 +213,7 @@ export function ApprovalProvider({ children }: { children: ReactNode }) {
       {children}
       <Dialog open={!!req} onClose={() => finish(null)} size="sm" title={t("approval.title")} description={req ? t("approval.body", { action: req.label }) : undefined}>
         <div className="grid gap-5 pt-2">
-          {/* الـ PIN بس، من غير اختيار اسم المدير (Saqr 2026-12-07): the PIN says who approves */}
+          {/* الـ PIN بس، من غير اختيار اسم المدير: the PIN says who approves */}
           <div className="grid gap-3">
             <p className="flex items-center justify-center gap-2 text-[14px] font-semibold">
               <ShieldCheck className="size-4 text-primary" aria-hidden />

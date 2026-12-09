@@ -1,4 +1,4 @@
-/** اعدادات التشغيل > الكشك (Saqr 2026-12-03): the customer self-order screen of this branch. */
+/** اعدادات التشغيل > الكشك: the customer self-order screen of this branch. */
 import { Head, HelpLabel } from "../Help";
 import { useNavigate } from "react-router-dom";
 import { Check, MonitorSmartphone } from "lucide-react";

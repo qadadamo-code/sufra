@@ -27,7 +27,7 @@ const RESTAURANT_KEY = "sufra-os.restaurant";
 /**
  * "1" only while the email account itself is the person using the app. The email sign-in stays underneath as the
  * device's link (it is what lets the names screen and PINs work), so signing out / switching user clears this flag and
- * a reload lands on the names screen, never back inside the owner's account (Mohammed 2026-11-24).
+ * a reload lands on the names screen, never back inside the owner's account.
  */
 const EMAIL_KEY = "sufra-os.emailActive";
 const branchKey = (rid: string) => `sufra-os.branch.${rid}`;
@@ -79,7 +79,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   const loadTenant = useCallback(
     async (rid: string, staff: Membership | null) => {
-      // both at once: one round trip less before the PIN opens the app (Saqr 2026-12-04)
+      // both at once: one round trip less before the PIN opens the app
       const [[restaurant], allBranches] = await Promise.all([repo.list("restaurants", { where: { id: rid } }), repo.list("branches", { where: { restaurantId: rid }, orderBy: [{ field: "isDefault", dir: "desc" }] })]);
       if (!restaurant) return null;
       let branches = allBranches;
@@ -268,7 +268,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       if (!m.active) lock();
       else setS((p) => (p.staff?.id === m.id && (p.staff.role !== m.role || p.staff.name !== m.name || p.staff.branchIds.join() !== m.branchIds.join()) ? { ...p, staff: m } : p));
     };
-    // الصلاحيات بتتطبق في لحظتها (Saqr 2026-12-03): the membership table has no live feed, but a role edit always
+    // الصلاحيات بتتطبق في لحظتها: the membership table has no live feed, but a role edit always
     // writes the system settings (live), so the device re-reads its own row then (and again once the role is saved)
     const timers: ReturnType<typeof setTimeout>[] = [];
     const reread = () => {

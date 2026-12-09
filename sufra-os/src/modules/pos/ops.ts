@@ -34,7 +34,7 @@ export interface TicketDraft {
   externalRef?: string | null;
   /** مندوب التوصيل (مندوبو خدمة التوصيل) the order is put on for now */
   driverId?: string | null;
-  /** رقم البيجر اللي اتختار أول ما الطلب المحلي اتفتح (Saqr 2026-12-04) */
+  /** رقم البيجر اللي اتختار أول ما الطلب المحلي اتفتح */
   pager?: string | null;
 }
 
@@ -55,7 +55,7 @@ async function branchOf(db: Db) {
 export async function openTicket(db: Db, d: TicketDraft): Promise<{ check: Check; order: Order }> {
   const branchId = await branchOf(db);
   const now = nowIso();
-  // the bill and its number together (Saqr 2026-12-09: opening a bill hung the till)
+  // the bill and its number together
   const [check, number] = await Promise.all([db.insert("checks", {
     branchId, tableIds: d.mode === "dine_in" ? d.tableIds : [], status: "open", guests: d.guests, reservationId: null, customerId: d.customerId,
     discount: null, discountApprovedBy: null, discountReason: null, splitFrom: null, subtotal: 0, discountTotal: 0, service: 0, vat: 0, total: 0, paid: 0,
@@ -67,7 +67,7 @@ export async function openTicket(db: Db, d: TicketDraft): Promise<{ check: Check
     deliveryStatus: d.mode === "delivery" ? "pending" : null, driverId: d.mode === "delivery" ? d.driverId ?? null : null, deliveryFee: d.mode === "delivery" ? d.deliveryFee : 0, openedAt: now, closedAt: null,
     pickupAt: d.pickup ? d.pickupAt : null, ...(d.channelId ? { channelId: d.channelId } : {}), ...(d.externalRef ? { externalRef: d.externalRef } : {}),
     ...(d.mode === "dine_in" && d.pager ? { pager: d.pager } : {}),
-    // اسم الجهاز المسجل اللي الطلب اتفتح عليه (Saqr 2026-12-04)
+    // اسم الجهاز المسجل اللي الطلب اتفتح عليه
     ...(thisDeviceName() ? { device: thisDeviceName() } : {}),
   });
   if (d.mode === "dine_in") await Promise.all(d.tableIds.map((t) => setTableStatus(db, t, "seated")));
@@ -91,7 +91,7 @@ export interface LineInput {
   notes: string;
   seat: number | null;
   course: number;
-  /** a new line of its own even when an identical unsent one is there (cashier tap, Saqr 2026-12-04) */
+  /** a new line of its own even when an identical unsent one is there */
   separate?: boolean;
 }
 
@@ -103,7 +103,7 @@ export async function addLine(db: Db, t: { orderId: string; checkId: string; ite
   const same = x.separate ? undefined : t.items.find((i) => sameLine(i, probe));
   let row: OrderItem;
   // menu manager: price per channel (dine-in / takeaway / delivery / apps) and per branch
-  // order and settings together, settings from the short cache (Saqr 2026-12-07: faster cashier)
+  // order and settings together, settings from the short cache
   const [order, settingsRows] = same ? [null, []] : await Promise.all([db.get("orders", t.orderId), listSoon(db, "settings")]);
   // قنوات البيع: the order's channel picks the item's first, second or third price
   const ch = order ? channelFor(settingsRows[0], order) : null;
@@ -146,7 +146,7 @@ export async function voidLine(db: Db, checkId: string, it: OrderItem, reason: s
     await db.remove("orderItems", it.id);
   } else {
     await db.update("orderItems", it.id, { status: "void", voidReason: reason, voidedBy: approvedBy ?? db.actorId });
-    // the bill's total first (Saqr 12-09: the total took long to change after a cancel), the audit alongside
+    // the bill's total first, the audit alongside
     await Promise.all([recomputeCheck(db, checkId), db.audit("order.void", "orderItems", it.id, { item: it.name.en, qty: it.qty, reason, waste }, approvedBy)]);
     // inventory: wasted = its cost moves from cost of sales to waste; not wasted = the stock comes back
     await onLineVoided(db, { ...it, voidReason: reason }, { waste });
@@ -156,14 +156,14 @@ export async function voidLine(db: Db, checkId: string, it: OrderItem, reason: s
 }
 
 /**
- * الوقت المتوقع لتجهيز الأوردر (Saqr 2026-11-26, both kitchen modes): its place among the orders still cooking in the
+ * الوقت المتوقع لتجهيز الأوردر: its place among the orders still cooking in the
  * branch (fired in the last 3 hours and not ready), plus one minute per distinct category. Never throws (null).
  */
 export async function kitchenEstimate(db: Db, branchId: string, lines: Pick<OrderItem, "orderId" | "itemId">[], at = nowIso()): Promise<{ minutes: number; kitchenPrint: boolean } | null> {
   try {
     const since = new Date(Date.parse(at) - 3 * 3600_000).toISOString();
     const ids = [...new Set(lines.map((l) => l.itemId))];
-    // the reads go out together (Saqr 2026-12-07: faster cashier)
+    // the reads go out together
     const [[s], cookingAll, menu] = await Promise.all([
       listSoon(db, "mfgSettings"),
       db.list("orderItems", { where: { status: ["sent", "preparing"] }, gte: { firedAt: since } }),
@@ -191,15 +191,15 @@ async function kitchenDueAt(db: Db, t: Ticket, lines: OrderItem[], at: string): 
 /** lines this device already sent (a line never goes back to «new») */
 const firedOnce = new Set<string>();
 
-export async function sendToKitchen(db: Db, t: Ticket, course?: number, opts?: { background?: boolean; /** the estimate the cashier already shows above the send button: no reads before sending (Saqr 2026-12-07) */ etaMinutes?: number | null }): Promise<number> {
+export async function sendToKitchen(db: Db, t: Ticket, course?: number, opts?: { background?: boolean; /** the estimate the cashier already shows above the send button: no reads before sending */ etaMinutes?: number | null }): Promise<number> {
   t = await mergeExtraOrders(db, t);
-  // a line goes to the kitchen once: a second press (or the screen still showing it «new») never re-fires it (Saqr 2026-12-07: 3 copies)
+  // a line goes to the kitchen once: a second press (or the screen still showing it «new») never re-fires it
   const list = (course == null ? sendableItems(t.items) : t.items.filter((i) => i.status === "new" && i.course === course)).filter((i) => !firedOnce.has(i.id));
   list.forEach((i) => firedOnce.add(i.id));
   const at = nowIso();
   try {
     const dueAt = !list.length ? null : opts?.etaMinutes != null ? new Date(Date.parse(at) + opts.etaMinutes * 60_000).toISOString() : await kitchenDueAt(db, t, list, at);
-    // one round trip for all of them, not one per line (Saqr 2026-11-25: faster cashier)
+    // one round trip for all of them, not one per line
     await Promise.all(list.map((i) => db.update("orderItems", i.id, { status: "sent", firedAt: at, ...(dueAt ? { dueAt } : {}) })));
   } catch (e) {
     list.forEach((i) => firedOnce.delete(i.id)); // not sent: may be sent again
@@ -211,7 +211,7 @@ export async function sendToKitchen(db: Db, t: Ticket, course?: number, opts?: {
       ...t.orders.filter((o) => orderIds.has(o.id) && (o.status === "open" || o.status === "ready" || o.status === "served")).map((o) => db.update("orders", o.id, { status: "sent" })),
       ...t.check.tableIds.map((tid) => setTableStatus(db, tid, "ordered")),
     ]);
-    // the log and the stock come after: the cashier doesn't wait for them (Saqr 2026-11-29: faster send)
+    // the log and the stock come after: the cashier doesn't wait for them
     const tail = async () => {
       await db.audit(course == null ? "order.send" : "order.fire_course", "checks", t.check.id, { items: list.length, course: course ?? null });
       // inventory: deduct recipes at send (never throws; see src/modules/inventory/deduct.ts)
@@ -223,7 +223,7 @@ export async function sendToKitchen(db: Db, t: Ticket, course?: number, opts?: {
   return list.length;
 }
 
-/** فاتورة تيك أواي / توصيل / تطبيقات = طلب واحد (Saqr 2026-12-08: فاتورة طلعت في المطبخ كطلبين 20 و21 بقناتين):
+/** فاتورة تيك أواي / توصيل / تطبيقات = طلب واحد:
  *  a second order that slipped into such a bill hands its unsent lines to the first one and is voided when it is left empty,
  *  so the kitchen gets one ticket with one number */
 export async function mergeExtraOrders(db: Db, t: Ticket): Promise<Ticket> {
@@ -241,7 +241,7 @@ export async function mergeExtraOrders(db: Db, t: Ticket): Promise<Ticket> {
   return { ...t, orders: t.orders.filter((o) => !gone.has(o.id)), items: t.items.map((i) => (moving.has(i.id) ? { ...i, orderId: main.id } : i)) };
 }
 
-/** إعادة الإرسال للمطبخ (Saqr 2026-11-25): what already went goes again (the kitchen ticket prints again); no stock moves twice */
+/** إعادة الإرسال للمطبخ: what already went goes again (the kitchen ticket prints again); no stock moves twice */
 export async function resendToKitchen(db: Db, t: Ticket): Promise<number> {
   const list = t.items.filter((i) => i.status !== "void" && i.status !== "new" && i.firedAt);
   const at = nowIso();
@@ -337,7 +337,7 @@ export async function moveCheckToTable(db: Db, t: Ticket, tableId: string) {
 }
 
 export async function setTicketMeta(db: Db, t: Ticket, patch: { guests?: number; customerId?: string | null; delivery?: Order["delivery"]; deliveryFee?: number; note?: string; driverId?: string | null; externalRef?: string | null }) {
-  // كله مع بعض بدل واحد ورا التاني، والحساب بيتعاد بس لو الرسوم أو عدد الأفراد اتغيروا (اختيار المندوب كان بيعلق، Saqr 2026-12-02)
+  // كله مع بعض بدل واحد ورا التاني، والحساب بيتعاد بس لو الرسوم أو عدد الأفراد اتغيروا (اختيار المندوب كان بيعلق، )
   const recompute = (patch.guests != null && patch.guests !== t.check.guests) || (patch.deliveryFee != null && t.orders.some((o) => o.deliveryFee !== patch.deliveryFee));
   await Promise.all([
     patch.guests != null || patch.customerId !== undefined ? db.update("checks", t.check.id, { ...(patch.guests != null ? { guests: patch.guests } : {}), ...(patch.customerId !== undefined ? { customerId: patch.customerId } : {}) }) : null,
@@ -355,7 +355,7 @@ export async function setTicketMeta(db: Db, t: Ticket, patch: { guests?: number;
 }
 
 /**
- * تحويل الطلب من قناة بيع لتانية (Saqr 2026-11-25): the order takes the channel's type, and every line not voided takes
+ * تحويل الطلب من قناة بيع لتانية: the order takes the channel's type, and every line not voided takes
  * the channel's price. What belongs to the old type goes (a table off a non dine-in order, the address off a non delivery
  * one, the app code off a non app one).
  */
@@ -387,9 +387,9 @@ export async function changeChannel(db: Db, t: Ticket, ch: { id: string; kind: "
 }
 
 /** Cancel an empty (or never-sent) check. */
-/** إلغاء طلب دخل المطبخ (Saqr 2026-11-26): every line the kitchen got is voided with the reason (cost goes to waste, audit log), then the check is cancelled */
+/** إلغاء طلب دخل المطبخ: every line the kitchen got is voided with the reason (cost goes to waste, audit log), then the check is cancelled */
 /**
- * إلغاء الطلب كله مرة واحدة (Saqr 2026-11-28: it used to go line by line). The order is voided first, so the kitchen screen
+ * إلغاء الطلب كله مرة واحدة. The order is voided first, so the kitchen screen
  * drops the whole ticket at once; then every line together, one recalculation of the check, one record in the log.
  */
 export async function cancelSentTicket(db: Db, t: Ticket, reason: string, approvedBy: string | null, waste = true, opts?: { background?: boolean }) {
@@ -400,7 +400,7 @@ export async function cancelSentTicket(db: Db, t: Ticket, reason: string, approv
     inChunks(sent, (it) => db.update("orderItems", it.id, { status: "void", voidReason: reason, voidedBy: approvedBy ?? db.actorId })),
   ]);
   await discardTicket(db, { ...t, items: t.items.map((i) => (sent.some((x) => x.id === i.id) ? { ...i, status: "void" as const } : i)) });
-  // the totals, the log and the stock after the order is gone from the screen (Saqr 2026-11-29/30: faster cancel)
+  // the totals, the log and the stock after the order is gone from the screen
   const tail = async () => {
     await recomputeCheck(db, t.check.id);
     await db.audit("order.cancel", "checks", t.check.id, { items: sent.length, lines: sent.map((i) => `${i.qty}× ${i.name.en}`), reason, waste }, approvedBy);
@@ -414,7 +414,7 @@ export async function cancelSentTicket(db: Db, t: Ticket, reason: string, approv
 export async function discardTicket(db: Db, t: Ticket, reason?: string) {
   if (t.items.some((i) => i.status !== "new" && i.status !== "void")) throw new Error("sent items need a void first");
   const at = nowIso();
-  // حذف فاتورة ما دخلتش المطبخ: السبب بيتسجل بس، من غير موافقة (Saqr 2026-12-08)
+  // حذف فاتورة ما دخلتش المطبخ: السبب بيتسجل بس، من غير موافقة
   const live = t.items.filter((x) => x.status === "new");
   if (reason?.trim() && live.length)
     void db.audit("check.discard", "checks", t.check.id, { reason: reason.trim(), items: live.map((i) => ({ name: i.name.ar || i.name.en, qty: i.qty })) }).catch((e) => console.error("discard audit", e));

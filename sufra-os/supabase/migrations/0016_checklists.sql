@@ -1,4 +1,4 @@
--- Westeros OS — shift opening / closing checklists.
+-- Sufra OS — shift opening / closing checklists.
 -- Requires 0015_production.sql.
 --
 --   tables   checklist_templates · checklist_runs

@@ -300,7 +300,7 @@ export function ReceiptView({ model, className, style }: { model: ReceiptModel; 
               {promo}
               {footer}
               <div className="tiny" style={{ textAlign: "start" }}>
-                Westeros OS · {model.issuedAt.slice(0, 10)}
+                Sufra OS · {model.issuedAt.slice(0, 10)}
               </div>
             </div>
           </div>
@@ -345,7 +345,7 @@ export function ReceiptView({ model, className, style }: { model: ReceiptModel; 
           {eta}
           {promo}
           {footer}
-          <div className="tiny">Westeros OS</div>
+          <div className="tiny">Sufra OS</div>
         </>
       )}
     </div>

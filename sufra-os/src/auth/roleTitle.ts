@@ -3,7 +3,7 @@ import { useT } from "@/i18n/i18n";
 import { listsOf, userTypeOf } from "@/modules/cc/lib";
 import { ROLE_LABEL } from "./roles";
 
-/** the name management gave the user («طبيعة المستخدم» in the users list), not the built-in role label (Saqr 2026-12-08: a cashier showed «مدير الصالة») */
+/** the name management gave the user («طبيعة المستخدم» in the users list), not the built-in role label */
 export function useRoleTitle() {
   const { loc } = useT();
   const lists = listsOf(useLive("mfgSettings").data[0]);

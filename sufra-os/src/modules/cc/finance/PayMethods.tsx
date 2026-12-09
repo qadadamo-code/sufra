@@ -1,5 +1,5 @@
 /**
- * طرق الدفع (Mohammed 2026-11-24): تعريف طرق الدفع في البيع (بتظهر في دفع الكاشير) وفي الشراء والمصاريف،
+ * طرق الدفع: تعريف طرق الدفع في البيع (بتظهر في دفع الكاشير) وفي الشراء والمصاريف،
  * وكل طريقة مربوطة بحساب خزينة أو بنك، وتتفعل أو تتقفل.
  */
 import { useMemo, useState } from "react";
@@ -17,7 +17,7 @@ import { BranchChips } from "./ui";
 import { channelsOf } from "@/data/channels";
 import { waitingAccounts } from "./sales";
 
-/** قنوات البيع (Saqr 2026-12-04): chips that tick channels; none ticked = `none` label */
+/** قنوات البيع: chips that tick channels; none ticked = `none` label */
 function ChannelChips({ ids, onChange, disabled, none }: { ids?: string[]; onChange: (ids: string[]) => void; disabled?: boolean; none: string }) {
   const settings = useLive("settings").data[0];
   const chans = channelsOf(settings);
@@ -127,7 +127,7 @@ export function PayMethods({ side, can }: { side: PaySide; can: boolean }) {
  */
 export function BuyMethodSelect({ settings, value, onPick, fallback, label = "طريقة الدفع" }: { settings: Partial<import("@/data/financeTypes").FinSettingsData>; value: string; onPick: (name: string, accountId: string | null) => void; fallback?: string[]; label?: string }) {
   const { branchId } = useSession();
-  // طرق الدفع لكل فرع لوحده (Saqr 2026-12-02)
+  // طرق الدفع لكل فرع لوحده
   const list = payMethodsOf(settings, "buying").filter((m) => m.active && (!branchId || !m.offBranches?.includes(branchId)));
   if (!list.length) return fallback ? <Select label={label} value={value} onChange={(e) => onPick(e.target.value, null)} options={fallback.map((m) => ({ value: m, label: m }))} /> : null;
   const cur = list.find((m) => m.name === value);

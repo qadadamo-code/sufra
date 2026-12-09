@@ -1,5 +1,5 @@
 /**
- * تنبيه الزبون والموبايل مقفول (Saqr 2026-11-29). Runs on every signed-in staff device: when a self-service order
+ * تنبيه الزبون والموبايل مقفول. Runs on every signed-in staff device: when a self-service order
  * with a customer push subscription turns ready (a trigger sets ready_at), one device claims it and sends the Web Push.
  * Also makes the restaurant's VAPID keys the first time (they stay in the restaurant's own database).
  */

@@ -1,4 +1,4 @@
-// Adapted for Westeros from the 21st.dev component "Coffee pour menu (Aakash Mehra)".
+// Adapted for Sufra from the 21st.dev component "Coffee pour menu (Aakash Mehra)".
 /**
  * Coffee Pour Menu. Designed & built by Aakash Mehra.
  *

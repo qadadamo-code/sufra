@@ -1,5 +1,5 @@
 /**
- * إقفال اليوم (Saqr 2026-11-25): كل اللي بيحتاجه آخر الليل في صفحة وحدة.
+ * إقفال اليوم: كل اللي بيحتاجه آخر الليل في صفحة وحدة.
  * الورديات مقفولة؟ الجرد طلع فيه عجز أو زيادة؟ اترحلت للحسابات؟ الكاش اللي لازم يتورّد للبنك، وملخص اليوم على الواتساب.
  */
 import { useMemo, useState } from "react";
@@ -48,7 +48,7 @@ export default function DayClose() {
   const saleEntries = useLive("finEntries", { where: { sourceType: [SALE_SRC, CREDIT_SRC] }, gte: { date: day } }).data;
   const members = useLive("memberships").data;
   const openChecks = useLive("checks", { where: { status: ["open", "bill_requested"] } }).data;
-  // مراجعة شاشة المطبخ (Saqr 2026-11-27): orders still waiting in «مراجعة»
+  // مراجعة شاشة المطبخ: orders still waiting in «مراجعة»
   const cooking = useLive("orderItems", { where: { status: ["sent", "preparing"] } }).data.filter((i) => i.reviewAt && !i.reviewResult);
   const reviewOrderIds = useMemo(() => [...new Set(cooking.map((i) => i.orderId))], [cooking]);
   const reviewOrders = useLive("orders", { where: { id: reviewOrderIds } }, { enabled: reviewOrderIds.length > 0 }).data.filter((o) => !branch || o.branchId === branch).length;

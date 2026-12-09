@@ -90,7 +90,7 @@ export async function onLineVoided(db: Db, line: Pick<OrderItem, "id" | "name" |
     const back: MoveInput[] = [];
     for (const m of moves) {
       back.push({ itemId: m.itemId, locationId: m.locationId, branchId: m.branchId, kind: "sale_reversal", qty: -m.qty, value: -m.value, refType: "order_item_void", refId: line.id, groupId });
-      // no waste (Saqr 2026-11-26): the ingredients were not used, so the reversal alone puts them back in stock
+      // no waste: the ingredients were not used, so the reversal alone puts them back in stock
       if (waste) back.push({ itemId: m.itemId, locationId: m.locationId, branchId: m.branchId, kind: "waste", qty: m.qty, reason: opts.reason ?? "void_after_send", refType: "order_item_void", refId: line.id, groupId, note: `${line.name.ar} — ${line.voidReason ?? ""}`.trim() });
     }
     const written = await applyMoves(db, back, { items });

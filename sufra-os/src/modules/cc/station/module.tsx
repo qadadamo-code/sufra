@@ -2,7 +2,7 @@ import { lazy } from "react";
 import { Printer } from "lucide-react";
 import { defineModule } from "../../types";
 
-/** محطة الطباعة (Saqr 2026-11-25): the screen the print-station PC keeps open. Its own permission (print.station). */
+/** محطة الطباعة: the screen the print-station PC keeps open. Its own permission (print.station). */
 export default defineModule({
   id: "cc-station",
   status: "ready",

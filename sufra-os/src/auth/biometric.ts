@@ -1,5 +1,5 @@
 /**
- * Face / fingerprint sign-in (Mohammed 2026-11-24): the phone or machine's own lock (Face ID, fingerprint,
+ * Face / fingerprint sign-in: the phone or machine's own lock (Face ID, fingerprint,
  * Windows Hello) unlocks the person's PIN that this device keeps encrypted, then the normal PIN sign-in runs.
  * Nothing biometric ever leaves the device; the server still checks the PIN, so a PIN changed by management
  * simply makes the saved one fail and the person types the new PIN once.
@@ -10,9 +10,9 @@
 
 export type BioRecord = { credId: string; memberId: string; name: string; iv: string; ct: string; mode: "prf" | "idb"; salt: string };
 
-const recKey = (rid: string) => `westeros.bio.${rid}`;
-const laterKey = (rid: string, mid: string) => `westeros.bio.later.${rid}.${mid}`;
-const INFO = new TextEncoder().encode("westeros-pin");
+const recKey = (rid: string) => `sufra.bio.${rid}`;
+const laterKey = (rid: string, mid: string) => `sufra.bio.later.${rid}.${mid}`;
+const INFO = new TextEncoder().encode("sufra-pin");
 
 const b64 = (b: ArrayBuffer | Uint8Array) => {
   const u = b instanceof Uint8Array ? b : new Uint8Array(b);
@@ -110,7 +110,7 @@ async function prfKey(out: ArrayBuffer) {
 
 function idb(): Promise<IDBDatabase> {
   return new Promise((res, rej) => {
-    const r = indexedDB.open("westeros-bio", 1);
+    const r = indexedDB.open("sufra-bio", 1);
     r.onupgradeneeded = () => r.result.createObjectStore("keys");
     r.onsuccess = () => res(r.result);
     r.onerror = () => rej(r.error);
@@ -133,7 +133,7 @@ export async function enrollBio(rid: string, mid: string, name: string, pin: str
   const salt = rand(32);
   const cred = (await navigator.credentials.create({
     publicKey: {
-      rp: { name: "Westeros OS" },
+      rp: { name: "Sufra OS" },
       user: { id: rand(16), name, displayName: name },
       challenge: rand(32),
       pubKeyCredParams: [

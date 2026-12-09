@@ -1,4 +1,4 @@
-/** شاشة الخدمات (Saqr 2026-11-29): نداءات الترابيزات والمرافق، المهام الدورية بزر «تم»، والتقرير اليومي. */
+/** شاشة الخدمات: نداءات الترابيزات والمرافق، المهام الدورية بزر «تم»، والتقرير اليومي. */
 import { useMemo, useState } from "react";
 import { BarChart3, Check, ClipboardCheck, Hand, Sparkles } from "lucide-react";
 import { useDb, useLive } from "@/data/hooks";

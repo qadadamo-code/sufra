@@ -32,18 +32,18 @@ describe("user type permissions checklist", () => {
     expect(screensOf(admin)).toContain("cc-users");
     expect(screensOf(chef)).not.toContain("cc-users");
     expect(screensOf(kitchen)).not.toContain("cc-constants");
-    expect(screensOf({ ...chef, screens: ["cc-mfg"] })).toEqual(["cc-mfg"]);
+    expect(screensOf({ ...chef, screens: ["cc-recipes"] })).toEqual(["cc-recipes"]);
   });
   it("gives the level that can save on the ticked screens", () => {
-    expect(roleForScreens(["cc-mfg"], "kitchen")).toBe("kitchen");
-    expect(roleForScreens(["cc-mfg", "cc-constants"], "kitchen")).toBe("chef");
-    expect(roleForScreens(["cc-mfg"], "chef")).toBe("chef");
+    expect(roleForScreens(["cc-recipes"], "kitchen")).toBe("kitchen");
+    expect(roleForScreens(["cc-recipes", "cc-constants"], "kitchen")).toBe("chef");
+    expect(roleForScreens(["cc-recipes"], "chef")).toBe("chef");
     expect(roleForScreens(["cc-users"], "kitchen")).toBe("admin");
     expect(roleForScreens(["cc-stores"], "admin")).toBe("manager");
   });
   it("hides the screens that are not ticked", () => {
-    setAllowedScreens(["cc-mfg"]);
-    expect(screenAllowed("cc-mfg")).toBe(true);
+    setAllowedScreens(["cc-recipes"]);
+    expect(screenAllowed("cc-recipes")).toBe(true);
     expect(screenAllowed("cc-stores")).toBe(false);
     setAllowedScreens(null);
     expect(screenAllowed("cc-stores")).toBe(true);

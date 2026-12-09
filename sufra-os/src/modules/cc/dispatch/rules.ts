@@ -1,5 +1,5 @@
 /**
- * شاشة مشرف المندوبين وشاشة المندوب (Saqr 2026-12-02): القواعد من اعدادات التشغيل > التوصيل، والمسافة من الفرع
+ * شاشة مشرف المندوبين وشاشة المندوب: القواعد من اعدادات التشغيل > التوصيل، والمسافة من الفرع
  * والزبون، ومين متأخر. كله pure علشان يتختبر.
  */
 import type { DriverRules, Order, OrderItem } from "@/data/types";
@@ -38,7 +38,7 @@ export function stageOf(o: Pick<Order, "deliveryStatus">, items: Pick<OrderItem,
   if (o.deliveryStatus === "delivered") return "delivered";
   if (o.deliveryStatus === "picked_up") return "road";
   const live = items.filter((i) => i.status !== "void");
-  // لسه ما دخلش المطبخ: ما بيظهرش للمشرف ولا للمندوب (Saqr 2026-12-02)
+  // لسه ما دخلش المطبخ: ما بيظهرش للمشرف ولا للمندوب
   if (!live.length || live.every((i) => i.status === "new")) return "new";
   return live.length && live.every((i) => i.status === "ready" || i.status === "served") ? "pass" : "kitchen";
 }

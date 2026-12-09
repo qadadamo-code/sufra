@@ -5,7 +5,7 @@ import { useSession } from "@/auth/session";
 import { useRoleTitle } from "@/auth/roleTitle";
 import { useRepo } from "@/data/hooks";
 import { staffId } from "@/data/seedIds";
-import { WESTEROS_STAFF as DEMO_STAFF } from "@/data/westeros/staff";
+import { DEMO_STAFF } from "@/data/demoStaff";
 import { useT } from "@/i18n/i18n";
 import { Avatar, Badge, Button, HotkeyScope, PinPad } from "@/ui";
 import { Mark } from "./Logo";

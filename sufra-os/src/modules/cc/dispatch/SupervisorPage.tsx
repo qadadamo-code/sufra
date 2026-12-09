@@ -1,5 +1,5 @@
 /**
- * شاشة مشرف المندوبين (Saqr 2026-12-02): خريطة فيها الفرع والمندوبين والزباين، الطلبات من وقت ما تدخل المطبخ بمرحلتها ووقتها
+ * شاشة مشرف المندوبين: خريطة فيها الفرع والمندوبين والزباين، الطلبات من وقت ما تدخل المطبخ بمرحلتها ووقتها
  * والمتأخر بالأحمر حسب اعدادات التشغيل > التوصيل، تعيين المندوب، حالة المندوبين، وتقرير لكل مندوب.
  */
 import { lazy, Suspense, useMemo, useState } from "react";
@@ -55,7 +55,7 @@ export default function SupervisorPage() {
     }
   };
   const lateCount = live.filter((r) => r.late).length;
-  // تقرير المندوبين (Saqr 2026-12-03): الفواتير اللي مع المندوب ومش مدفوعة، والخدمة اللي أخدها من خزنة المطعم
+  // تقرير المندوبين: الفواتير اللي مع المندوب ومش مدفوعة، والخدمة اللي أخدها من خزنة المطعم
   const methods = methodsOf(useLive("finSettings").data[0]?.data ?? {});
   const money2 = (x: typeof drivers[number]) => {
     const mine = rows.filter((r) => r.o.driverId === x.id);
@@ -111,7 +111,7 @@ export default function SupervisorPage() {
             const theirs = live.filter((r) => r.o.driverId === x.id);
             return (
               <Card key={x.id} className="grid gap-3 p-4">
-                {/* بطاقة المندوب (Saqr 2026-12-04): الاسم واللقب والرقم واضحين */}
+                {/* بطاقة المندوب: الاسم واللقب والرقم واضحين */}
                 <div className="flex items-start gap-3">
                   <span className="grid size-12 shrink-0 place-items-center rounded-2xl bg-primary-soft text-primary"><Bike className="size-6" /></span>
                   <div className="min-w-0 flex-1">

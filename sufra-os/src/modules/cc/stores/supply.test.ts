@@ -3,14 +3,14 @@ import { describe, expect, it } from "vitest";
 import { LocalAdapter } from "@/data/local/LocalAdapter";
 import { makeDb } from "@/data/hooks";
 import type { MfgBatch, MfgLists } from "@/data/types";
-import { WESTEROS_BRANCH_ID, WESTEROS_RESTAURANT_ID } from "@/data/westeros/seed";
+import { DEMO_BRANCH_ID, DEMO_RESTAURANT_ID } from "@/data/bareSeed";
 import { applyMoves, levelId } from "@/modules/inventory/stock";
 import { buildTestKitchen, T } from "@/lib/costing/testKitchen";
 import { DEFAULT_LISTS } from "../lib";
 import { memberCan } from "../perms";
 import { matchScan, mineLine, parseSticker, pendingFor, receiveLines, sendLines, setRequestStatus, supplyCode, supplyLink } from "./supply";
 
-const R = WESTEROS_RESTAURANT_ID;
+const R = DEMO_RESTAURANT_ID;
 const L = (s: string) => ({ ar: s, en: s });
 
 describe("supply permissions", () => {
@@ -66,13 +66,13 @@ describe("supply permissions", () => {
 describe("a supply request from asking to receiving", async () => {
   const repo = new LocalAdapter({ name: `supply-test-${Math.random()}`, memory: true, buildSeed: buildTestKitchen, now: () => new Date("2026-11-20T10:00:00Z") });
   await repo.ready();
-  const db = makeDb(repo, R, WESTEROS_BRANCH_ID, null);
+  const db = makeDb(repo, R, DEMO_BRANCH_ID, null);
   const other = "branch-2";
   const branchStore = await db.insert("storageLocations", { branchId: other, name: L("مخزن الفرع"), kind: "store", sort: 9, active: true, type: null });
   const items = new Map((await db.list("stockItems")).map((i) => [i.id, i]));
   await applyMoves(db, [
-    { itemId: T.mayo, locationId: T.fridge, branchId: WESTEROS_BRANCH_ID, kind: "receive", qty: 5000, value: 500, refType: "test", refId: "t", groupId: "t" },
-    { itemId: T.sauceStock, locationId: T.fridge, branchId: WESTEROS_BRANCH_ID, kind: "receive", qty: 4000, value: 400, refType: "test", refId: "t", groupId: "t" },
+    { itemId: T.mayo, locationId: T.fridge, branchId: DEMO_BRANCH_ID, kind: "receive", qty: 5000, value: 500, refType: "test", refId: "t", groupId: "t" },
+    { itemId: T.sauceStock, locationId: T.fridge, branchId: DEMO_BRANCH_ID, kind: "receive", qty: 4000, value: 400, refType: "test", refId: "t", groupId: "t" },
   ], { items });
   const st = { locations: await db.list("storageLocations"), levels: await db.list("stockLevels") };
   const qty = async (loc: string, item: string) => (await db.get("stockLevels", levelId(R, loc, item)))?.qty ?? 0;

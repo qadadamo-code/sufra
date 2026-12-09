@@ -1,4 +1,4 @@
-/** صورة نتيجة المهمة (Saqr 2026-12-02): بتتصغر على الموبايل وبتترفع على bucket خاص "task-photos" (0075). */
+/** صورة نتيجة المهمة: بتتصغر على الموبايل وبتترفع على bucket خاص "task-photos" (0075). */
 import type { Repo } from "@/data/repo";
 import { uuid } from "@/lib/id";
 

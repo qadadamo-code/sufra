@@ -3,9 +3,9 @@
  * the opening animation — cost a lot of GPU time there and make every scroll and tap feel slow.
  *
  * Light mode is on when the device reports little memory or few cores, or asks to save data. A per-device choice
- * saved under "westeros.lite" ("1" on, "0" off) wins over the guess.
+ * saved under "sufra.lite" ("1" on, "0" off) wins over the guess.
  */
-const KEY = "westeros.lite";
+const KEY = "sufra.lite";
 
 export function liteChoice(): boolean | null {
   try {

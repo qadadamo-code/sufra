@@ -36,7 +36,7 @@ export default function DeliveryPage() {
           }
         />
         <Route path="aggregators" element={<AggregatorsPage />} />
-        <Route path="*" element={<Navigate to="/delivery" replace />} />
+        <Route path="*" element={<Navigate to="/online-orders" replace />} />
       </Routes>
     </Suspense>
   );

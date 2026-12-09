@@ -1,5 +1,5 @@
 /**
- * الفرع المعروض (Saqr 2026-11-24): the data inside every main section follows the user's workplace (مكان العمل).
+ * الفرع المعروض: the data inside every main section follows the user's workplace (مكان العمل).
  * A user of all branches sees every branch together by default and may narrow the view to one branch from the top
  * of the section; a user of one branch sees only that branch and can't switch. Menus themselves still follow the
  * role and permissions. The choice is kept per device.
@@ -40,7 +40,7 @@ export function useViewBranchState(): [string, (id: string) => void] {
 }
 
 /**
- * أقسام مش مخصصة لفرع (Saqr 2026-12-02): الحسابات العامة والمشتريات والمصاريف بتعرض كل الفروع دايماً ومن غير اختيار فرع.
+ * أقسام مش مخصصة لفرع: الحسابات العامة والمشتريات والمصاريف بتعرض كل الفروع دايماً ومن غير اختيار فرع.
  * المبيعات والموظفين بيفضلوا حسب الفرع.
  */
 export const BranchFree = createContext(false);

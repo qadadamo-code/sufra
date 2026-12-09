@@ -1,4 +1,4 @@
--- Westeros OS — صور وفيديوهات شاشة الاستدعاء (Saqr 2026-11-30): bucket "hall-media", رفع من الجهاز.
+-- Sufra OS — صور وفيديوهات شاشة الاستدعاء (Saqr 2026-11-30): bucket "hall-media", رفع من الجهاز.
 --   Path: <restaurant_id>/<uuid>.<ext>. Public read (the hall TV shows them), members of that restaurant upload/delete.
 -- New bucket only: no existing row changes. Supabase only (plain-Postgres test runs have no storage schema).
 do $$ begin

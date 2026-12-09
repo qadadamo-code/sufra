@@ -8,7 +8,7 @@ describe("delivery board", () => {
     expect(stageOf({ deliveryStatus: "picked_up" }, [{ status: "sent" }])).toBe("road");
     expect(stageOf({ deliveryStatus: "delivered" }, [])).toBe("delivered");
   });
-  it("orders open before closed, as Saqr listed", () => {
+  it("orders open before closed, as listed", () => {
     const order = [rankOf(true, "kitchen"), rankOf(true, "pass"), rankOf(true, "road"), rankOf(true, "delivered"), rankOf(false, "road"), rankOf(false, "pass"), rankOf(false, "delivered")];
     expect([...order].sort((a, b) => a - b)).toEqual(order);
   });

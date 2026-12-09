@@ -1,5 +1,5 @@
 /**
- * مكونات الخيار الإضافي (Saqr 2026-12-03): لما الخيار يكون صنف من المنيو، بتتحدد هنا الأصناف اللي جواه وكمية كل صنف
+ * مكونات الخيار الإضافي: لما الخيار يكون صنف من المنيو، بتتحدد هنا الأصناف اللي جواه وكمية كل صنف
  * (برجرين، أو برجر وبطاطس). منها بتتحسب تكلفة الخيار ومكونات المخزن اللي بتتخصم، والتغليف بيتبع نوع الطلب الرئيسي
  * (صالة أو تيك أواي).
  */
@@ -50,7 +50,7 @@ export function OptionPartsDialog({ open, title, parts, items, readOnly, onClose
           </div>
         ))}
         {!readOnly ? <Button variant="ghost" icon={<Plus />} className="justify-self-start" onClick={() => setRows([...rows, { itemId: "", qty: "1" }])}>صنف تاني</Button> : null}
-        {/* بنفس صلاحية رؤية الأسعار والتكاليف في الأدوار (Saqr 2026-12-03) */}
+        {/* بنفس صلاحية رؤية الأسعار والتكاليف في الأدوار */}
         {open && clean.length && !moneyHidden() ? <PartsCost parts={clean} items={items} /> : null}
       </div>
     </Dialog>

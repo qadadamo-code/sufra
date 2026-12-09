@@ -20,7 +20,7 @@ export class ClipRecorder {
   private analyser: AnalyserNode | null = null;
   private ctx: AudioContext | null = null;
 
-  /** `onPcm` (Saqr 2026-12-03): the raw mic samples as they come, for the live voice */
+  /** `onPcm`: the raw mic samples as they come, for the live voice */
   private proc: ScriptProcessorNode | null = null;
   async start(onPcm?: (f: Float32Array, rate: number) => void): Promise<void> {
     if (!recorderSupported()) throw new MicError("unsupported");

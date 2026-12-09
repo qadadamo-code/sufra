@@ -109,7 +109,7 @@ export function OpsShellExtras() {
   if (!staff || !restaurant || role === "platform_admin") return null;
   return (
     <>
-      {/* the Cost Control version: اللاسلكي only for employees allowed in الإعدادات ← اللاسلكي (Saqr 2026-11-25) */}
+      {/* the Cost Control version: اللاسلكي only for employees allowed in الإعدادات ← اللاسلكي */}
       {COST_CONTROL_ONLY ? <CcRadio /> : <RadioRuntime />}
       {COST_CONTROL_ONLY ? <KitchenPrinter /> : null}
       <PrintRenderer />

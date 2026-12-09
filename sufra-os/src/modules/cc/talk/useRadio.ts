@@ -14,7 +14,7 @@ export function useMyRadio() {
   const docs = useLive("finDocs").data;
   return useMemo(() => {
     const lists = listsOf(settings);
-    // لاسلكي المندوبين (Saqr 2026-12-03): the drivers linked to a login, and whoever sees مشرف المندوبين
+    // لاسلكي المندوبين: the drivers linked to a login, and whoever sees مشرف المندوبين
     const ids = new Set(members.map((m) => m.id));
     const drivers = [...new Set(docs.filter((d) => d.kind === DRIVER && d.status === "active" && driverOf(d).role === "driver").map((d) => driverOf(d).memberId).filter((x): x is string => !!x && ids.has(x)))];
     const sups = members.filter((m) => m.role !== "platform_admin" && !drivers.includes(m.id) && memberMay(m, lists, "dispatch", "view") && (m.role === "owner" || !!lists.userTypes?.length)).map((m) => m.id);

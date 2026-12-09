@@ -1,5 +1,5 @@
 /**
- * نسبة إنجاز الاستيراد من إكسل (Saqr 2026-12-04): each importer calls `importTick` per row; the import dialog listens
+ * نسبة إنجاز الاستيراد من إكسل: each importer calls `importTick` per row; the import dialog listens
  * while the import is being saved and shows the percent. Every few rows it lets the screen repaint.
  */
 let listener: ((done: number, total: number) => void) | null = null;

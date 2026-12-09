@@ -46,7 +46,7 @@ export interface ReceiptSource {
   pickup?: boolean;
   /** اسم الطيار (delivery orders) */
   driver?: string | null;
-  /** اسم قناة البيع (Saqr 2026-11-25): printed instead of the order type when known */
+  /** اسم قناة البيع: printed instead of the order type when known */
   channelName?: string | null;
   customer: { name: string; phone: string; address?: string | null } | null;
   payments: { method: PaymentMethod; amount: Units; tip: Units; label?: string | null }[];
@@ -122,7 +122,7 @@ export interface ReceiptModel {
   issuedAt: string;
   /** marketing promo block (Settings.invoice.promo) — next-visit coupon, loyalty/feedback QR */
   promo: { title: Localized; body: Localized; code: string | null; qr: string | null } | null;
-  /** الاستدعاء من غير بيجر (Saqr 2026-11-29): QR يفتح شاشة الزبون لطلب الصالة */
+  /** الاستدعاء من غير بيجر: QR يفتح شاشة الزبون لطلب الصالة */
   pickup?: { title: string; body: string; qr: string } | null;
 }
 
@@ -177,7 +177,7 @@ export function buildReceiptModel(src: ReceiptSource): ReceiptModel {
   const meta = sorted.filter((r) => !lay.bottom.includes(r.key ?? ""));
   const metaBottom = sorted.filter((r) => lay.bottom.includes(r.key ?? ""));
 
-  // الأصناف المجانية (Saqr 2026-11-26): lines priced 0 can be left off the receipt
+  // الأصناف المجانية: lines priced 0 can be left off the receipt
   const lines: LineRow[] = b.lines.filter((l) => on("freeItems") || l.gross !== 0).map((l) => ({
     name: l.name,
     qty: l.qty,

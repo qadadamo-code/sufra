@@ -1,5 +1,5 @@
 /**
- * شاشة الكول سنتر (Saqr 2026-12-04): رقم التليفون الأول، بعدين الزبون بعناوينه وآخر طلباته (اطلب تاني)، العنوان بيحدد
+ * شاشة الكول سنتر: رقم التليفون الأول، بعدين الزبون بعناوينه وآخر طلباته (اطلب تاني)، العنوان بيحدد
  * المنطقة والرسوم والفرع (أو الفرع يدوي)، توصيل أو استلام، المنيو بأسعار قناة التوصيل، ملخص الطلب بالرسوم والإجمالي
  * والدفع المتوقع والملاحظات، و«ابعت للفرع» بيبعته لكاشير الفرع ومطبخه. من غير دفع ولا وردية ولا درج ولا فواتير.
  */
@@ -74,7 +74,7 @@ export default function CallCenterPage() {
     add(item, defaults);
   };
 
-  /** the customer picked: the address's area sets the branch (Saqr 2026-12-04) */
+  /** the customer picked: the address's area sets the branch */
   const onCustomer = (r: CustomerResult) => {
     setCust(r);
     setAskCust(false);
@@ -240,7 +240,7 @@ function CustomerCard({ cust, mode, zoneEta, onChange, onReorder }: { cust: Cust
 /** طلباتي النهارده: طلبات الموظف ده من الكول سنتر وحالة كل طلب */
 function MyToday() {
   const { staff, branches } = useSession();
-  // يوم الشغل: من آخر إقفال يوم (Saqr 2026-12-06)
+  // يوم الشغل: من آخر إقفال يوم
   const since = workDayStart();
   const orders = useLive("orders", { where: { openedBy: staff?.id ?? "-", source: "phone" }, gte: { openedAt: since }, orderBy: [{ field: "openedAt", dir: "desc" }] }, { enabled: !!staff }).data;
   const customers = useLive("customers", { where: { id: orders.length ? orders.map((o) => o.customerId ?? "-") : ["-"] } }, { enabled: orders.length > 0 }).data;

@@ -1,11 +1,11 @@
 /**
- * شاشة الكاشير بعرض كامل + تكبير وتصغير (Saqr 2026-12-09): per device (localStorage). Wide hides the side menu and the
+ * شاشة الكاشير بعرض كامل + تكبير وتصغير: per device (localStorage). Wide hides the side menu and the
  * top bar on /pos and drops the page margins; zoom scales the whole cashier screen (text, buttons and icons together).
  */
 import { useSyncExternalStore } from "react";
 
-const WIDE = "westeros.pos.wide";
-const ZOOM = "westeros.pos.zoom";
+const WIDE = "sufra.pos.wide";
+const ZOOM = "sufra.pos.zoom";
 const subs = new Set<() => void>();
 const read = (k: string) => { try { return localStorage.getItem(k); } catch { return null; } };
 const write = (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* private mode */ } subs.forEach((f) => f()); };

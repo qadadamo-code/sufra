@@ -4,18 +4,18 @@ import { can } from "@/auth/permissions";
 import { LocalAdapter } from "@/data/local/LocalAdapter";
 import { makeDb } from "@/data/hooks";
 import { staffId } from "@/data/seed";
-import { buildWesterosSeed, WESTEROS_BRANCH_ID, WESTEROS_RESTAURANT_ID } from "@/data/westeros/seed";
+import { buildBareSeed, DEMO_BRANCH_ID, DEMO_RESTAURANT_ID } from "@/data/bareSeed";
 import { DEFAULT_LISTS } from "./defaults";
 import { byPerson, followUp, openRun, progress, setTask, syncItems, visibleTo } from "./lib";
 
-const R = WESTEROS_RESTAURANT_ID;
-const B = WESTEROS_BRANCH_ID;
+const R = DEMO_RESTAURANT_ID;
+const B = DEMO_BRANCH_ID;
 const NOW = new Date("2026-11-15T10:00:00Z");
 
 describe("shift checklists", () => {
-  const repo = new LocalAdapter({ memory: true, now: () => NOW, buildSeed: buildWesterosSeed });
+  const repo = new LocalAdapter({ memory: true, now: () => NOW, buildSeed: buildBareSeed });
   const db = makeDb(repo, R, B, staffId("chef"));
-  const chef = { id: staffId("chef"), name: "عبد الله صقر" };
+  const chef = { id: staffId("chef"), name: "الشيف صابر" };
   const helper = { id: staffId("kitchen"), name: "مساعد مطبخ" };
   const day = "2026-11-15";
 
@@ -47,7 +47,7 @@ describe("shift checklists", () => {
     const [first, second, ...rest] = t.items;
     let r = await setTask(db, run.id, t, { taskId: first.id, done: true, staff: chef });
     r = await setTask(db, run.id, t, { taskId: second.id, done: true, staff: helper });
-    expect(r.items.find((i) => i.taskId === first.id)?.doneByName).toBe("عبد الله صقر");
+    expect(r.items.find((i) => i.taskId === first.id)?.doneByName).toBe("الشيف صابر");
     expect(r.items.find((i) => i.taskId === second.id)?.doneBy).toBe(helper.id);
     expect(progress(r.items)).toMatchObject({ done: 2, total: t.items.length, status: "partial" });
     expect(r.completedAt).toBeNull();
@@ -81,7 +81,7 @@ describe("shift checklists", () => {
     // while today is still running it is not judged
     expect(followUp(templates, runs, ["2026-11-14", "2026-11-15"], B, "2026-11-15").find((r) => r.template.name.ar === "قفل الكاشير")!.doneBp).toBeNull();
     const people = byPerson(runs);
-    expect(people[0].name).toBe("عبد الله صقر");
+    expect(people[0].name).toBe("الشيف صابر");
     expect(people.find((p) => p.id === helper.id)?.tasks).toBe(1);
   });
 });

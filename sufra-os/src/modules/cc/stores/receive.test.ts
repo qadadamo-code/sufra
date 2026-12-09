@@ -2,17 +2,17 @@
 import { describe, expect, it } from "vitest";
 import { LocalAdapter } from "@/data/local/LocalAdapter";
 import { makeDb } from "@/data/hooks";
-import { WESTEROS_BRANCH_ID, WESTEROS_RESTAURANT_ID } from "@/data/westeros/seed";
+import { DEMO_BRANCH_ID, DEMO_RESTAURANT_ID } from "@/data/bareSeed";
 import { levelId } from "@/modules/inventory/stock";
 import { buildTestKitchen, T } from "@/lib/costing/testKitchen";
 import { finishRequest } from "./receive";
 
-const R = WESTEROS_RESTAURANT_ID;
+const R = DEMO_RESTAURANT_ID;
 
 describe("finishing a request", async () => {
   const repo = new LocalAdapter({ name: `req-test-${Math.random()}`, memory: true, buildSeed: buildTestKitchen, now: () => new Date("2026-11-16T10:00:00Z") });
   await repo.ready();
-  const db = makeDb(repo, R, WESTEROS_BRANCH_ID, null);
+  const db = makeDb(repo, R, DEMO_BRANCH_ID, null);
   const locs = (await db.list("storageLocations")).filter((l) => l.id !== T.fridge);
   const [store, branch] = locs;
   const L = (s: string) => ({ ar: s, en: s });

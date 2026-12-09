@@ -1,5 +1,5 @@
 /**
- * طلب شراء — the flow Mohammed set on 2026-11-21:
+ * طلب شراء — the flow set on 2026-11-21:
  *   1. the warehouse keeper asks for raw materials (جديد)
  *   2. the purchasing employee is told, sets it قيد التنفيذ or مؤجل, then تم الشراء
  *   3. the request stays open until the keeper documents the receipt: the day it arrived and the quantity received of

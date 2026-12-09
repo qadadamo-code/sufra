@@ -68,12 +68,12 @@ export function useShiftSync() {
   const on = FINANCE_ON && (!role || WRITERS.has(role));
   const start = useLive("finSettings").data[0]?.data?.startDate ?? null;
   const closed = useLive("shifts", { where: { status: "closed" } }).data.length;
-  // ترحيلات الصناديق المستنية القيد (Saqr 2026-12-08)
+  // ترحيلات الصناديق المستنية القيد
   const safe = useLive("staffRequests", { where: { kind: "safemove", status: "approved" } }).data.filter((r) => r.kind === "safemove").map((r) => `${r.id}:${(r.data as { postApprovedBy?: string }).postApprovedBy ?? ""}`).join(",");
-  // البيع على حساب موظف/زبون وإيداع وصرف الدرج بيترحّلوا فوراً (Saqr 2026-12-09): the newest of each starts a run
+  // البيع على حساب موظف/زبون وإيداع وصرف الدرج بيترحّلوا فوراً: the newest of each starts a run
   const credit = useLive("payments", { where: { method: ["employee", "customer"] }, orderBy: [{ field: "createdAt", dir: "desc" }], limit: 1 }).data[0]?.id ?? "";
   const drawer = useLive("cashMovements", { orderBy: [{ field: "createdAt", dir: "desc" }], limit: 1 }).data[0]?.id ?? "";
-  // فواتير البيع بتترحّل بعد إقفال اليوم (Saqr 2026-12-09)
+  // فواتير البيع بتترحّل بعد إقفال اليوم
   const closes = useLive("staffRequests", { where: { kind: "dayclose" } }).data.length;
   const accounts = useLive("finAccounts").data.length;
   const name = actor.name;

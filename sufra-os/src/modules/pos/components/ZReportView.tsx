@@ -20,10 +20,10 @@ const CSS = `
 .sfz .hr{border-top:1px dashed #000;margin:1mm 0}
 `;
 
-export function ZReportView({ z, kind, zNumber, restaurant, cashier, lang, categoryName, hideCash: hideProp, title, methodNames, children }: { z: ZReportU; kind: "X" | "Z"; zNumber: number | null; restaurant: Localized; cashier: string | null; lang: "ar" | "en"; categoryName: (id: string) => string; /** من غير صلاحية «رؤية المتوقع في الدرج» (Saqr 2026-12-03) */ hideCash?: boolean; /** تقرير إقفال اليوم (Saqr 2026-12-05): its own heading, and the shifts / top items before the footer */ title?: string; /** كل طرق الدفع المفعّلة: اللي قيمتها 0 بتظهر 0 (Saqr 2026-12-07) */ methodNames?: { name: string; cash: boolean }[]; children?: ReactNode }) {
+export function ZReportView({ z, kind, zNumber, restaurant, cashier, lang, categoryName, hideCash: hideProp, title, methodNames, children }: { z: ZReportU; kind: "X" | "Z"; zNumber: number | null; restaurant: Localized; cashier: string | null; lang: "ar" | "en"; categoryName: (id: string) => string; /** من غير صلاحية «رؤية المتوقع في الدرج» */ hideCash?: boolean; /** تقرير إقفال اليوم: its own heading, and the shifts / top items before the footer */ title?: string; /** كل طرق الدفع المفعّلة: اللي قيمتها 0 بتظهر 0 */ methodNames?: { name: string; cash: boolean }[]; children?: ReactNode }) {
   const L = (ar: string, en: string) => (lang === "ar" ? ar : en);
   const d = z.detail;
-  // بعد العد وإقفال الوردية النتائج بتظهر في تقرير Z دايمًا (Saqr 2026-12-07)؛ العد الأعمى بيخص وقت العد بس
+  // بعد العد وإقفال الوردية النتائج بتظهر في تقرير Z دايمًا؛ العد الأعمى بيخص وقت العد بس
   const hideCash = hideProp && !(kind === "Z" && z.cash.counted != null);
   const tenders = d
     ? [
@@ -53,7 +53,7 @@ export function ZReportView({ z, kind, zNumber, restaurant, cashier, lang, categ
       <style>{CSS}</style>
       <h1>{restaurant[lang]} · {title ? title : kind === "Z" ? L(`تقرير Z رقم ${zNumber ?? ""}`, `Z report #${zNumber ?? ""}`) : L("تقرير X", "X report")}</h1>
       <div className="hr" />
-      {/* معلومات مجمّعة في سطور (Saqr 2026-12-07) */}
+      {/* معلومات مجمّعة في سطور */}
       {z.device || cashier ? <T l={[z.device ? `${L("الجهاز", "Device")}: ${z.device}` : "", cashier ? `${L("الكاشير", "Cashier")}: ${cashier}` : ""].filter(Boolean).join(" · ")} v={title || z.firstNumber == null ? "" : `${L("فواتير", "Receipts")} ${z.firstNumber}→${z.lastNumber}`} /> : null}
       <div className="row"><span>{L("من", "From")} <span className="n">{formatStamp(z.openedAt)}</span></span><span className="ld" /><span>{L("إلى", "To")} <span className="n">{formatStamp(z.closedAt)}</span></span></div>
       {d?.openByType.length ? (
@@ -86,7 +86,7 @@ export function ZReportView({ z, kind, zNumber, restaurant, cashier, lang, categ
           <div className="row" style={{ fontWeight: 700, marginTop: "1mm" }}><span>{L("تطبيقات التوصيل", "Delivery apps")}</span><span /></div>
           {d.apps.map((a) => (
             <div key={a.name}>
-              {/* سطر لكل طريقة دفع باسمها المدخل (Saqr 2026-12-07)؛ older reports grouped by app: both parts */}
+              {/* سطر لكل طريقة دفع باسمها المدخل؛ older reports grouped by app: both parts */}
               {a.onAccount && a.cash ? (
                 <>
                   <R l={`${a.name} ${L("على الحساب", "on account")}`} v={a.onAccount} />
@@ -104,12 +104,12 @@ export function ZReportView({ z, kind, zNumber, restaurant, cashier, lang, categ
           {Object.entries(z.byCategory).map(([c, v]) => <R key={c} l={categoryName(c)} v={v} />)}
         </>
       )}
-      {/* الصندوق (Saqr 2026-12-06): إيداع = كاش الفواتير بعد رسوم المناديب + الإيداع اليدوي، صرف = المرتجع الكاش + الصرف اليدوي */}
+      {/* الصندوق: إيداع = كاش الفواتير بعد رسوم المناديب + الإيداع اليدوي، صرف = المرتجع الكاش + الصرف اليدوي */}
       <h2>{L("الصندوق", "Cash box")}</h2>
       {!hideCash ? <R l={L("رصيد أول الوردية", "Opening float")} v={z.cash.opening} /> : null}
       {!hideCash ? <R l={L("إجمالي إيداع", "Total in")} v={z.cash.sales - (z.driverFees ?? 0) + z.cash.moveIn} /> : <R l={L("إيداع يدوي", "Paid in")} v={z.cash.moveIn} />}
       {!hideCash ? <R l={L("إجمالي صرف", "Total out")} v={-(z.cash.refunds + z.cash.moveOut)} /> : <R l={L("صرف يدوي", "Paid out")} v={-z.cash.moveOut} />}
-      {/* الترحيل للخزينة بالتفصيل تحت الصرف (Saqr 2026-12-08) */}
+      {/* الترحيل للخزينة بالتفصيل تحت الصرف */}
       {(() => {
         const safe = ((z as { moves?: { kind: string; amount: Units; reason: string }[] }).moves ?? []).filter((m) => m.kind === "out" && isSafeReason(m.reason));
         if (!safe.length) return null;
@@ -128,7 +128,7 @@ export function ZReportView({ z, kind, zNumber, restaurant, cashier, lang, categ
         <>
           <R l={L("رصيد الكاش الحالي (المعدود)", "Counted cash")} v={z.cash.counted} />
           {!hideCash ? <R l={(z.cash.difference ?? 0) >= 0 ? L("النتيجة: فائض", "Result: over") : L("النتيجة: عجز", "Result: short")} v={z.cash.difference} big /> : null}
-          {/* الفواتير المفتوحة والعجز/الفائض الفعلي (Saqr 2026-12-08): the shift's final result */}
+          {/* الفواتير المفتوحة والعجز/الفائض الفعلي: the shift's final result */}
           {!hideCash ? (() => {
             const open = d ? d.openByType.reduce((a, g) => a + g.total, 0) : (z.carried?.total ?? 0);
             const real = ((z.cash.difference ?? 0) + open) as Units;
@@ -153,7 +153,7 @@ export function ZReportView({ z, kind, zNumber, restaurant, cashier, lang, categ
       ) : null}
       <div className="hr" />
       <div className="c" style={{ fontSize: 10 }}>
-        Westeros OS · {formatStamp(new Date().toISOString())}
+        Sufra OS · {formatStamp(new Date().toISOString())}
       </div>
     </div>
   );

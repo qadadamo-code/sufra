@@ -36,7 +36,7 @@ export interface TicketCardProps {
   onStart: (t: Ticket) => void;
   onBump: (t: Ticket) => void;
   onPriority: (t: Ticket, p: OrderPriority) => void;
-  /** نظام الطابعات (Saqr 2026-11-26): the screen is for viewing only; the order counts down to ready by itself */
+  /** نظام الطابعات: the screen is for viewing only; the order counts down to ready by itself */
   display?: boolean;
 }
 
@@ -50,10 +50,10 @@ export const TicketCard = memo(function TicketCard({ ticket, index, now, setting
   const tables = o.tableIds.map((t) => tableLabel.get(t) ?? "?").join("+");
   const KindIcon = ticket.kind === "takeaway" ? ShoppingBag : ticket.kind === "delivery" ? Truck : ticket.kind === "qr" ? QrCode : UtensilsCrossed;
   const baseLabel = ticket.kind === "takeaway" ? k("k.takeaway") : ticket.kind === "delivery" ? k("k.delivery") : ticket.kind === "qr" ? k("k.qr", { t: tables }) : k("k.dineIn", { t: tables || "—" });
-  // اسم قناة البيع (Saqr 2026-11-25) with the table when it has one
+  // اسم قناة البيع with the table when it has one
   const chName = useChannelName()(o);
   const kindLabel0 = chName ? (tables ? `${chName} · ${tables}` : chName) : baseLabel;
-  // رقم البيجر في الخدمة الذاتية (Saqr 2026-11-29)
+  // رقم البيجر في الخدمة الذاتية
   const kindLabel = o.pager ? (ticket.kind === "dine_in" && !tables && !chName ? `صالة · بيجر ${o.pager}` : `${kindLabel0} · بيجر ${o.pager}`) : kindLabel0;
   const prio = o.priority ?? "normal";
   const held = groupBy(ticket.held, (i) => i.course);

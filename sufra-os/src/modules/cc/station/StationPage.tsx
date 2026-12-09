@@ -1,5 +1,5 @@
 /**
- * /print-station (Saqr 2026-11-25): opened once on the station device (Windows PC or Android tablet) to link its
+ * /print-station: opened once on the station device (Windows PC or Android tablet) to link its
  * program to the branch. After that the program prints in the background with no screen open. While open, this screen
  * also draws kitchen tickets like a cashier screen does, and shows the printers and the latest jobs.
  */

@@ -141,7 +141,7 @@ export interface Ticket {
   pending: number;
   /** stations involved in the whole order (for "other stations" hints) */
   stations: (string | null)[];
-  /** ملحق (Saqr 2026-12-03): items sent after the order's first send (added while it was in the kitchen or ready) */
+  /** ملحق: items sent after the order's first send (added while it was in the kitchen or ready) */
   added: Set<string>;
 }
 

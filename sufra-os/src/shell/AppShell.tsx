@@ -92,7 +92,7 @@ function ShellCommands() {
   return null;
 }
 
-/** يوم الشغل من إقفال اليوم (Saqr 2026-12-05): every report asks the closed days of the branch in view */
+/** يوم الشغل من إقفال اليوم: every report asks the closed days of the branch in view */
 function WorkDays() {
   useWorkDaysSync(useSession().branchId);
   return null;
@@ -103,7 +103,7 @@ export function AppShell() {
   const [help, setHelp] = useState(false);
   const { lang } = useT();
   const loc = useLocation();
-  // الكاشير بعرض كامل (Saqr 2026-12-09): no side menu, no top bar, no margins on /pos
+  // الكاشير بعرض كامل: no side menu, no top bar, no margins on /pos
   const wide = usePosWide() && /^\/pos(\/|$)/.test(loc.pathname);
   const reduced = useReduced();
   const title = useShellTitle();
@@ -116,7 +116,7 @@ export function AppShell() {
     });
   useHotkeys({ "[": toggle, "?": () => setHelp(true) });
   useEffect(() => {
-    document.title = title ? `${title} · ${lang === "ar" ? "وستروس" : "Westeros"}` : lang === "ar" ? "وستروس" : "Westeros";
+    document.title = title ? `${title} · ${lang === "ar" ? "سُفرة" : "Sufra"}` : lang === "ar" ? "سُفرة" : "Sufra";
   }, [title, lang]);
 
   return (
@@ -150,7 +150,7 @@ export function AppShell() {
       {COST_CONTROL_ONLY ? <SupplyAlerts /> : null}
       {/* تقرير مراجعة المطبخ مع إنهاء اليوم */}
       <ReviewAlerts />
-      {/* رسالة تثبيت محطة الطباعة على جهاز المحطة بس (Saqr 2026-12-09) */}
+      {/* رسالة تثبيت محطة الطباعة على جهاز المحطة بس */}
       <StationInstallPrompt />
     </div>
   );

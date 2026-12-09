@@ -160,7 +160,7 @@ export function LineSheet({ item, guests, startTab = "edit", last = false, onOpt
   );
 }
 
-/** الصنف دخل المطبخ: the cashier must say whether food was wasted (Saqr 2026-11-26). Yes = its cost goes to waste; no = the stock comes back. */
+/** الصنف دخل المطبخ: the cashier must say whether food was wasted. Yes = its cost goes to waste; no = the stock comes back. */
 export function WasteChoice({ value, onChange }: { value: boolean | null; onChange: (v: boolean) => void }) {
   const { L } = useT();
   return (

@@ -1,5 +1,5 @@
 /**
- * طابعة المطبخ (Saqr 2026-11-25): on a device marked as one of the system's printers, and while the kitchen printer
+ * طابعة المطبخ: on a device marked as one of the system's printers, and while the kitchen printer
  * is switched on, every line the cashier sends to the kitchen whose menu category goes to this printer prints here as
  * a kitchen ticket (one per order). Lines sent before the device opened are not printed again.
  * Chrome started with --kiosk-printing prints without the dialog.
@@ -16,7 +16,7 @@ import { KitchenTicketView, type KitchenTicketData } from "./KitchenTicket";
 import { devicePrinter, kitchenRoutes, printOf } from "./setup";
 import { lineOf, needsVoidSlip, sendAlert, voidAlert } from "./alerts";
 
-const DONE_KEY = "westeros.printer.done";
+const DONE_KEY = "sufra.printer.done";
 const loadDone = (): Record<string, number> => {
   try {
     return JSON.parse(localStorage.getItem(DONE_KEY) ?? "{}");
@@ -32,9 +32,9 @@ export function KitchenPrinter() {
   const [mine, setMine] = useState(devicePrinter());
   useEffect(() => {
     const f = () => setMine(devicePrinter());
-    window.addEventListener("westeros-printer", f);
+    window.addEventListener("sufra-printer", f);
     window.addEventListener("storage", f);
-    return () => (window.removeEventListener("westeros-printer", f), window.removeEventListener("storage", f));
+    return () => (window.removeEventListener("sufra-printer", f), window.removeEventListener("storage", f));
   }, []);
   const printer = setup.printers.find((p) => p.id === mine);
   // with the print station on, the station prints the kitchen tickets (no double tickets)
@@ -96,7 +96,7 @@ function Run({ printerId }: { printerId: string }) {
       };
       queue.current = queue.current
         .then(async () => {
-          // «إضافة» / «تعديل» when the order was already in the kitchen (Saqr 2026-12-04)
+          // «إضافة» / «تعديل» when the order was already in the kitchen
           const all = await db.list("orderItems", { where: { orderId } }).catch(() => []);
           const alert = sendAlert(all, lines, lines[0].firedAt ?? new Date().toISOString(), (i) => kitchenRoutes(setup, catOf, i).some((r) => r.pid === printerId));
           await printNode(<KitchenTicketView data={{ ...base, alert }} design={setup.kitchen} paper={printer.paper} />, printer.paper);
@@ -105,7 +105,7 @@ function Run({ printerId }: { printerId: string }) {
     }
   }, [items]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // إلغاء after the kitchen got it (Saqr 2026-12-04): one slip per order on this printer
+  // إلغاء after the kitchen got it: one slip per order on this printer
   useEffect(() => {
     const done = loadDone();
     const catOf = new Map(menu.map((m) => [m.id, m.categoryId]));

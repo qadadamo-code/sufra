@@ -1,5 +1,5 @@
 /**
- * تكلفة الصنف في المنيو (Saqr 2026-12-06):
+ * تكلفة الصنف في المنيو:
  *   تكلفة الصنف = تكلفة مكوناته (من أصناف البيع) + لكل مجموعة خيارات إجبارية: متوسط تكلفة خياراتها × عدد اللي لازم يتختار.
  *   تكلفة الخيار = مكونات الخيار الإضافي (أصناف البيع > الإضافات)، أو أصناف المنيو اللي جواه بكمياتها.
  *   الخيارات المخفية عن الصنف ما بتدخلش في المتوسط. المجموعات الاختيارية بتتحسب لوحدها لما الزبون يختار.
@@ -73,6 +73,6 @@ export function useItemCost(groups: ModifierGroup[], mods: Modifier[]) {
   }, [cc.prod.unitCost, recipes, lists, groups, mods]);
 }
 
-/** التكلفة لأقرب رقم واحد بعد العلامة (Saqr 2026-12-06) */
+/** التكلفة لأقرب رقم واحد بعد العلامة */
 export const costText = (u: number) => (u / UNITS_PER_MAJOR).toLocaleString("en", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 export const costNum = (u: number) => Math.round((u / UNITS_PER_MAJOR) * 10) / 10;

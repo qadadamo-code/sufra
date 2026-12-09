@@ -162,7 +162,7 @@ function UserDialog({ cc, member, profile, readOnly, onClose }: { cc: Cc; member
   const [password, setPassword] = useState("");
   const [active, setActive] = useState(member?.active ?? true);
   const [busy, setBusy] = useState(false);
-  // only top management sets PINs; an employee never changes their own (Mohammed 2026-11-24)
+  // only top management sets PINs; an employee never changes their own
   const canPin = staff?.role === "owner" || staff?.role === "admin";
   const pinOk = pin === "" ? !!member || !canPin : PIN_RULE.test(pin);
   const pwOk = password === "" || password.length >= 8;
@@ -182,7 +182,7 @@ function UserDialog({ cc, member, profile, readOnly, onClose }: { cc: Cc; member
       let id = member?.id ?? created.current ?? undefined;
       if (!member && id) await db.update("memberships", id, { ...base, role });
       else if (member) await db.update("memberships", member.id, { ...base, ...(owner ? {} : { role, active: member.id === staff?.id ? true : active }), ...(pin ? { hasPin: true } : {}) });
-      else created.current = id = (await db.insert("memberships", { ...base, userId: null, role, color: "#F8BB18", hasPin: !!pin, active: true, lastSeenAt: null })).id;
+      else created.current = id = (await db.insert("memberships", { ...base, userId: null, role, color: "#0d5a53", hasPin: !!pin, active: true, lastSeenAt: null })).id;
       if (!id) throw new Error("لم يُحفظ المستخدم");
       if (pin) await db.repo.auth.setPin(db.restaurantId, id, pin);
       if (password && member?.userId && db.repo.auth.setMemberPassword) await db.repo.auth.setMemberPassword(db.restaurantId, member.id, password);
@@ -205,7 +205,7 @@ function UserDialog({ cc, member, profile, readOnly, onClose }: { cc: Cc; member
     }
   };
   const h3 = "text-[14.5px] font-bold";
-  // اقفل من غير حفظ: رسالة بالتعديلات وتحتها حفظ أو إلغاء (Saqr 2026-12-08)
+  // اقفل من غير حفظ: رسالة بالتعديلات وتحتها حفظ أو إلغاء
   const guard = useDialogChanges(readOnly ? {} : { الاسم: name, "المسمى الوظيفي": position, "رقم الموبايل": phone, الإيميل: email, "الرقم القومي": nationalId, "تاريخ الميلاد": birthDate, العنوان: address, "تاريخ التعيين": hireDate, "نوع التعاقد": contract, "رقم البصمة": device, "اسم شخص للتواصل": emName, موبايله: emPhone, ملاحظات: notes, الصورة: photo, الفرع: branch, الدور: typeId, الكود: typed, PIN: pin, "كلمة السر": password, "الموظف نشط": active }, () => (valid ? save() : undefined), onClose);
   return (
     <Dialog open onClose={guard.close} size="xl" title={member ? `بيانات ${member.name}` : "موظف جديد"}
@@ -215,7 +215,7 @@ function UserDialog({ cc, member, profile, readOnly, onClose }: { cc: Cc; member
         <section className="grid gap-3">
           <h3 className={h3}>البيانات الأساسية</h3>
           <div className="flex items-center gap-4">
-            <PersonPhoto m={{ name: name || "؟", color: member?.color ?? "#F8BB18" }} p={{ photoUrl: photo }} size="xl" />
+            <PersonPhoto m={{ name: name || "؟", color: member?.color ?? "#0d5a53" }} p={{ photoUrl: photo }} size="xl" />
             <div className="flex flex-wrap gap-2">
               <Button size="sm" variant="secondary" icon={<Camera />} onClick={() => photoInput.current?.click()}>{photo ? "غيّر الصورة" : "صورة الموظف"}</Button>
               {photo ? <Button size="sm" variant="ghost" onClick={() => setPhoto(null)}>شيل الصورة</Button> : null}

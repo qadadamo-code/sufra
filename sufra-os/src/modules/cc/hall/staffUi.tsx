@@ -1,4 +1,4 @@
-/** شاشات الصالة للموظفين (Saqr 2026-11-29): shared data, alerts, and the call dialogs of the waiter / host / services screens. */
+/** شاشات الصالة للموظفين: shared data, alerts, and the call dialogs of the waiter / host / services screens. */
 import { useEffect, useMemo, useRef, useState } from "react";
 import { BellRing, Megaphone, Smartphone } from "lucide-react";
 import { useSession } from "@/auth/session";

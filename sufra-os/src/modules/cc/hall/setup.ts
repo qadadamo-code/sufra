@@ -1,4 +1,4 @@
-/** نظام الصالة (Saqr 2026-11-29): one setup per branch, inside the branch's printing setup (اعدادات التشغيل > الصالة). Pure. */
+/** نظام الصالة: one setup per branch, inside the branch's printing setup (اعدادات التشغيل > الصالة). Pure. */
 import type { HallSetup, HallSystem, MfgLists, Order, OrderItem } from "@/data/types";
 import { printOf } from "../print/setup";
 
@@ -23,7 +23,7 @@ export const DEFAULT_HALL: HallSetup = {
 
 export function hallOf(lists: Pick<MfgLists, "printing" | "printingByBranch"> | null | undefined, branchId?: string | null): HallSetup {
   const h = printOf(lists, branchId).hall ?? {};
-  // الخدمة الذاتية بطريقة استدعاء واحدة بس (Saqr 2026-12-02): older setups with several keep the first
+  // الخدمة الذاتية بطريقة استدعاء واحدة بس: older setups with several keep the first
   const pagerOn = !!h.pagers?.on;
   const queueOn = !!h.queue?.on && !pagerOn;
   const qrOn = !!h.qr?.on && !pagerOn && !queueOn;
@@ -50,7 +50,7 @@ export const needsPager = (h: HallSetup) => h.system === "self" && h.pagers.on &
 
 /**
  * pagers still with a customer: on an order not void / closed whose lines are not all handed over.
- * printers mode (no one marks «اتسلم»): a line that is ready counts as handed over (Saqr 2026-12-06: the pager is free again after the order goes out).
+ * printers mode (no one marks «اتسلم»): a line that is ready counts as handed over.
  */
 export function busyPagers(orders: Pick<Order, "id" | "pager" | "status">[], items: Pick<OrderItem, "orderId" | "status">[], except?: string | null, printMode?: boolean): Set<string> {
   const out = new Set<string>();
@@ -107,7 +107,7 @@ export function taskReport(tasks: { id: string; title: string; everyMin: number;
 }
 
 /**
- * طباعة الشيك والفاتورة (Saqr 2026-11-29): in خدمة كاملة only members with the permission print. It takes effect once
+ * طباعة الشيك والفاتورة: in خدمة كاملة only members with the permission print. It takes effect once
  * management ticks it on at least one role, so the cashiers of roles saved before it keep printing.
  */
 export function printAllowed(member: { id: string; role: string } | null | undefined, lists: MfgLists | null | undefined, hall: HallSetup, can: (perm: "pos.print") => boolean): boolean {

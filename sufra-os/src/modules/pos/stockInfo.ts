@@ -1,8 +1,7 @@
 /**
- * مكونات الصنف والمتاح في الفرع (Saqr 2026-11-25): for a menu item, the lines of its recipe with what one portion needs
+ * مكونات الصنف والمتاح في الفرع: for a menu item, the lines of its recipe with what one portion needs
  * and what the branch has, and how many portions that makes: the lowest of (on hand ÷ qty per portion) over its ingredients.
- * An item is short when one ingredient is below one portion. An item without a recipe counts as short too (Saqr's "اه",
- * 2026-11-25) until its recipe is added.
+ * An item is short when one ingredient is below one portion. An item without a recipe counts as short too until its recipe is added.
  */
 import { useMemo } from "react";
 import { useLive } from "@/data/hooks";

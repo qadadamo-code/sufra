@@ -23,7 +23,7 @@ createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <App />
     {splashWanted() && (
-      <Suspense fallback={<div className="fixed inset-0 z-[200] bg-[#0d0d0d]" />}>
+      <Suspense fallback={<div className="fixed inset-0 z-[200] bg-[#0e1412]" />}>
         <Splash />
       </Suspense>
     )}

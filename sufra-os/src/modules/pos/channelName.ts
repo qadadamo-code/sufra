@@ -1,4 +1,4 @@
-/** اسم قناة البيع (Saqr 2026-11-25): one name for an order's channel everywhere (cashier, orders, kitchen, receipt). */
+/** اسم قناة البيع: one name for an order's channel everywhere (cashier, orders, kitchen, receipt). */
 import { useCallback } from "react";
 import { useLive } from "@/data/hooks";
 import { channelFor } from "@/data/channels";

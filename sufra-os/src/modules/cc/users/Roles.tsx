@@ -18,7 +18,7 @@ import { useCc, type Cc } from "../useCc";
 import { useArea } from "../useAccess";
 import { useDialogChanges } from "../Drafts";
 
-const BOX = "mt-0.5 size-4.5 shrink-0 cursor-pointer accent-[var(--color-brand,#F8BB18)]";
+const BOX = "mt-0.5 size-4.5 shrink-0 cursor-pointer accent-[var(--color-brand,#0d5a53)]";
 
 export default function Roles() {
   const cc = useCc();
@@ -91,7 +91,7 @@ function RoleDialog({ cc, role, members, onClose }: { cc: Cc; role: MfgUserType 
   const [count, setCount] = useState(String(role?.count ?? 100));
   const [ids, setIds] = useState<Set<string>>(() => (role ? permsOfRole(role) : new Set(["acc:summary:view", "acc:mfg.make:view", "acc:mfg.make:add"])));
   const [busy, setBusy] = useState(false);
-  // طلب موافقة المدير من موبايله لمستخدمين الدور ده (Saqr 2026-12-04)
+  // طلب موافقة المدير من موبايله لمستخدمين الدور ده
   const [ringSec, setRingSec] = useState(String(role?.approval?.ringSec ?? 120));
   const [onTimeout, setOnTimeout] = useState<"owner" | "cancel">(role?.approval?.onTimeout ?? "owner");
   const groups = permGroups(FINANCE_ON);
@@ -132,7 +132,7 @@ function RoleDialog({ cc, role, members, onClose }: { cc: Cc; role: MfgUserType 
       setBusy(false);
     }
   };
-  // اقفل من غير حفظ: رسالة بالتعديلات وتحتها حفظ أو إلغاء (Saqr 2026-12-08)
+  // اقفل من غير حفظ: رسالة بالتعديلات وتحتها حفظ أو إلغاء
   const startIds = useState(() => new Set(ids))[0];
   const permName = (id: string) => {
     const m = /^acc:(.+):([a-z]+)$/.exec(id);

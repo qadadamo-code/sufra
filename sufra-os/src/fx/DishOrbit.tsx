@@ -1,4 +1,4 @@
-// Adapted for Westeros from the 21st.dev component "Dish orbit carousel": no scroll pinning (arrows, keys, swipes, thumbnails), round photos, Arabic.
+// Adapted for Sufra from the 21st.dev component "Dish orbit carousel": no scroll pinning (arrows, keys, swipes, thumbnails), round photos, Arabic.
 import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import { gsap } from "gsap"
 

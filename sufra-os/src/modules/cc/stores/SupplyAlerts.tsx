@@ -79,7 +79,7 @@ export function SupplyAlerts() {
         if (notified.current.has(k)) continue;
         notified.current.add(k);
         try {
-          new Notification(k.startsWith("p:") || k.startsWith("c:") ? "وستروس: طلب شراء" : "وستروس: طلب توريد", { body: k.startsWith("p:") ? "طلب شراء جديد" : k.startsWith("c:") ? "طلب شراء اتشترى ومستني توثيق الاستلام" : k.startsWith("s:") ? "طلب توريد مستني التنفيذ" : "طلب توريد اتبعت ومستني تأكيد الاستلام", tag: k });
+          new Notification(k.startsWith("p:") || k.startsWith("c:") ? "سُفرة: طلب شراء" : "سُفرة: طلب توريد", { body: k.startsWith("p:") ? "طلب شراء جديد" : k.startsWith("c:") ? "طلب شراء اتشترى ومستني توثيق الاستلام" : k.startsWith("s:") ? "طلب توريد مستني التنفيذ" : "طلب توريد اتبعت ومستني تأكيد الاستلام", tag: k });
         } catch {
           /* not supported here */
         }

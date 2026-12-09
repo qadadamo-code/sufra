@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { orderMinutes } from "./autoTime";
 
-describe("kitchen order time (Saqr 2026-11-26)", () => {
+describe("kitchen order time", () => {
   it("first 3 orders 12 min, then +3 per order", () => {
     expect([1, 2, 3, 4, 5, 6, 7, 8].map((n) => orderMinutes(n, 0))).toEqual([12, 12, 12, 15, 18, 21, 24, 27]);
   });

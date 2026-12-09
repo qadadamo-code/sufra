@@ -8,7 +8,7 @@ import { PersonPhoto } from "@/modules/hr/ui";
 import { useReduced } from "@/ui";
 import { WELCOME_FLAG } from "@/auth/welcome";
 
-/** "أهلاً وسهلاً" with the person's photo and job title, for a moment right after signing in (Mohammed 2026-11-24). */
+/** "أهلاً وسهلاً" with the person's photo and job title, for a moment right after signing in. */
 export function Welcome() {
   const s = useSession();
   const roleTitle = useRoleTitle();

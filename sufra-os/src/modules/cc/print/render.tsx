@@ -7,7 +7,7 @@ import type { ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { flushSync } from "react-dom";
 
-// heights are left to the layout: fixed pixel heights made lines overlap when a font differed (Saqr 2026-11-25)
+// heights are left to the layout: fixed pixel heights made lines overlap when a font differed
 const SKIP = new Set(["height", "block-size", "min-height", "min-block-size"]);
 function inlineStyles(src: Element, dst: Element) {
   const cs = getComputedStyle(src);

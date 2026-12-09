@@ -1,5 +1,5 @@
 /**
- * منيو منفصل لكل فرع (Saqr 2026-11-24): every branch has a menu of its own (categories, items, option groups and their
+ * منيو منفصل لكل فرع: every branch has a menu of its own (categories, items, option groups and their
  * options), so a change in one branch's menu never reaches another, and each branch's cashier and kitchen sell its own.
  * Rows saved before this (no branch) belong to the main branch, so nothing already there changes; another branch starts
  * empty and is filled or kept up to date from a branch's menu with "تحديث المنيو".
@@ -39,7 +39,7 @@ const norm = (t: string | null | undefined) => (t ?? "").trim().replace(/\s+/g, 
 export const sameItem = (a: Pick<MenuItem, "sku" | "name">, b: Pick<MenuItem, "sku" | "name">) => (a.sku && b.sku ? a.sku === b.sku : norm(a.name.ar) === norm(b.name.ar));
 
 /**
- * تحديث المنيو من فرع (Saqr 2026-11-24): brings the source branch's menu into this branch without doubling anything.
+ * تحديث المنيو من فرع: brings the source branch's menu into this branch without doubling anything.
  * An item already here (same code, else same name) has its data updated from the source with its option groups; an item
  * that isn't here is added with all its options. Categories match by name. Items only this branch has stay as they are.
  * Kitchen stations belong to a branch, so they are kept (new rows start on the default station).

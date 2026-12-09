@@ -2,7 +2,7 @@ import { lazy } from "react";
 import { RadioTower } from "lucide-react";
 import { defineModule } from "../../types";
 
-/** اللاسلكي under الإعدادات (Saqr 2026-11-25): who may use the walkie-talkie and with whom, group chats, and the log. */
+/** اللاسلكي under الإعدادات: who may use the walkie-talkie and with whom, group chats, and the log. */
 export default defineModule({
   id: "cc-radio",
   status: "ready",

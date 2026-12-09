@@ -1,4 +1,4 @@
-// Adapted for Westeros from the 21st.dev component "Liquid glass navbar, Waterline (guglielmogiannattasio.it)".
+// Adapted for Sufra from the 21st.dev component "Liquid glass navbar, Waterline (guglielmogiannattasio.it)".
 /**
  * Nimbus UI · Liquid Navbar — "Waterline"
  * A pill of water. The active drop stretches toward the item you pick, splits into
@@ -64,7 +64,7 @@ const PAD = 14 // canvas bleed around the pill, for shadows and ripples
 
 /* ---------- styles ---------- */
 const NIMBUS_CSS = `
-.nimbus-nav{--n-tint:rgba(255,255,255,.55);--n-fg:#0d0d0d;--n-fg-soft:rgba(13,13,13,.62);--n-rim:rgba(255,255,255,.8);
+.nimbus-nav{--n-tint:rgba(255,255,255,.55);--n-fg:#16211e;--n-fg-soft:rgba(22,33,30,.62);--n-rim:rgba(255,255,255,.8);
   position:relative;display:inline-flex;align-items:center;gap:2px;padding:6px;border-radius:999px;isolation:isolate;
   font-family:inherit;-webkit-font-smoothing:antialiased;user-select:none;-webkit-tap-highlight-color:transparent}
 .nimbus-nav[data-tone="dark"]{--n-tint:rgba(20,20,20,.62);--n-fg:#fff6dc;--n-fg-soft:rgba(241,239,234,.66);--n-rim:rgba(255,255,255,.18)}
@@ -81,7 +81,7 @@ const NIMBUS_CSS = `
 .nimbus-item{position:relative;z-index:1;display:inline-flex;align-items:center;gap:8px;height:42px;padding:0 16px;border:0;border-radius:999px;background:none;color:var(--n-fg-soft);
   font-family:inherit;font-weight:700;font-size:14px;line-height:1;text-decoration:none;cursor:pointer;transition:color .25s}
 .nimbus-item:hover,.nimbus-item[aria-current="page"]{color:var(--n-fg)}
-.nimbus-item:focus-visible{outline:2px solid #f8bb18;outline-offset:2px}
+.nimbus-item:focus-visible{outline:2px solid #0d5a53;outline-offset:2px}
 .nv-ico{position:relative;display:inline-flex;flex:none}
 .nv-ico svg{transition:transform .45s cubic-bezier(.3,1.6,.5,1)}
 .nimbus-item[aria-current="page"] .nv-ico svg{transform:translateY(-1px) scale(1.08)}

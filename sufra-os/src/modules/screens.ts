@@ -9,4 +9,5 @@ export function setAllowedScreens(ids: readonly string[] | null) {
 }
 /** صفحتي (/me): every employee opens their own page, whatever their role */
 const ALWAYS = new Set(["cc-approvals", "cc-me", "cc-floor", "cc-talk", "cc-station", "cc-hall"]);
-export const screenAllowed = (moduleId: string) => !allowed || ALWAYS.has(moduleId) || allowed.has(moduleId);
+/** user types limit only the cc screens; the Sufra modules (guest, CRM, payments …) follow the role's permissions */
+export const screenAllowed = (moduleId: string) => !allowed || !moduleId.startsWith("cc-") || ALWAYS.has(moduleId) || allowed.has(moduleId);

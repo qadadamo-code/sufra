@@ -1,4 +1,4 @@
-/** فاتورة مبيعات (Mohammed 2026-11-24): بيع خامات ومنتجات مصنعة من المخزن للموظفين بس، بتكلفة الصنف ظاهرة وسعر بيع بيتكتب. */
+/** فاتورة مبيعات: بيع خامات ومنتجات مصنعة من المخزن للموظفين بس، بتكلفة الصنف ظاهرة وسعر بيع بيتكتب. */
 import { useMemo, useState } from "react";
 import { Plus, ReceiptText, Trash2 } from "lucide-react";
 import { useDb, useLive } from "@/data/hooks";

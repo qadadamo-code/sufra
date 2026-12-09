@@ -44,7 +44,7 @@ export default function PosAudit() {
 
   const rows = useMemo<Row[]>(() => {
     const byShift = new Map(docs.filter((d) => d.status === "posted").map((d) => [salesOf(d).shiftId, d]));
-    // فواتير البيع بقيد لكل فاتورة بعد إقفال اليوم (Saqr 2026-12-09)
+    // فواتير البيع بقيد لكل فاتورة بعد إقفال اليوم
     const perBill = postedShiftEntries(saleEntries);
     return shifts
       .filter((s) => inF(cairoDay(s.openedAt), s.branchId, f))

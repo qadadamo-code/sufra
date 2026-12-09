@@ -1,6 +1,6 @@
-/** Opening screen: the Westeros mark is revealed through a drop of liquid glass, once per browser session. */
-import { useEffect, useMemo, useState } from "react";
-import { LOGO_GOLD, LOGO_PATHS, LOGO_VIEWBOX } from "@/shell/logoPaths";
+/** Opening screen: the Sufra mark is revealed through a drop of liquid glass, once per browser session. */
+import { useEffect, useState } from "react";
+import { SUFRA_BRASS, SUFRA_MARK_SVG } from "@/shell/logoPaths";
 import { GlassIconReveal } from "./GlassIconReveal";
 
 import { SPLASH_KEY as KEY } from "./splashGate";
@@ -19,7 +19,7 @@ function seen() {
 
 export function Splash() {
   const [phase, setPhase] = useState<"play" | "fade" | "done">(() => (seen() ? "done" : "play"));
-  const logo = useMemo(() => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${LOGO_VIEWBOX}"><g fill="${LOGO_GOLD}">${LOGO_PATHS.map((d) => `<path d="${d}"/>`).join("")}</g></svg>`, []);
+  const logo = SUFRA_MARK_SVG;
 
   useEffect(() => {
     if (phase !== "play") return;
@@ -42,24 +42,25 @@ export function Splash() {
   if (phase === "done") return null;
   return (
     <div
-      className="fixed inset-0 z-[200] bg-[#0d0d0d] transition-opacity ease-out"
+      className="fixed inset-0 z-[200] bg-[#0e1412] transition-opacity ease-out"
       style={{ opacity: phase === "fade" ? 0 : 1, transitionDuration: `${FADE_MS}ms`, pointerEvents: phase === "fade" ? "none" : "auto" }}
       onClick={() => setPhase("fade")}
     >
       <GlassIconReveal
         logo={logo}
-        label="Westeros"
+        label="Sufra"
         look="light"
-        background="#0d0d0d"
-        logoColor={LOGO_GOLD}
+        background="#0e1412"
+        logoColor={SUFRA_BRASS}
+        originalColors
         tileSize={300}
         logoScale={0.74}
         finalScale={0.92}
         loop={false}
         className="size-full"
       />
-      <p dir="ltr" className="pointer-events-none absolute inset-x-0 bottom-[9svh] text-center text-[11px] font-bold tracking-[0.42em] text-[#f8bb18]/70">
-        WESTEROS OS
+      <p dir="ltr" className="pointer-events-none absolute inset-x-0 bottom-[9svh] text-center text-[11px] font-bold tracking-[0.42em] text-[#e2a93c]/70">
+        SUFRA OS
       </p>
     </div>
   );

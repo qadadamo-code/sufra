@@ -66,7 +66,7 @@ export default function TalkPage() {
     await radio.sendText(current.id, text, true);
     setText("");
   };
-  // صورة في الشات (Saqr 2026-12-03): صغيرة علشان تتبعت بسرعة على نت الموبايل
+  // صورة في الشات: صغيرة علشان تتبعت بسرعة على نت الموبايل
   const sendPhoto = async (f: File) => {
     if (!current) return;
     setSending(true);
@@ -114,7 +114,7 @@ export default function TalkPage() {
           {current ? (
             <Card className="grid gap-0 overflow-hidden p-0">
               <p className="flex items-center gap-2 border-b border-line px-4 py-3 text-[15px] font-bold">{current.group ? <UsersRound className="size-4 text-brass" /> : null}{current.group ? `مجموعة ${current.name}` : current.name}</p>
-              {/* الشات زي الواتساب (Saqr 2026-12-03): الأقدم فوق والأحدث تحت */}
+              {/* الشات زي الواتساب: الأقدم فوق والأحدث تحت */}
               <div className="grid max-h-[55dvh] min-h-48 content-start gap-2 overflow-y-auto bg-surface-2 p-3" aria-label="الرسايل">
                 {!list.length ? <EmptyState compact icon={<MessageSquareText />} title="لسه مفيش رسايل هنا" /> : null}
                 {[...list].reverse().map((c) => <Bubble key={c.id} clip={c} mine={c.fromId === me} group={current.group} playing={snap.playing === c.id} />)}

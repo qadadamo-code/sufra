@@ -1,4 +1,4 @@
-// Adapted for Westeros from the 21st.dev component "Rotating flavor slider".
+// Adapted for Sufra from the 21st.dev component "Rotating flavor slider".
 import * as React from "react"
 import gsap from "gsap"
 import { ScrollTrigger } from "gsap/ScrollTrigger"

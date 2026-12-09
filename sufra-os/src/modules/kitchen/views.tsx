@@ -99,7 +99,7 @@ export function ExpoView({
   settings: KdsSettings;
   onServe: (t: Ticket) => void;
   onPing: (t: Ticket) => void;
-  /** نظام الصالة شبه الذاتي أو الكامل: the pass calls the waiter for any hall order (Saqr 2026-11-29) */
+  /** نظام الصالة شبه الذاتي أو الكامل: the pass calls the waiter for any hall order */
   pingAll?: boolean;
 }) {
   const k = useDict(kdict);

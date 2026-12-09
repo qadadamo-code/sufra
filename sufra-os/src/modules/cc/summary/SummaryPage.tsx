@@ -1,103 +1,133 @@
 /**
- * 1- الملخص: the general picture of every menu: production (daily, weekly, monthly), each chef's day, the product
- * store, stock value and what runs low, requests, cost per category, and a door to each menu's own ملخص.
+ * 1- الملخص (لوحة التحكم): the general picture of the restaurant: today's sales and orders, the sales of the last days
+ * from the books, the best sellers, sales by channel, stock value and what runs low, open purchase / supply requests,
+ * and a door to each menu's own ملخص. (Sufra ships no manufacturing screens, so production figures are not shown.)
  */
 import { AreaGate, useMay } from "../useAccess";
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { AlarmClock, AlertTriangle, BarChart3, ChefHat, ChevronLeft, Factory, Landmark, Package, PieChart, ShoppingCart, Truck, Users, Wallet, Warehouse } from "lucide-react";
+import { AlertTriangle, BarChart3, BookOpenCheck, ChevronLeft, Landmark, PieChart, Receipt, ShoppingCart, TrendingUp, Truck, Users, Utensils, Wallet, Warehouse } from "lucide-react";
 import { useLive } from "@/data/hooks";
 import { PageHeader } from "@/shell/PageHeader";
 import { ViewBranchPicker } from "@/shell/ViewBranchPicker";
 import { BarList } from "@/modules/marketing/ui";
-import { categoryName } from "@/modules/cc/costing/useProduction";
-import { BarChart, Card, CardHeader, Segmented, StatTile } from "@/ui";
-import { num, requestOpen, toLine } from "../lib";
+import { channelFor } from "@/data/channels";
+import { BarChart, Card, CardHeader, Segmented, StatTile, type BarDatum } from "@/ui";
+import { requestOpen } from "../lib";
 import { useCc } from "../useCc";
 import { FINANCE_ON } from "../finance/flag";
 import { screenAllowed } from "@/modules/screens";
-import { batchSeries, dayOf, Donut, DonutCard, money, SPAN_OPTIONS, useStockFigures, type Span } from "./kit";
+import { dayOf, Donut, DonutCard, money, periods, SPAN_OPTIONS, useStockFigures, type Span } from "./kit";
 
 export default function SummaryPage() {
   return <AreaGate id="summary"><SummaryPageBody /></AreaGate>;
 }
 
-const SCREEN_OF: Record<string, string> = { "stores.summary": "cc-stores", "mfg.summary": "cc-mfg", "users.summary": "cc-users", "finance.dashboard": "cc-finance" };
+const SCREEN_OF: Record<string, string> = { "stores.summary": "cc-stores", "catalog.sale": "cc-recipes", "users.summary": "cc-users", "finance.dashboard": "cc-finance" };
 
 function SummaryPageBody() {
   const cc = useCc();
-  const prod = cc.prod;
   const requests = useLive("stockRequests").data.filter((r) => cc.inView(r.branchId ?? cc.locations.find((l) => l.id === (r.branchLocationId ?? r.toLocationId))?.branchId));
   const [span, setSpan] = useState<Span>("day");
+  const today = dayOf(new Date());
+  const checks = useLive("checks", { gte: { openedAt: `${today.slice(0, 8)}01` } }).data.filter((c) => cc.inView(c.branchId));
+  const monthOrders = useLive("orders", { gte: { createdAt: `${today.slice(0, 8)}01` } }).data.filter((o) => cc.inView(o.branchId));
+  const orders = monthOrders.filter((o) => dayOf(new Date(o.createdAt)) === today);
+  const orderItems = useLive("orderItems", { gte: { createdAt: `${today.slice(0, 8)}01` } }).data;
+  const menuCats = useLive("menuCategories").data;
+  const menuItems = useLive("menuItems").data;
+  const settings = useLive("settings").data[0];
+  const entries = useLive("finEntries", { where: { status: "posted" } }).data;
   const s = useMemo(() => {
-    const now = new Date();
-    const today = dayOf(now);
-    const done = prod.batches.filter((b) => b.status === "done");
-    const todays = done.filter((b) => b.day === today);
-    const byChef = new Map<string, { name: string; n: number; cost: number }>();
-    for (const b of todays) {
-      const c = byChef.get(b.chefId) ?? { name: b.chefName, n: 0, cost: 0 };
-      c.n += 1;
-      c.cost += b.totalCost;
-      byChef.set(b.chefId, c);
+    const paid = checks.filter((c) => c.status === "paid" && c.closedAt);
+    const paidToday = paid.filter((c) => dayOf(new Date(c.closedAt!)) === today);
+    const salesToday = paidToday.reduce((a, c) => a + c.total, 0);
+    const open = checks.filter((c) => c.status === "open" || c.status === "bill_requested");
+    const live = orders.filter((o) => o.status !== "void");
+    // sales by channel, this month
+    const byChannel = new Map<string, number>();
+    const orderOf = new Map(monthOrders.map((o) => [o.checkId, o]));
+    for (const c of paid) {
+      const o = orderOf.get(c.id) ?? null;
+      const ch = (o ? channelFor(settings, o)?.name : null) ?? "صالة";
+      byChannel.set(ch, (byChannel.get(ch) ?? 0) + c.total);
     }
-    const soon = Date.now() + 24 * 3_600_000;
-    const expiring = done.filter((b) => b.outputs.some((o) => Date.parse(o.expiresAt) <= soon && Date.parse(o.expiresAt) > Date.now() - 7 * 86_400_000)).length;
-    return { now, done, todays, byChef: [...byChef.entries()].sort((a, b) => b[1].n - a[1].n), expiring, monthCost: done.filter((b) => b.day.slice(0, 7) === today.slice(0, 7)).reduce((a, b) => a + b.totalCost, 0) };
-  }, [prod.batches]);
-  const data = useMemo(() => batchSeries(s.done, span, s.now), [s.done, s.now, span]);
+    return { salesToday, paidToday, open, live, byChannel: [...byChannel.entries()].map(([k, v]) => ({ key: k, label: k, value: v })) };
+  }, [checks, orders, monthOrders, settings, today]);
+  // the posted sales of the books (revenue accounts 41…), by period
+  const data: BarDatum[] = useMemo(() => {
+    const byDay = new Map<string, number>();
+    for (const e of entries) {
+      if (e.branchId && !cc.inView(e.branchId)) continue;
+      const v = e.lines.filter((l) => l.account.startsWith("41")).reduce((a, l) => a + l.credit - l.debit, 0);
+      if (v) byDay.set(e.date, (byDay.get(e.date) ?? 0) + v);
+    }
+    return periods(span).map((p) => {
+      let v = 0;
+      for (const [d, x] of byDay) if (d >= p.from && d <= p.to) v += x;
+      return { key: p.key, label: p.label, value: v, tip: money(v) };
+    });
+  }, [entries, span, cc]);
+  const top = useMemo(() => {
+    const m = new Map<string, { label: string; value: number }>();
+    for (const it of orderItems) {
+      if (it.status === "void") continue;
+      const k = it.itemId || it.name.ar;
+      const row = m.get(k) ?? { label: it.name.ar, value: 0 };
+      row.value += it.qty;
+      m.set(k, row);
+    }
+    return [...m.entries()].map(([key, r]) => ({ key, ...r })).sort((a, b) => b.value - a.value).slice(0, 8);
+  }, [orderItems]);
+  const byCat = useMemo(() => {
+    const catOf = new Map(menuItems.map((i) => [i.id, i.categoryId]));
+    const name = new Map(menuCats.map((c) => [c.id, c.name.ar]));
+    const m = new Map<string, number>();
+    for (const it of orderItems) {
+      if (it.status === "void" || !it.itemId) continue;
+      const c = catOf.get(it.itemId);
+      if (c) m.set(c, (m.get(c) ?? 0) + it.qty * it.unitPrice);
+    }
+    return [...m.entries()].map(([k, v]) => ({ key: k, label: name.get(k) ?? "—", value: v }));
+  }, [orderItems, menuItems, menuCats]);
   const f = useStockFigures(cc);
   const may = useMay();
   const members = useLive("memberships").data.filter((m) => m.active);
-  const byCat = useMemo(() => {
-    const month = dayOf(new Date()).slice(0, 7);
-    const m = new Map<string, number>();
-    for (const b of s.done) if (b.day.slice(0, 7) === month) m.set(b.category, (m.get(b.category) ?? 0) + b.totalCost);
-    return [...m.entries()].map(([k, v]) => ({ key: k, label: categoryName(prod.categories, k).ar, value: v }));
-  }, [s.done, prod.categories]);
   const doors = [
     { to: "/stores/summary", area: "stores.summary", icon: <Warehouse />, title: "ملخص المخازن والفروع", sub: "قيمة المخزون، الحركات، الطلبات، النواقص" },
-    { to: "/manufacturing/summary", area: "mfg.summary", icon: <Factory />, title: "ملخص التصنيع", sub: "الانتاج، التكلفة، المنتجات، الشيفات، فرق الميزان" },
+    { to: "/recipes", area: "catalog.sale", icon: <BookOpenCheck />, title: "الوصفات والتكلفة", sub: "مكونات كل صنف وتكلفته ونسبة التكلفة" },
     { to: "/users/summary", area: "users.summary", icon: <Users />, title: "ملخص المستخدمين", sub: "الموظفين حسب الدور والفرع وآخر دخول" },
     ...(FINANCE_ON ? [{ to: "/finance", area: "finance.dashboard", icon: <Landmark />, title: "مؤشرات الحسابات", sub: "المبيعات، المصروفات، الأرباح، الخزينة" }] : []),
   ].filter((d) => may(d.area, "view") && screenAllowed(SCREEN_OF[d.area]));
-  const stock = useMemo(
-    () => prod.products.filter((p) => p.active).map((p) => ({ p, item: cc.itemById.get(p.stockItemId), qty: cc.viewOnHand(p.stockItemId) })).filter((x) => x.item).sort((a, b) => b.qty - a.qty),
-    [prod.products, cc],
-  );
-  const open = (k: "purchase" | "supply") => requests.filter((r) => r.kind === k && requestOpen(r)).length;
+  const openReq = (k: "purchase" | "supply") => requests.filter((r) => r.kind === k && requestOpen(r)).length;
+  const avg = s.paidToday.length ? Math.round(s.salesToday / s.paidToday.length) : 0;
   return (
     <div className="grid gap-5">
       <PageHeader icon={<BarChart3 />} title="الملخص" actions={<ViewBranchPicker />} />
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <StatTile index={0} icon={<Factory />} label="تشغيلات اليوم" value={<span className="num">{s.todays.length}</span>} sub={money(s.todays.reduce((a, b) => a + b.totalCost, 0))} />
-        <StatTile index={1} tone="brass" icon={<Wallet />} label="تكلفة انتاج الشهر" value={<span className="num">{money(s.monthCost)}</span>} />
-        <StatTile index={2} tone="info" icon={<ShoppingCart />} label="طلبات شراء قيد التنفيذ" value={<span className="num">{open("purchase")}</span>} sub={<span><Truck className="inline size-3.5" /> طلبات توريد قيد التنفيذ: {open("supply")}</span>} />
-        <StatTile index={3} tone={s.expiring ? "danger" : "ok"} icon={<AlarmClock />} label="تشغيلات تنتهي صلاحيتها خلال يوم" value={<span className="num">{s.expiring}</span>} />
+        <StatTile index={0} icon={<Wallet />} label="مبيعات اليوم" value={<span className="num">{money(s.salesToday)}</span>} sub={`${s.paidToday.length} فاتورة مدفوعة`} />
+        <StatTile index={1} tone="brass" icon={<Receipt />} label="طلبات اليوم" value={<span className="num">{s.live.length}</span>} sub={`متوسط الفاتورة ${money(avg)}`} />
+        <StatTile index={2} tone="info" icon={<Utensils />} label="فواتير مفتوحة" value={<span className="num">{s.open.length}</span>} sub={money(s.open.reduce((a, c) => a + c.total, 0))} />
+        <StatTile index={3} tone="info" icon={<ShoppingCart />} label="طلبات شراء قيد التنفيذ" value={<span className="num">{openReq("purchase")}</span>} sub={<span><Truck className="inline size-3.5" /> طلبات توريد قيد التنفيذ: {openReq("supply")}</span>} />
         <StatTile index={4} tone="brass" icon={<Warehouse />} label="قيمة المخزون" value={<span className="num">{money(f.total)}</span>} sub={`خامات ${money(f.rawValue)} · مصنعات ${money(f.madeValue)}`} />
         <StatTile index={5} tone={f.low.length ? "danger" : "ok"} icon={<AlertTriangle />} label="أصناف تحت الحد الأدنى" value={<span className="num">{f.low.length}</span>} sub={`خامات رصيدها صفر: ${f.empty}`} />
-        <StatTile index={6} tone="info" icon={<ChefHat />} label="المنتجات المصنعة" value={<span className="num">{prod.products.filter((p) => p.active).length}</span>} sub={`مواد خام: ${cc.raws.filter((r) => r.active).length}`} />
+        <StatTile index={6} tone="info" icon={<BookOpenCheck />} label="أصناف المنيو" value={<span className="num">{menuItems.filter((i) => i.active).length}</span>} sub={`مواد خام: ${cc.raws.filter((r) => r.active).length}`} />
         <StatTile index={7} icon={<Users />} label="الموظفين النشطين" value={<span className="num">{members.length}</span>} sub={`المخازن: ${cc.viewWarehouses.length} · الفروع: ${cc.branches.filter((b) => cc.inView(b.id)).length}`} />
       </div>
       <Card>
-        <CardHeader icon={<Factory />} title="انجاز الانتاج" subtitle="عدد التشغيلات، وتكلفتها عند الوقوف على العمود"
+        <CardHeader icon={<TrendingUp />} title="المبيعات" subtitle="صافي المبيعات المرحّلة في الحسابات، والقيمة عند الوقوف على العمود"
           action={<Segmented<Span> label="الفترة" size="sm" value={span} onChange={setSpan} options={SPAN_OPTIONS} />} />
-        <div className="px-5 pb-5"><BarChart data={data} ariaLabel="انجاز الانتاج" highlight={data[data.length - 1]?.key} /></div>
+        <div className="px-5 pb-5"><BarChart data={data} ariaLabel="المبيعات" highlight={data[data.length - 1]?.key} /></div>
       </Card>
       <div className="grid items-start gap-5 lg:grid-cols-2">
         <Card>
-          <CardHeader icon={<ChefHat />} title="انجاز شيف الانتاج اليومي" subtitle="تشغيلات كل شيف اليوم" />
+          <CardHeader icon={<TrendingUp />} title="الأكثر مبيعاً" subtitle="عدد القطع من أول الشهر" />
           <div className="px-5 pb-5">
-            {s.byChef.length ? <BarList rows={s.byChef.map(([id, c]) => ({ key: id, label: c.name, value: c.n }))} format={(v) => <span className="num">{v} تشغيلة</span>} /> : <p className="text-[14px] text-muted">لا توجد تشغيلات اليوم.</p>}
+            {top.length ? <BarList rows={top} format={(v) => <span className="num">{v} قطعة</span>} /> : <p className="text-[14px] text-muted">لا توجد مبيعات بعد.</p>}
           </div>
         </Card>
-        <Card>
-          <CardHeader icon={<Package />} title="كميات مخزن المنتجات" subtitle="الرصيد الحالي لكل منتج مصنع" />
-          <div className="px-5 pb-5">
-            {stock.length ? <BarList rows={stock.map(({ p, item, qty }) => ({ key: p.id, label: p.name.ar, value: toLine(qty, item!) }))} format={(v) => <span className="num">{num(v)}</span>} /> : <p className="text-[14px] text-muted">لا توجد منتجات مصنعة بعد.</p>}
-          </div>
-        </Card>
-        <DonutCard icon={<PieChart />} title="تكلفة الانتاج حسب الفئة" subtitle="الشهر الحالي" rows={byCat} format={money} empty="لا توجد تشغيلات هذا الشهر." />
+        <DonutCard icon={<PieChart />} title="المبيعات حسب القناة" subtitle="الشهر الحالي" rows={s.byChannel} format={money} empty="لا توجد فواتير مدفوعة هذا الشهر." />
+        <DonutCard icon={<PieChart />} title="المبيعات حسب الفئة" subtitle="الشهر الحالي" rows={byCat} format={money} empty="لا توجد مبيعات هذا الشهر." />
         <Card>
           <CardHeader icon={<Warehouse />} title="قيمة المخزون حسب المخزن" />
           <div className="px-5 pb-5"><Donut rows={f.byLoc} format={money} empty="لا يوجد رصيد في المخازن بعد." /></div>

@@ -39,7 +39,7 @@ export async function usedOf(db: Db, memberId: string): Promise<{ today: StaffRe
 }
 
 /**
- * بيع للموظف اتدفع بطريقة تانية غير حسابه (Saqr 2026-12-09): the staff price (meal + discount) was on the bill, so a used row
+ * بيع للموظف اتدفع بطريقة تانية غير حسابه: the staff price (meal + discount) was on the bill, so a used row
  * with amount 0 keeps the day's meal counted and the meal's cost on وجبات الموظفين. Nothing goes on his account or limit.
  * Skipped when the bill already has a used row (paid on his account).
  */

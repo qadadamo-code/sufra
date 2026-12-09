@@ -1,5 +1,5 @@
 /**
- * جهاز الموظف (Saqr 2026-12-04): فاتورة على حسابه مستنية موافقته. بتظهر على أي صفحة في البرنامج مع صوت كل 3 ثواني
+ * جهاز الموظف: فاتورة على حسابه مستنية موافقته. بتظهر على أي صفحة في البرنامج مع صوت كل 3 ثواني
  * (وإشعار على الموبايل لو مقفول)، فيها الأصناف والمبلغ والخصم والوجبة، ويوافق بالرقم السري بتاعه أو يرفض.
  */
 import { useEffect, useRef, useState } from "react";
@@ -43,7 +43,7 @@ export function StaffBuyPrompt() {
   const { staff, restaurant, branchId } = useSession();
   const me = staff?.id ?? "-";
   const livePending = useLive("staffRequests", { where: { kind: "request", memberId: me, status: "pending" } }, { enabled: !!staff }).data;
-  // أسرع (Saqr 2026-12-09 16:20): a light check every 2 s while the screen is on, besides the live update
+  // أسرع: a light check every 2 s while the screen is on, besides the live update
   const pdb = useDb();
   const [polled, setPolled] = useState<StaffRequest[] | null>(null);
   useEffect(() => {

@@ -9,7 +9,6 @@ import type { CSSProperties, ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { flushSync } from "react-dom";
 import type { MfgBatch, MfgBatchOutput } from "@/data/types";
-import { COST_CONTROL_ONLY } from "@/costControl";
 import { qrMatrix } from "@/lib/receipt/qr";
 
 export interface LabelSize {
@@ -83,12 +82,12 @@ const t2 = (iso: string) => new Date(iso).toLocaleTimeString("en-GB", { timeZone
 
 export type LabelBatch = Pick<MfgBatch, "number" | "madeAt" | "chefName" | "chefCode">;
 
-/** كود المسح: the link of the batch in سجل التشغيلات, so scanning the sticker opens the run it came from. */
+/** كود المسح: the batch number as a link into المخازن; a supply receipt reads it back (parseSticker) to count each sticker once. */
 export function batchLink(number: string, sticker?: { product: string; index: number }): string {
   const origin = typeof location === "undefined" ? "" : location.origin;
   // the product code and the sticker's number let a supply receipt count each sticker once (طلب توريد)
   const more = sticker ? `&p=${encodeURIComponent(sticker.product)}&s=${sticker.index}` : "";
-  return `${origin}${import.meta.env.BASE_URL}${COST_CONTROL_ONLY ? "manufacturing/log" : "production/batches"}?b=${encodeURIComponent(number)}${more}`;
+  return `${origin}${import.meta.env.BASE_URL}stores?b=${encodeURIComponent(number)}${more}`;
 }
 
 /** The lengths of a sticker: millimetres on screen, a share of the page on paper (`fit`), so it fills the label. */
@@ -98,7 +97,7 @@ export function stickerMm(size: LabelSize, fit?: boolean) {
 }
 /** The outer box of a sticker (white, black ink, the label's size, moved by the printer's shift on paper). */
 export function stickerBox(size: LabelSize, mm: (n: number) => string, fit?: boolean, shift?: LabelShift): CSSProperties {
-  return { ...(fit ? ({ "--lw": `min(100vw, ${Math.round((size.w * 100000) / size.h) / 1000}vh)` } as CSSProperties) : null), width: fit ? "var(--lw)" : `${size.w}mm`, height: fit ? `calc(var(--lw) * ${Math.round((size.h * 100000) / size.w) / 100000})` : `${size.h}mm`, boxSizing: "border-box", padding: `${mm(1.2)} ${mm(2)}`, ...(fit && shift && (shift.x || shift.y) ? { transform: `translate(calc(var(--lw) * ${Math.round((shift.x * 100000) / size.w) / 100000}), calc(var(--lw) * ${Math.round((shift.y * 100000) / size.w) / 100000}))` } : null), background: "#fff", color: "#000", fontFamily: "'Tajawal','IBM Plex Sans Arabic',system-ui,sans-serif", display: "flex", flexDirection: "column", overflow: "hidden" };
+  return { ...(fit ? ({ "--lw": `min(100vw, ${Math.round((size.w * 100000) / size.h) / 1000}vh)` } as CSSProperties) : null), width: fit ? "var(--lw)" : `${size.w}mm`, height: fit ? `calc(var(--lw) * ${Math.round((size.h * 100000) / size.w) / 100000})` : `${size.h}mm`, boxSizing: "border-box", padding: `${mm(1.2)} ${mm(2)}`, ...(fit && shift && (shift.x || shift.y) ? { transform: `translate(calc(var(--lw) * ${Math.round((shift.x * 100000) / size.w) / 100000}), calc(var(--lw) * ${Math.round((shift.y * 100000) / size.w) / 100000}))` } : null), background: "#fff", color: "#000", fontFamily: "'IBM Plex Sans Arabic',system-ui,sans-serif", display: "flex", flexDirection: "column", overflow: "hidden" };
 }
 
 /** Sized in millimetres; all type scales with the label height so the three sizes share one layout. */
@@ -121,7 +120,7 @@ export function BatchLabel({ batch, output, size, index, of, fit, shift, product
       style={stickerBox(size, mm, fit, shift)}
     >
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", borderBottom: `${mm(0.3)} solid #000`, paddingBottom: mm(0.5), gap: mm(1.5) }}>
-        <span dir="ltr" style={{ fontSize: mm(3), fontWeight: 800, letterSpacing: "0.1em", lineHeight: 1.1 }}>WESTEROS</span>
+        <span dir="ltr" style={{ fontSize: mm(3), fontWeight: 800, letterSpacing: "0.1em", lineHeight: 1.1 }}>SUFRA</span>
         <span style={{ fontSize: mm(2.9), fontWeight: 800, lineHeight: 1.1, whiteSpace: "nowrap" }}>{TEMP[output.storageTemp]}{output.storageMethod ? ` · ${output.storageMethod}` : ""}</span>
       </div>
       <div style={{ fontSize: mm(4.3), fontWeight: 800, lineHeight: 1.15, margin: `${mm(0.6)} 0 ${mm(0.4)}`, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{output.name.ar}</div>

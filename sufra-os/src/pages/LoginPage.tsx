@@ -5,7 +5,7 @@ import { ArrowLeft, ArrowRight, Eye, EyeOff, Grid3x3, Mail, Lock as LockIcon, Pe
 import { useSession } from "@/auth/session";
 import { ROLE_LABEL } from "@/auth/roles";
 import { useRepo } from "@/data/hooks";
-import { WESTEROS_PASSWORD as DEMO_PASSWORD, WESTEROS_STAFF as DEMO_STAFF } from "@/data/westeros/staff";
+import { DEMO_PASSWORD, DEMO_STAFF } from "@/data/demoStaff";
 import { useT } from "@/i18n/i18n";
 import { homeFor } from "@/modules/registry";
 import { lastScreenOf } from "@/auth/lastScreen";
@@ -196,9 +196,9 @@ function TicketPreview() {
   const { L } = useT();
   const reduced = useReduced();
   const lines = [
-    [L("٢× ستارك بيف برجر", "2× Stark beef burger"), L("جاهز", "Ready"), "ok"],
-    [L("١× ساندويش كولونيل", "1× Colonel sandwich"), L("بيتعمل", "Preparing"), "warn"],
-    [L("٣× تشيز فرايز", "3× Cheese fries"), L("اتقدّم", "Served"), "muted"],
+    [L("٢× كفتة مشوية", "2× Grilled kofta"), L("جاهز", "Ready"), "ok"],
+    [L("١× ملوخية بالفراخ", "1× Molokhia"), L("بيتعمل", "Preparing"), "warn"],
+    [L("٣× ليمون نعناع", "3× Lemon mint"), L("اتقدّم", "Served"), "muted"],
   ] as const;
   return (
     <motion.div

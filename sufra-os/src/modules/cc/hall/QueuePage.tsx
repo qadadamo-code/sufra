@@ -1,5 +1,5 @@
 /**
- * شاشة الاستدعاء (كيو) /queue (Saqr 2026-11-29): a smart TV in the hall. Today's dine-in orders of the branch in two
+ * شاشة الاستدعاء (كيو) /queue: a smart TV in the hall. Today's dine-in orders of the branch in two
  * columns, preparing and ready, with the expected minutes; a sound when one turns ready; meal photos and the
  * restaurant's info from اعدادات التشغيل > الصالة. One order number across every screen.
  */

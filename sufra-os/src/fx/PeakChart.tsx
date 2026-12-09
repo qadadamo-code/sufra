@@ -1,4 +1,4 @@
-// Adapted for Westeros from the 21st.dev component "Peak Chart (Louis Studios)".
+// Adapted for Sufra from the 21st.dev component "Peak Chart (Louis Studios)".
 // Peak Chart by Louis Studios.
 // 200 more hand-made React components at https://studios.lou15.com/?ref=21st-code
 

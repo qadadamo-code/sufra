@@ -1,4 +1,4 @@
-/** خدمة التوصيل: جوه اعدادات التشغيل > التوصيل من 2026-11-29 (Saqr). The old /delivery link opens that tab. */
+/** خدمة التوصيل: جوه اعدادات التشغيل > التوصيل من 2026-11-29. The old /delivery link opens that tab. */
 import { Navigate } from "react-router-dom";
 import { AreaGate, useArea } from "../useAccess";
 import DeliveryList from "./DeliveryList";

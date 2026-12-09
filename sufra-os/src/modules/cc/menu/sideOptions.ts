@@ -1,5 +1,5 @@
 /**
- * الخيارات الجانبية (Mohammed 2026-11-23): the one place an option's name (Arabic and English), price and availability are
+ * الخيارات الجانبية: the one place an option's name (Arabic and English), price and availability are
  * set. A group on an item only picks options from this list and sets how many times each may be picked; it cannot change
  * the price. An option may stand for a menu item (a burger chosen inside a box) so that item's sales count it.
  */
@@ -11,7 +11,7 @@ import { norm } from "./bonbell";
 
 export type SideOpt = NonNullable<MfgLists["sideOptions"]>[number];
 
-/** الإضافات لكل فرع (Saqr 2026-11-28): the branch's own side options; the main branch (or no branch) keeps the main list */
+/** الإضافات لكل فرع: the branch's own side options; the main branch (or no branch) keeps the main list */
 export const sideOptionsOf = (lists: Pick<MfgLists, "sideOptions" | "sideOptionsByBranch"> | null | undefined, branchId: string | null, main: string | null): SideOpt[] =>
   (branchId && branchId !== main ? lists?.sideOptionsByBranch?.[branchId] : undefined) ?? lists?.sideOptions ?? [];
 /** the lists with the branch's side options replaced */
@@ -25,7 +25,7 @@ export const allSideOptions = (lists: Pick<MfgLists, "sideOptions" | "sideOption
 };
 
 export type OptPart = { itemId: string; qty: number };
-/** مكونات الخيار (Saqr 2026-12-03): the menu items inside an option and how many of each; an option set before that is its one item */
+/** مكونات الخيار: the menu items inside an option and how many of each; an option set before that is its one item */
 export const partsOf = (o: Pick<SideOpt, "parts" | "menuItemId">): OptPart[] =>
   o.parts?.length ? o.parts.filter((p) => p.itemId && p.qty > 0) : o.menuItemId ? [{ itemId: o.menuItemId, qty: 1 }] : [];
 /** modifier id → the parts of its side option, for options whose parts were set (stock deduction and sales counts) */
@@ -46,7 +46,7 @@ export const modFieldsOf = (o: SideOpt) => ({
 });
 
 /**
- * سعر الإضافة حسب قناة البيع (Saqr 2026-12-04): the modifiers with the price of the channel's level (2 or 3) from their side
+ * سعر الإضافة حسب قناة البيع: the modifiers with the price of the channel's level (2 or 3) from their side
  * option in this branch's list; a level with no price keeps price 1.
  */
 export function modsAtLevel<M extends Pick<Modifier, "price" | "sideOptionId">>(lists: Pick<MfgLists, "sideOptions" | "sideOptionsByBranch"> | null | undefined, branchId: string | null, mods: M[], level: number): M[] {

@@ -218,7 +218,7 @@ export function SettleDialog({ fin, fromId, mode: mode0, month: month0, onClose,
   const net = useMemo(() => netByCode(fin.accounts, fin.entries, {}), [fin.accounts, fin.entries]);
   const feeOf = (id: string) => { const a = fin.byId.get(id); const key = a && a.code.startsWith((fin.settings.links["aggregator.talabat"] ?? "x").slice(0, 4)) ? "exp.talabat" : "exp.bankfees"; return fin.accounts.find((x) => x.code === fin.settings.links[key])?.id ?? ""; };
   const [d, setD] = useState({ fromId: fromId ?? "", toId: money.find((a) => a.kind === "bank")?.id ?? money[0]?.id ?? "", date: today(), received: "", commission: "", vat: "14", feeId: fromId ? feeOf(fromId) : "", ref: "", note: "", branchId: fin.branchId ?? "", month: month0 ?? today().slice(0, 7), other: "", otherId: "", statement: "" });
-  // طلبات (Saqr 2026-12-04): دفعة تحت الحساب خلال الشهر، وإقفال الشهر من الملخص الشهري
+  // طلبات: دفعة تحت الحساب خلال الشهر، وإقفال الشهر من الملخص الشهري
   const [mode, setMode] = useState<SettleMode>(mode0 ?? "any");
   const docs = useLive("finDocs", { where: { kind: SETTLEMENT } }).data;
   const monthRow = useMemo(() => (d.fromId && d.month ? deliveryRecon(d.fromId, fin.entries, docs).find((r) => r.month === d.month) ?? null : null), [d.fromId, d.month, fin.entries, docs]);

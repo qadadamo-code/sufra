@@ -25,7 +25,7 @@ export function OpenShiftDialog({ open, onClose, device, onOpened }: { open: boo
   useEffect(() => {
     if (open) setFloat(major(500));
   }, [open]);
-  // الدرج بيتفتح بزر «افتح الصندوق» مش أوتوماتيك (Saqr 2026-12-07)
+  // الدرج بيتفتح بزر «افتح الصندوق» مش أوتوماتيك
   const kick = () => void openCashDrawer(db, setup, staff?.id ?? null).catch(() => undefined);
   const go = async () => {
     setBusy(true);

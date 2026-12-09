@@ -105,7 +105,7 @@ export function GroupDialog({ item, group, mods, onClose, onCreated }: { item: M
                 <div className="pb-2 text-[13px]"><span className="block text-[12px] text-muted">السعر</span><span className="num font-semibold">{o ? o.price : "—"}</span>{o?.available === false ? <span className="block text-[11.5px] text-danger">مش متاح</span> : null}</div>
                 <Input label="أقل عدد" inputMode="numeric" className="num" dir="ltr" value={r.minQty} onChange={(e) => setRow(i, { minQty: e.target.value })} />
                 <Input label="أكتر عدد" inputMode="numeric" className="num" dir="ltr" value={r.maxQty} onChange={(e) => setRow(i, { maxQty: e.target.value })} />
-                {/* خيار تلقائي: بيتعلّم لوحده عند الكاشير (Saqr 2026-12-02) */}
+                {/* خيار تلقائي: بيتعلّم لوحده عند الكاشير */}
                 <div className="pb-1"><Switch checked={r.isDefault} onChange={(v) => setRows((x) => x.map((y, j) => (j === i ? { ...y, isDefault: v } : !f.multi && v ? { ...y, isDefault: false } : y)))} label="تلقائي" /></div>
                 <IconButton label="شيل الخيار" onClick={() => setRows((x) => (x.length > 1 ? x.filter((_, j) => j !== i) : [blankRow()]))}><Trash2 /></IconButton>
               </div>

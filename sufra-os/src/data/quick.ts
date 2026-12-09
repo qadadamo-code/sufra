@@ -1,6 +1,6 @@
 /**
  * Reads of rows that rarely change (settings, the VAT-exempt menu items, operations settings) kept for a short while,
- * so a cashier tap doesn't wait for the same answer again on every line (Saqr 2026-12-07: faster cashier).
+ * so a cashier tap doesn't wait for the same answer again on every line.
  */
 import type { Db } from "./hooks";
 import type { Query } from "./repo";

@@ -81,7 +81,7 @@ function NewEmployee({ hrx, onClose, onDone }: { hrx: Hrx; onClose: () => void; 
     if (!role) return toast({ tone: "error", title: "اختر الدور أو وظيفة مربوطة بدور" });
     setBusy(true);
     try {
-      const m = await db.insert("memberships", { name: v.name.trim(), phone: v.phone.trim() || null, email: null, branchIds: v.branchId ? [v.branchId] : [], userId: null, role: role.role, color: "#F8BB18", hasPin: false, active: true, lastSeenAt: null } as never);
+      const m = await db.insert("memberships", { name: v.name.trim(), phone: v.phone.trim() || null, email: null, branchIds: v.branchId ? [v.branchId] : [], userId: null, role: role.role, color: "#0d5a53", hasPin: false, active: true, lastSeenAt: null } as never);
       await db.insert("staffProfiles", { membershipId: m.id, nationalId: null, birthDate: null, address: null, hireDate: v.hireDate, contractType: "probation", position: { ar: job?.name ?? "", en: "" }, deviceUserId: null, emergencyContact: null, notes: "", photoUrl: null, nationality: "EG", contractEnd: null, station: null, foodHandler: true, documents: [], weeklyOff: [5], terminatedAt: null, terminationReason: null } as never);
       await setRole(db, hrx, m as never, role.id);
       await saveDoc(db, null, { kind: K.file, memberId: m.id, name: v.name.trim(), branchId: v.branchId || null, status: "probation", data: { ...fileOf(null), jobId: v.jobId || null, departmentId: v.departmentId || (job ? hrx.jobData(job).departmentId : null), managerId: v.managerId || null, phone: v.phone.trim(), probationEnd: addDays(v.hireDate, hrx.settings.probationDays), empStatus: "probation" } as unknown as Record<string, unknown> });

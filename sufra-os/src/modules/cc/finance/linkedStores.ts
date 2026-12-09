@@ -1,5 +1,5 @@
 /**
- * الصنف المربوط بمخزن في الربط الخاص (Saqr 2026-12-09): a stock rule that sends an item (or its category) to a
+ * الصنف المربوط بمخزن في الربط الخاص: a stock rule that sends an item (or its category) to a
  * warehouse's own account ties the item to that warehouse. Every screen that stores the item (manufacturing, purchase
  * invoices, receiving, transfers) then picks it by itself and offers no other warehouse.
  */

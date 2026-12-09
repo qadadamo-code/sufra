@@ -55,7 +55,8 @@ export function makeIndex(points: MapPoint[]) {
 export const toneColor = (t?: MapPoint["tone"]) => (t === "offer" || t === "courier" ? "var(--sf-brass)" : t === "closed" ? "var(--sf-muted)" : "var(--sf-primary)");
 
 /** Hotels get their own pin colour (like Google's pink lodging pins), in the Sufra palette. */
-const kindColor = (p: MapPoint) => (p.kind === "hotel" ? "var(--sf-hotel, #7a4e9c)" : toneColor(p.tone));
+// category colour stays constant (like Google); an offer adds a brass dot, closed places go grey
+const kindColor = (p: MapPoint) => (p.kind === "hotel" ? "var(--sf-hotel, #7a4e9c)" : p.kind && p.tone === "offer" ? "var(--sf-primary)" : toneColor(p.tone));
 /** Category glyphs (Lucide-style, 12 px, drawn inside the pin head at 8,8.5). */
 const GLYPH: Record<string, string> = {
   // fork & knife

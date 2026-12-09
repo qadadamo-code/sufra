@@ -1,8 +1,8 @@
 /**
- * شاشة الكاشير (Saqr 2026-11-26): small chips next to «المغلقة», one per order in the kitchen now, with its number and
+ * شاشة الكاشير: small chips next to «المغلقة», one per order in the kitchen now, with its number and
  * the time left (or جاهز), coloured by whether its check is still open or already paid. An open one opens on tap.
  * A soft order bell rings when an order turns ready, and tapping a ready chip marks it handed to the customer (served),
- * so it leaves the strip (Saqr 2026-11-26).
+ * so it leaves the strip.
  */
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useSession } from "@/auth/session";

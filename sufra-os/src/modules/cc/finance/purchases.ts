@@ -18,7 +18,7 @@ export interface SupplierData {
   withholdBp: number;
   /** the supplier's own account under الموردون */
   accountId: string;
-  /** يقبل آجل: false = cash only, purchase invoices and expenses on its account can't be on credit (Saqr 12-09) */
+  /** يقبل آجل: false = cash only, purchase invoices and expenses on its account can't be on credit */
   credit?: boolean;
 }
 export const NO_CREDIT_WHY = "المورد ده مش بيقبل آجل (من تعريف المورد)، الدفع نقدي بس";
@@ -45,7 +45,7 @@ export interface PurchaseData {
   payment: "credit" | "cash";
   /** cash purchase: the till or bank that paid */
   moneyId: string | null;
-  /** أكتر من طريقة دفع (Saqr 2026-12-09): these tills/banks pay part; the main way (the till above, or the supplier on credit) the rest */
+  /** أكتر من طريقة دفع: these tills/banks pay part; the main way (the till above, or the supplier on credit) the rest */
   splits?: PaySplit[];
   lines: PurchaseLine[];
   /** off the whole invoice, before VAT */

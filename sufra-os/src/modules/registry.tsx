@@ -20,21 +20,46 @@
 import type { ModuleDef } from "./types";
 import { ROLE_HOME, type Role } from "@/auth/roles";
 import { can } from "@/auth/permissions";
-import { COST_CONTROL_ONLY } from "@/costControl";
 import { screenAllowed } from "./screens";
 
 // ops/* holds several modules (cameras, radio, support, alerts) under one folder
 const found = import.meta.glob<{ default: ModuleDef }>(["./*/module.tsx", "./ops/*/module.tsx", "./cc/*/module.tsx"], { eager: true });
 
-// the Cost Control version shows only its own modules; the full system (the backup) shows everything else
-const inVersion = (file: string) => file.startsWith("./cc/") === COST_CONTROL_ONLY;
+/**
+ * Sufra = the Cost Control system + the Sufra modules it does not replace. One module per job, so the nav never shows
+ * two entries for the same thing. Every cc module ships (manufacturing screens were not carried over); a classic Sufra
+ * module ships only when it is listed here.
+ *
+ *   job                       winner                  classic module left out
+ *   cashier                   cc-pos (/pos)           pos
+ *   menu + notes/modifiers    cc-menu (/menu)         menu
+ *   orders                    cc-orders (/orders)     orders
+ *   kitchen screen            cc-kitchen (/kitchen)   kitchen
+ *   waiter                    cc-waiter (/waiter)     waiter
+ *   finance (الحسابات)        cc-finance (/finance)   accounting
+ *   dashboard (الملخص)        cc-summary (/summary)   overview
+ *   stores & purchasing       cc-stores (/stores)     inventory
+ *   HR / staff                cc-hr (/hr), cc-users   staff
+ *   my page                   cc-me (/me)             hr ("me")
+ *   radio / walkie-talkie     cc-talk + cc-radio      ops/radio
+ *   rider app                 cc-driver (/driver)     delivery's /driver route (dropped from that module)
+ *   floor plan (live+layout)  floor (/floor)          cc-floor (the same FloorPage without a nav entry)
+ */
+export const SUFRA_CLASSIC_MODULES = [
+  "floor", "reservations", "delivery", "guest", "customers", "marketing", "messaging", "payments", "reports", "settings",
+  "checklists", "platform", "cameras", "support", "alerts", "help", "desk",
+] as const;
+const CC_LEFT_OUT = new Set(["cc-floor"]);
+const inVersion = (file: string, id: string) =>
+  file.startsWith("./cc/") ? !CC_LEFT_OUT.has(id) : (SUFRA_CLASSIC_MODULES as readonly string[]).includes(id);
 
 export const modules: ModuleDef[] = Object.entries(found)
-  .filter(([file]) => inVersion(file))
   .map(([file, m]) => {
     if (!m.default?.id) throw new Error(`${file} must default-export defineModule({...})`);
-    return m.default;
+    return [file, m.default] as const;
   })
+  .filter(([file, m]) => inVersion(file, m.id))
+  .map(([, m]) => m)
   .filter((m) => !m.hidden)
   .sort((a, b) => (a.nav?.order ?? 999) - (b.nav?.order ?? 999));
 
@@ -63,7 +88,7 @@ export function homeFor(role: Role | null): string {
   const fallback = ROLE_HOME[role];
   const target = modules.find((m) => m.nav?.path === fallback);
   if (target && allowed(target, role)) return fallback;
-  return visibleModules(role)[0]?.nav?.path ?? (COST_CONTROL_ONLY ? "/summary" : "/overview");
+  return visibleModules(role)[0]?.nav?.path ?? "/summary";
 }
 
 export type { ModuleDef };

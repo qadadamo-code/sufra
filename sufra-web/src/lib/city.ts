@@ -1,6 +1,6 @@
 /**
  * The city the visitor is browsing (القاهرة / الجيزة / الإسكندرية). Remembered in this browser only (a per-viewer
- * convenience); without a choice it follows where distances are measured from (GPS fix, home or chosen area).
+ * convenience); without a choice it is the city of the visitor's live GPS fix, else Cairo.
  * Picking a city as a guest also moves the "distances from" area into that city, so distances stay meaningful;
  * a real GPS fix is never overridden.
  */
@@ -42,7 +42,8 @@ export function setCity(id: CityId) {
   ls.forEach((l) => l());
 }
 
-export function useCity(fallbackAreaId: string): CityId {
+/** The chosen city; without a choice: the city of a live GPS fix, else Cairo. */
+export function useCity(fallbackAreaId: string, fromGps = getLocation().active): CityId {
   const c = useSyncExternalStore(
     (l) => {
       ls.add(l);
@@ -51,5 +52,5 @@ export function useCity(fallbackAreaId: string): CityId {
     () => chosen,
     () => chosen,
   );
-  return c ?? areaById[fallbackAreaId]?.city ?? "cairo";
+  return c ?? (fromGps ? (areaById[fallbackAreaId]?.city ?? "cairo") : "cairo");
 }

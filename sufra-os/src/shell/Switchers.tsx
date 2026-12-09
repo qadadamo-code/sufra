@@ -9,7 +9,7 @@ export function RestaurantSwitcher({ collapsed }: { collapsed?: boolean }) {
   const s = useSession();
   const { t, loc } = useT();
   const branch = useBranch();
-  // كل الفروع (Saqr 2026-11-24): a user of more than one branch starts on all of them; the working branch for the
+  // كل الفروع: a user of more than one branch starts on all of them; the working branch for the
   // cashier and kitchen stays a real (non-central) branch underneath
   const v = useViewBranch();
   const allOpt = !v.locked && s.branches.length > 1;

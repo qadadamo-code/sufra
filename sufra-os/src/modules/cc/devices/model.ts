@@ -1,5 +1,5 @@
 /**
- * أجهزة الكاشير والكول سنتر (Saqr 2026-12-04): كل جهاز بيطلب يتسجل باسم، والمدير بيوافق من اعدادات التشغيل > الكاشير.
+ * أجهزة الكاشير والكول سنتر: كل جهاز بيطلب يتسجل باسم، والمدير بيوافق من اعدادات التشغيل > الكاشير.
  * كل جهاز له فرع ونوع: كاشير رئيسي (دفع ووردية ودرج وفواتير)، مساعد إدخال طلبات (طلبات وإرسال للمطبخ بس)، أو كول سنتر.
  * الجهاز بيتعرف بكود ثابت محفوظ عليه، واسمه بيتسجل على كل طلب.
  */
@@ -23,11 +23,11 @@ export const DEVICE_KINDS: { value: DeviceKind; label: string; note: string }[] 
   { value: "host", label: "شاشة الهوست", note: "استقبال الزباين والحجوزات وتوزيع الترابيزات" },
   { value: "services", label: "شاشة الخدمات", note: "نداءات الترابيزات وطلبات الخدمة في الصالة" },
 ];
-/** the kinds each tab of اعدادات التشغيل lists (Saqr 2026-12-08) */
+/** the kinds each tab of اعدادات التشغيل lists */
 export const HALL_KINDS: DeviceKind[] = ["captain", "host", "services"];
 /** devices that print customer receipts on a printer of their own */
 export const PRINTS_RECEIPTS: DeviceKind[] = ["main", "entry", "kiosk", "callcenter"];
-/** the kinds each settings section manages (Saqr 2026-12-04 19:03) */
+/** the kinds each settings section manages */
 export const CASHIER_KINDS: DeviceKind[] = ["main", "entry"];
 const KINDS = DEVICE_KINDS.map((k) => k.value);
 export const kindLabel = (k: DeviceKind) => DEVICE_KINDS.find((x) => x.value === k)?.label ?? k;
@@ -44,7 +44,7 @@ export interface DeviceData {
   approvedAt?: string;
   /** جهاز المطبخ التفاعلي: الشيف بيتعامل منه (جاهز، خلصان…)؛ أجهزة المطبخ التانية للعرض بس */
   interactive?: boolean;
-  /** طابعة الفواتير بتاعة الجهاز ده (Saqr 2026-12-08): a printer of the device's branch */
+  /** طابعة الفواتير بتاعة الجهاز ده: a printer of the device's branch */
   printerId?: string | null;
   /** اتعرف من اعدادات التشغيل ولسه ما فيش جهاز اختاره */
   unbound?: boolean;
@@ -57,8 +57,8 @@ export const deviceOf = (r: StaffRequest): DeviceData => {
 };
 
 /* ── this device ── */
-const ID_KEY = "westeros.pos.deviceId";
-const NAME_KEY = "westeros.pos.deviceName";
+const ID_KEY = "sufra.pos.deviceId";
+const NAME_KEY = "sufra.pos.deviceName";
 /** the device's fixed id (the row's id once it asked to register) */
 export const thisDeviceId = () => {
   let id = loadRaw(ID_KEY);
@@ -111,7 +111,7 @@ export function renewDeviceId(): string {
 /**
  * the device asks to be registered; a manager's own request is approved at once.
  * `old` = this device's row whatever its status (a deleted device keeps a cancelled row): only a manager may change it,
- * anyone else asks again under a new id (Saqr 2026-12-06: re-registering a deleted device failed).
+ * anyone else asks again under a new id.
  * Returns renewed = true when the device got a new id (the screen reloads to pick it up).
  */
 export async function askRegister(db: Db, x: { id: string; name: string; kind: DeviceKind; branchId: string | null; who: string; approve: boolean; rows: StaffRequest[]; currentCode: string; old?: StaffRequest | null }) {
@@ -127,13 +127,13 @@ export async function askRegister(db: Db, x: { id: string; name: string; kind: D
   return { renewed: id !== x.id };
 }
 
-/** merges onto the row as it is now, so a screen holding an older copy never undoes another change (Saqr 2026-12-09) */
+/** merges onto the row as it is now, so a screen holding an older copy never undoes another change */
 export const setDevice = async (db: Db, r: StaffRequest, patch: Partial<DeviceData>, extra: Partial<Pick<StaffRequest, "status" | "branchId">> = {}) => {
   const now = (await db.get("staffRequests", r.id).catch(() => null)) ?? r;
   return db.update("staffRequests", r.id, { ...extra, data: { ...now.data, ...patch } });
 };
 
-/** a device defined from اعدادات التشغيل (Saqr 2026-12-08): the real machine picks it from the list when it first opens */
+/** a device defined from اعدادات التشغيل: the real machine picks it from the list when it first opens */
 export async function defineDevice(db: Db, x: { name: string; kind: DeviceKind; branchId: string | null; who: string; rows: StaffRequest[]; extra?: Partial<DeviceData> }) {
   const data: DeviceData = { name: x.name.trim(), deviceKind: x.kind, code: x.kind === "main" ? nextCode(x.rows) : null, askedBy: x.who, approvedBy: x.who, approvedAt: nowIso(), unbound: true, ...(x.extra ?? {}) };
   return db.insert("staffRequests", { id: uuid(), kind: "device", memberId: null, checkId: null, branchId: x.branchId, status: "active", amount: 0, data: data as unknown as Record<string, unknown>, createdBy: db.actorId });

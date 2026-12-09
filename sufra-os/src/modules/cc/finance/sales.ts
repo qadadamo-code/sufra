@@ -186,7 +186,7 @@ export async function cancelDoc(db: Db, id: string, actor: Actor, today: string)
 /* ───────── التسويات: ما حصلناه فعلا من طلبات أو الفيزا أو المحافظ ───────── */
 export interface SettlementInput {
   fromId: string; toId: string; date: string; received: Units; commission: Units; commissionVat: Units; feeId: string; ref: string; note: string; branchId: string | null; periodFrom?: string; periodTo?: string;
-  /** طلبات (Saqr 2026-12-04): «payment» = دفعة تحت الحساب خلال الشهر، «close» = إقفال الشهر من الملخص الشهري */
+  /** طلبات: «payment» = دفعة تحت الحساب خلال الشهر، «close» = إقفال الشهر من الملخص الشهري */
   mode?: "payment" | "close";
   /** إقفال الشهر: خصومات تانية في الملخص (مرتجعات، تعويضات، تسويق) وحسابها */
   other?: Units; otherId?: string;

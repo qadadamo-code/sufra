@@ -50,10 +50,12 @@ select pg_temp.act('bbbbbbbb-0000-4000-8000-0000000000a2') \g /dev/null
 set role authenticated;
 insert into radio_clips (restaurant_id, channel, from_id, from_name, text) values ('bbbbbbbb-0000-4000-8000-000000000001', 'delivery', 'bbbbbbbb-0000-4000-8000-0000000000b2', 'Rider', 'وصلت');
 do $$ begin
-  begin insert into radio_clips (restaurant_id, channel, from_id, text) values ('bbbbbbbb-0000-4000-8000-000000000001', 'managers', 'bbbbbbbb-0000-4000-8000-0000000000b2', 'x'); raise exception 'rider talked on managers';
+  -- 0059: staff share the restaurant's linked device and switch by PIN, so who may talk to whom is the app's rule
+  -- (mfg_settings.lists.radio); the database refuses a sender who is not an active member, and unknown channels
+  begin insert into radio_clips (restaurant_id, channel, from_id, text) values ('bbbbbbbb-0000-4000-8000-000000000001', 'all', '00000000-0000-4000-8000-00000000dead', 'x'); raise exception 'stranger talked';
   exception when insufficient_privilege then null; end;
-  begin insert into radio_clips (restaurant_id, channel, from_id, text) values ('bbbbbbbb-0000-4000-8000-000000000001', 'all', 'bbbbbbbb-0000-4000-8000-0000000000b1', 'x'); raise exception 'spoofed sender';
-  exception when insufficient_privilege then null; end;
+  begin insert into radio_clips (restaurant_id, channel, from_id, text) values ('bbbbbbbb-0000-4000-8000-000000000001', 'nowhere', 'bbbbbbbb-0000-4000-8000-0000000000b2', 'x'); raise exception 'unknown channel accepted';
+  exception when check_violation then null; end;
   begin perform 1 from support_tickets where kind = 'guest'; assert not found, 'rider sees guest tickets';
   end;
 end $$;
@@ -63,7 +65,8 @@ reset role;
 select pg_temp.act('bbbbbbbb-0000-4000-8000-0000000000a3') \g /dev/null
 set role authenticated;
 do $$ begin
-  assert (select count(*) from radio_clips) = 0, 'cook hears neither delivery nor the dm';
+  -- 0059: the clip log is read by every member of the restaurant (shared devices); the app shows each employee only their channels
+  assert (select count(*) from radio_clips) = 2, 'members read the clip log';
   assert (select count(*) from support_tickets) = 0, 'cook sees no tickets';
 end $$;
 reset role;

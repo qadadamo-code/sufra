@@ -1,4 +1,4 @@
--- Westeros OS — مهام الموظفين بصورة عند الانتهاء (Saqr 2026-12-02).
+-- Sufra OS — مهام الموظفين بصورة عند الانتهاء (Saqr 2026-12-02).
 --   staff_task_log.photo   صورة نتيجة المهمة (مسار في bucket "task-photos" أو فاضي)
 --   bucket "task-photos"   خاص: أعضاء المطعم بس يرفعوا ويشوفوا (<restaurant_id>/<uuid>.jpg)
 -- Adds a column with a default and a bucket: no existing row changes.

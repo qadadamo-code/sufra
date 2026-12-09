@@ -1,5 +1,5 @@
 /**
- * صوت مباشر زي اللاسلكي (Saqr 2026-12-03): while the button is held the voice streams to the listeners in small
+ * صوت مباشر زي اللاسلكي: while the button is held the voice streams to the listeners in small
  * pieces (8 kHz, μ-law, one packet about every 160 ms, through the same Realtime channel as "on air"), so they hear it
  * as it is spoken. The full clip is still stored when the button is released, for the chat history; a listener who
  * heard it live does not hear it again. No extra service or cost.

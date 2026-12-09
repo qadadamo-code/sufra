@@ -76,7 +76,7 @@ export function Select({ label, hint, error, options, size = "md", className, id
       const left = Math.min(Math.max(8, rtl() ? r.right - width : r.left), vw - width - 8);
       setPos({ left, width, maxHeight: Math.max(160, Math.min(380, up ? above : below)), ...(up ? { bottom: vh - r.top + 6 } : { top: r.bottom + 6 }) });
     };
-    // scrolling the list itself must not move the panel (it used to snap the list back to the chosen row, Saqr 2026-12-02)
+    // scrolling the list itself must not move the panel
     const onScroll = (e: Event) => {
       if (panel.current && e.target instanceof Node && panel.current.contains(e.target)) return;
       place();

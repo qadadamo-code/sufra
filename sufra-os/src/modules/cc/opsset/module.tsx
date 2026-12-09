@@ -2,7 +2,7 @@ import { lazy } from "react";
 import { SlidersHorizontal } from "lucide-react";
 import { defineModule } from "../../types";
 
-/** اعدادات التشغيل (Saqr 2026-11-25): printers, receipt and kitchen-ticket design, print station, per branch. Under التشغيل. */
+/** اعدادات التشغيل: printers, receipt and kitchen-ticket design, print station, per branch. Under التشغيل. */
 export default defineModule({
   id: "cc-opsset",
   status: "ready",

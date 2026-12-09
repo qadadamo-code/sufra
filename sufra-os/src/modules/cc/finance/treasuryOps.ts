@@ -13,7 +13,7 @@ import { BANK_RECON, CASH_COUNT, monthEnd, nextVoucherNo, PREPAID, prepaidDue, V
 export async function saveVoucher(db: Db, v: VoucherInput, actor: Actor): Promise<FinEntry> {
   const problem = voucherProblem(v);
   if (problem) throw new JournalError(problem);
-  // مصروف آجل على حساب مورد نقدي بس: ممنوع (Saqr 12-09)
+  // مصروف آجل على حساب مورد نقدي بس: ممنوع
   if (v.type === "expense" && v.creditId) {
     const a = await db.get("finAccounts", v.creditId);
     const s = a?.linkType === SUPPLIER_LINK && a.linkId ? await db.get("finDocs", a.linkId) : null;
@@ -67,7 +67,7 @@ export async function ensureBranchTills(db: Db): Promise<number> {
 }
 
 /**
- * حسابات الفرع الجديد (Saqr 2026-12-02): خزنة باسم الفرع تحت خزائن الفروع، وعهدة كاشير باسم الفرع تحت عهد الكاشير.
+ * حسابات الفرع الجديد: خزنة باسم الفرع تحت خزائن الفروع، وعهدة كاشير باسم الفرع تحت عهد الكاشير.
  * الإيرادات والمصروفات بتفضل حسابات موحدة والفرع بيتسجل على القيد. اللي موجود ما بيتكررش.
  */
 export async function ensureBranchAccounts(db: Db, b: { id: string; name: { ar: string } }): Promise<string[]> {

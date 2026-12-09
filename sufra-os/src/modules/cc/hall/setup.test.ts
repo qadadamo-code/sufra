@@ -27,7 +27,7 @@ describe("hall setup", () => {
   });
 });
 
-describe("مهام الموظفين والطباعة (Saqr 2026-11-29)", () => {
+describe("مهام الموظفين والطباعة", () => {
   it("taskActive wraps past midnight", () => {
     const at = (h: number) => new Date(2026, 10, 30, h, 0);
     expect(taskActive({ from: "10:00", to: "18:00" }, at(12))).toBe(true);

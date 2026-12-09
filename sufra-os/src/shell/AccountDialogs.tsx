@@ -1,5 +1,5 @@
 /**
- * From the user menu, for every user (Saqr 2026-11-24): change your own PIN (type the current one first), and pick
+ * From the user menu, for every user: change your own PIN (type the current one first), and pick
  * after how long this device locks its screen when nobody touches it.
  */
 import { useState } from "react";

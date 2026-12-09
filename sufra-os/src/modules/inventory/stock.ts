@@ -54,7 +54,7 @@ export async function applyMoves(db: Db, moves: MoveInput[], cache?: { items?: M
   const touched = new Set<string>();
   const out: StockMove[] = [];
   const at0 = nowIso();
-  // المخازن لا تمشي عكس طبيعتها (Saqr 12-09): a warehouse move (waste, transfer, production use, return to supplier)
+  // المخازن لا تمشي عكس طبيعتها: a warehouse move (waste, transfer, production use, return to supplier)
   // can't take more than the location holds. Checked for the whole batch before anything is written; sales stay
   // free (the cashier has its own pos.sellOut permission) and counts set what was counted.
   const left = new Map<string, number>();

@@ -77,7 +77,7 @@ function DeptDialog({ hrx, row, onClose }: { hrx: Hrx; row: HrDoc | null; onClos
         { key: "name", label: "اسم القسم", type: "text", required: true },
         { key: "parentId", label: "تحت قسم", type: "select", options: [{ value: "", label: "قسم رئيسي" }, ...others.map((d) => ({ value: d.id, label: d.name }))] },
         { key: "headId", label: "رئيس القسم", type: "member" },
-        { key: "color", label: "لون القسم", type: "select", options: [{ value: "", label: "بدون" }, { value: "#F8BB18", label: "ذهبي" }, { value: "#2f6f9f", label: "أزرق" }, { value: "#3c8d5a", label: "أخضر" }, { value: "#b5452f", label: "أحمر" }, { value: "#7a4fb0", label: "بنفسجي" }] },
+        { key: "color", label: "لون القسم", type: "select", options: [{ value: "", label: "بدون" }, { value: "#a8700c", label: "نحاسي" }, { value: "#2f6f9f", label: "أزرق" }, { value: "#3c8d5a", label: "أخضر" }, { value: "#b5452f", label: "أحمر" }, { value: "#7a4fb0", label: "بنفسجي" }] },
         { key: "description", label: "وصف القسم", type: "textarea" },
       ]} />
   );

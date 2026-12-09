@@ -1,4 +1,4 @@
--- Westeros OS — central-kitchen manufacturing (التصنيع): the "Cost Control" document as tables.
+-- Sufra OS — central-kitchen manufacturing (التصنيع): the "Cost Control" document as tables.
 -- Requires 0001 … 0012 (stock items, moves, lots).
 --
 --   tables   mfg_products · mfg_batches · mfg_settings

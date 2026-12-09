@@ -16,8 +16,7 @@ export default defineModule({
     { path: "/settings/invoice", title: { ar: "الفاتورة", en: "Invoice" }, element: lazy(() => import("./invoice/InvoiceDesigner")) },
     { path: "/settings/tax", title: { ar: "الضرايب", en: "Tax" }, permission: "settings.tax", element: lazy(() => import("./tax/TaxSettings")) },
     { path: "/settings/zatca", title: { ar: "هيئة الزكاة", en: "ZATCA" }, permission: "settings.tax", element: lazy(() => import("./zatca/ZatcaSettings")) },
-    { path: "/settings/users", title: { ar: "المستخدمين", en: "Users" }, permission: "staff.manage" },
-    { path: "/settings/history", title: { ar: "السجل والاسترجاع", en: "History & restore" }, element: lazy(() => import("./history/HistoryPage")) },
+    // المستخدمين and السجل والاسترجاع live in cc-users (/users, /settings/history)
   ],
   tabs: [
     { path: "/settings", title: { ar: "عام", en: "General" } },
@@ -27,7 +26,7 @@ export default defineModule({
     { path: "/settings/payments", title: { ar: "الدفع", en: "Payments" } }, // route lives in src/modules/payments
     { path: "/settings/delivery", title: { ar: "التوصيل", en: "Delivery" } },
     { path: "/settings/messaging", title: { ar: "الرسايل", en: "Messaging" } }, // route lives in src/modules/messaging
-    { path: "/settings/users", title: { ar: "المستخدمين", en: "Users" } },
+    { path: "/users", title: { ar: "المستخدمين", en: "Users" } },
     { path: "/settings/history", title: { ar: "السجل والاسترجاع", en: "History & restore" } },
   ],
   features: [

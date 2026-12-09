@@ -18,7 +18,7 @@ import FinanceConstants from "./FinanceConstants";
 import { DraftScope, useDrafts } from "../Drafts";
 import { FINANCE_ON } from "../finance/flag";
 
-/** what each recipe kind is and where it is used (Saqr 2026-11-28), from the rules of the recipe lists (recipeItems) */
+/** what each recipe kind is and where it is used, from the rules of the recipe lists (recipeItems) */
 const RECIPE_HELP = {
   main: "المنتج المصنع النهائي اللي بيدخل في أصناف البيع (زي البرجر أو الكوردن بلو). ممكن يدخل في مكوناتها وصفات فرعية وجزئية ومواد خام.",
   sub: "منتج نص مصنع بيدخل في وصفة رئيسية (زي صوص أو عجينة). ممكن يدخل في مكوناتها وصفات جزئية ومواد خام، ومينفعش يدخل فيها وصفة رئيسية.",
@@ -30,7 +30,7 @@ const BASE_LABEL: Record<MfgUnitDef["base"], string> = { g: "وزن (جرام)",
 export default function ConstantsPage() {
   // خدمة التوصيل moved to its own main menu (2026-11-23): an old link still lands there
   if (useLocation().pathname.replace(/\/+$/, "").endsWith("/constants/delivery")) return <Navigate to="/delivery" replace />;
-  // التعديلات بتتنفذ بعد «حفظ التعديلات» بس (Saqr 2026-12-08)
+  // التعديلات بتتنفذ بعد «حفظ التعديلات» بس
   return <AreaGate id="constants"><DraftScope><ConstantsPageBody /></DraftScope></AreaGate>;
 }
 
@@ -147,7 +147,7 @@ function ConstantsPageBody() {
           values={(lists.mealOptions?.length ? lists.mealOptions : [0.5, 1, 2, 4, 8]).map(String)}
           onChange={(v) => { const n = [...new Set(v.map((x) => Number(x.replace(",", "."))).filter((x) => Number.isFinite(x) && x > 0))].sort((a, b) => a - b); if (n.length) setLists({ mealOptions: n }); }} />
         <Chips title="طريقة التخزين" subtitle="القائمة المعرفة مسبقاً في بيانات المنتج المصنع" values={s.storageMethods} onChange={(storageMethods) => patch({ storageMethods })} placeholder="طريقة تخزين جديدة" />
-        {/* فئات أصناف البيع بتتعرف من المنيو بس (Saqr 2026-11-28 11:03) */}
+        {/* فئات أصناف البيع بتتعرف من المنيو بس */}
         <Card>
           <CardHeader title="تعريف فئات الأصناف المصنعة" subtitle="كود الفئة هو أول رقم في رقم التشغيلة. علّم «فيها برجر؟» على الفئة اللي فيها منتجات برجر (لحم أو دجاج بيتحدد على كل منتج)"
             action={<Button size="sm" variant="outline" icon={<Plus />} onClick={() => patch({ productCategories: [...cats, { id: uuid(), name: { ar: "فئة جديدة", en: "New category" }, code: Math.max(0, ...cats.map((c) => c.code)) + 1, burger: null }] })}>فئة جديدة</Button>} />
@@ -211,7 +211,7 @@ function Chips({ title, subtitle, values, onChange, placeholder, used }: { title
   );
 }
 
-/* ───── compact lists (Saqr 2026-11-28: categories smaller and easier to handle): one short row per category ───── */
+/* ───── compact lists: one short row per category ───── */
 const RANGE_COLS = "grid-cols-[minmax(0,1fr)_84px_76px_76px_auto] sm:grid-cols-[minmax(0,1fr)_100px_96px_96px_110px_auto]";
 const PRODUCT_COLS = "grid-cols-[minmax(0,1fr)_52px_56px_72px_72px_auto]";
 const TYPE_COLS = "grid-cols-[minmax(0,1fr)_96px_auto]";
@@ -233,7 +233,7 @@ function SmallInput({ className, ...rest }: React.InputHTMLAttributes<HTMLInputE
   return <input {...rest} className={cn("h-9 w-full min-w-0 rounded-lg border border-line bg-surface px-2.5 text-[14px] outline-none focus:border-brass disabled:opacity-60", className)} />;
 }
 
-/** أنواع المخازن: the four fixed ones, and the ones the restaurant adds with their temperature (Saqr 2026-11-28) */
+/** أنواع المخازن: the four fixed ones, and the ones the restaurant adds with their temperature */
 function StoreTypesCard({ lists, setLists, used }: { lists: MfgLists; setLists: (p: Partial<MfgLists>) => void; used: Set<string> }) {
   const extra = lists.storeTypes ?? [];
   const [name, setName] = useState("");

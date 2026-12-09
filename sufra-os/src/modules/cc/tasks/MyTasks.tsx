@@ -1,4 +1,4 @@
-/** مهامي (Saqr 2026-12-02): مهام الموظف النهارده، و«تم» بتطلب صورة النتيجة قبل ما تتسجل. */
+/** مهامي: مهام الموظف النهارده، و«تم» بتطلب صورة النتيجة قبل ما تتسجل. */
 import { useMemo, useRef, useState } from "react";
 import { Camera, Check, ClipboardCheck } from "lucide-react";
 import { useDb, useLive, useRepo } from "@/data/hooks";

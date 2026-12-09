@@ -18,7 +18,7 @@ export function DiscountDialog({ open, onClose, base, current, currentReason, li
   limitPct: number;
   preview: (d: Discount | null) => Units;
   onApply: (d: Discount | null, reason: string) => void;
-  /** كود مكافأة الاستطلاع (Saqr 2026-11-29): returns an error message, or null when applied */
+  /** كود مكافأة الاستطلاع: returns an error message, or null when applied */
   onReward?: (code: string) => Promise<string | null>;
 }) {
   const { L, lang } = useT();

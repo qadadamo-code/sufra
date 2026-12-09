@@ -2,7 +2,7 @@ import { lazy } from "react";
 import { MonitorPlay } from "lucide-react";
 import { defineModule } from "../../types";
 
-/** نظام الصالة (Saqr 2026-11-29): شاشة الاستدعاء (كيو) للتلفزيون، وشاشة الزبون من الـ QR على الفاتورة. Settings live in اعدادات التشغيل > الصالة. */
+/** نظام الصالة: شاشة الاستدعاء (كيو) للتلفزيون، وشاشة الزبون من الـ QR على الفاتورة. Settings live in اعدادات التشغيل > الصالة. */
 export default defineModule({
   id: "cc-hall",
   status: "ready",

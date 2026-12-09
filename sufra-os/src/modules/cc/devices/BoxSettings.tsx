@@ -1,5 +1,5 @@
 /**
- * إعدادات صندوق جهاز الكاشير (Saqr 2026-12-08): حساب الصندوق في الشجرة، المبلغ اللي يفضل في الصندوق عند إقفال اليوم،
+ * إعدادات صندوق جهاز الكاشير: حساب الصندوق في الشجرة، المبلغ اللي يفضل في الصندوق عند إقفال اليوم،
  * حد التنبيه والحد الأقصى للكاش، الترحيل للحسابات مباشر أو يدوي، وتأكيد الاستلام في الخزينة.
  */
 import { HelpLabel } from "../Help";
@@ -53,7 +53,7 @@ export function AskBoxAccount({ row, onDone }: { row: StaffRequest | null; onDon
 export function BoxSettingsRow({ row: first, readOnly }: { row: StaffRequest; readOnly: boolean }) {
   const db = useDb();
   const { toast } = useToast();
-  // the live row: the switches show what was just saved (Saqr 12-09: «الزر معلق»)
+  // the live row: the switches show what was just saved
   const live = useRow("staffRequests", first.id).data;
   const row = live && live.id === first.id ? live : first;
   const d = boxOf(row)!;

@@ -10,7 +10,7 @@ import { useCentralBranch } from "@/shell/nav";
 import { useSyncExternalStore } from "react";
 import { loadRaw, saveRaw } from "@/lib/storage";
 
-/* ───── الوضع المبسّط (Saqr 2026-11-25): المالك والمدير يشوفوا الشاشات اليومية بس، والمحاسب يفتح الوضع الكامل ───── */
+/* ───── الوضع المبسّط: المالك والمدير يشوفوا الشاشات اليومية بس، والمحاسب يفتح الوضع الكامل ───── */
 const SIMPLE_KEY = "fin.simple";
 const simpleSubs = new Set<() => void>();
 const readSimple = () => loadRaw(SIMPLE_KEY) !== "0";
@@ -83,7 +83,7 @@ export function useFinSections(): FinSection[] {
   const may = useMay();
   const central = useCentralBranch();
   const o = { reports: perms.has("reports"), budget: perms.has("budget") || perms.has("profit") };
-  // a central-kitchen branch has no till: الكاشير والطلبات are hidden while it's the chosen branch (Saqr 2026-11-24)
+  // a central-kitchen branch has no till: الكاشير والطلبات are hidden while it's the chosen branch
   const till = (p: FinPage) => !central || (p.area !== "pos" && p.area !== "orders");
   const simple = useFinSimple();
   // الوضع المبسّط: only the daily pages; a hidden page stays reachable from its button

@@ -1,4 +1,4 @@
-/** شاشة الويتر (Saqr 2026-11-29): نداءات الباس، مكان الزبون على الترابيزة، شيك كل ترابيزة ووقت التجهيز، ونداء الخدمات. */
+/** شاشة الويتر: نداءات الباس، مكان الزبون على الترابيزة، شيك كل ترابيزة ووقت التجهيز، ونداء الخدمات. */
 import { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { BellRing, Check, Clock, Hand, MapPin, Megaphone, Plus, Receipt, UtensilsCrossed } from "lucide-react";

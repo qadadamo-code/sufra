@@ -12,7 +12,7 @@
  */
 /** pounds → integer piastres (website convention; convert with `piastresToUnits`) */
 export const egp = (pounds: number) => Math.round(pounds * 100);
-/** piastres → Westeros OS Units (1 piastre = 1000 units) */
+/** piastres → Sufra OS Units (1 piastre = 1000 units) */
 export const piastresToUnits = (p: number) => p * 1000;
 
 export type SupplyCategory = "produce" | "meat" | "fish" | "dairy" | "dry" | "drinks" | "packaging" | "cleaning" | "equipment";
@@ -283,7 +283,7 @@ export const ZONE_NAMES: Record<string, { ar: string; en: string }> = {
   heliopolis: { ar: "مصر الجديدة", en: "Heliopolis" },
   dokki: { ar: "الدقي", en: "Dokki" },
   mohandessin: { ar: "المهندسين", en: "Mohandessin" },
-  nasr: { ar: "مدينة نصر", en: "Nasr City" },
+  nasr: { ar: "الزمالك", en: "Zamalek" },
   downtown: { ar: "وسط البلد", en: "Downtown" },
   garden: { ar: "جاردن سيتي", en: "Garden City" },
   sheikhzayed: { ar: "الشيخ زايد", en: "Sheikh Zayed" },
@@ -301,7 +301,7 @@ const seeds: Seed[] = [
   { id: "s03", ar: "العبور للخضار والفاكهة", en: "Obour Greens", categories: ["produce"], areaAr: "العبور", areaEn: "Obour City", zones: ZONES.all, days: [0, 1, 2, 3, 4, 5, 6], cutoff: 22, minOrder: egp(800), deliveryFee: egp(100), rating: 4.3, ratings: 260, since: 2012, verified: true, eInvoice: true, img: "venue-outdoor-3", descAr: "توصيل يومي حتى يوم الجمعة، أسعار جملة الجملة.", descEn: "Daily delivery incl. Fridays, true wholesale prices.", pick: { produce: 14 } },
   { id: "s04", ar: "جزارة الأمانة بالجملة", en: "Al-Amana Wholesale Butchery", categories: ["meat"], areaAr: "البساتين", areaEn: "El Basatin", zones: ZONES.central, days: [0, 1, 3, 5], cutoff: 17, minOrder: egp(3000), deliveryFee: 0, rating: 4.8, ratings: 356, since: 1998, verified: true, eInvoice: true, featured: true, img: "venue-grill-1", descAr: "لحوم بلدي مذبوحة في مجازر معتمدة، تقطيع حسب طلب الشيف.", descEn: "Local beef & lamb from licensed abattoirs, cut to the chef's spec.", pick: { meat: 11 } },
   { id: "s05", ar: "دواجن الدلتا", en: "Delta Poultry", categories: ["meat"], areaAr: "بنها", areaEn: "Banha", zones: ZONES.all, days: [0, 1, 2, 3, 4, 6], cutoff: 19, minOrder: egp(2000), deliveryFee: egp(200), rating: 4.4, ratings: 221, since: 2011, verified: true, eInvoice: true, img: "venue-grill-2", descAr: "فراخ طازة ومبردة، صدور وأوراك وأجنحة.", descEn: "Fresh chilled chicken: breasts, thighs and wings.", only: ["chicken-whole", "chicken-breast", "chicken-thigh", "chicken-liver", "duck", "turkey", "sausage"], pick: { meat: 7 } },
-  { id: "s06", ar: "لحوم السلطان", en: "Sultan Meats", categories: ["meat"], areaAr: "مدينة نصر", areaEn: "Nasr City", zones: ZONES.east, days: [1, 3, 5], cutoff: 16, minOrder: egp(2500), deliveryFee: egp(150), rating: 4.2, ratings: 97, since: 2018, verified: false, eInvoice: false, img: "venue-grill-3", descAr: "برجر ولحم شاورما متبل جاهز ومنتجات مصنعة.", descEn: "Burger patties, marinated shawarma and processed meats.", only: ["burger-patty", "shawarma-meat", "sausage", "pastrami", "turkey", "beef-mince", "chicken-breast", "lamb"], pick: { meat: 8 } },
+  { id: "s06", ar: "لحوم السلطان", en: "Sultan Meats", categories: ["meat"], areaAr: "الزمالك", areaEn: "Zamalek", zones: ZONES.east, days: [1, 3, 5], cutoff: 16, minOrder: egp(2500), deliveryFee: egp(150), rating: 4.2, ratings: 97, since: 2018, verified: false, eInvoice: false, img: "venue-grill-3", descAr: "برجر ولحم شاورما متبل جاهز ومنتجات مصنعة.", descEn: "Burger patties, marinated shawarma and processed meats.", only: ["burger-patty", "shawarma-meat", "sausage", "pastrami", "turkey", "beef-mince", "chicken-breast", "lamb"], pick: { meat: 8 } },
   { id: "s07", ar: "أسماك إسكندرية الطازجة", en: "Alex Fresh Fish", categories: ["fish"], areaAr: "الأنفوشي — إسكندرية", areaEn: "Anfoushi, Alexandria", zones: ZONES.all, days: [0, 2, 4, 6], cutoff: 15, minOrder: egp(2500), deliveryFee: egp(250), rating: 4.6, ratings: 174, since: 2005, verified: true, eInvoice: true, featured: true, img: "venue-seafood-1", descAr: "سمك من حلقة الأنفوشي يوصل القاهرة في نفس اليوم على تلج.", descEn: "Fish from the Anfoushi auction, iced and in Cairo the same day.", pick: { fish: 10 } },
   { id: "s08", ar: "بحر السويس للمأكولات البحرية", en: "Suez Sea Foods", categories: ["fish"], areaAr: "السويس", areaEn: "Suez", zones: ZONES.east, days: [1, 4], cutoff: 14, minOrder: egp(3000), deliveryFee: egp(300), rating: 4.3, ratings: 83, since: 2014, verified: true, eInvoice: false, img: "venue-seafood-2", descAr: "جمبري وكابوريا وكاليماري مجمد بسرعة.", descEn: "Shrimp, crab and quick-frozen calamari.", pick: { fish: 8 } },
   { id: "s09", ar: "ألبان الواحة", en: "Oasis Dairy", categories: ["dairy"], areaAr: "العاشر من رمضان", areaEn: "10th of Ramadan", zones: ZONES.all, days: [0, 1, 2, 3, 4, 6], cutoff: 20, minOrder: egp(1200), deliveryFee: 0, rating: 4.6, ratings: 302, since: 2003, verified: true, eInvoice: true, img: "venue-cafe-2", descAr: "لبن وزبادي وجبن وكريمة بسلسلة تبريد كاملة.", descEn: "Milk, yogurt, cheese and cream with a full cold chain.", pick: { dairy: 11 } },

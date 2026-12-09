@@ -1,5 +1,5 @@
 /**
- * إقفال اليوم بيوم الشغل (Saqr 2026-12-05).
+ * إقفال اليوم بيوم الشغل.
  * اليوم بيبدأ من آخر إقفال للفرع وبيخلص لما حد بالصلاحية يدوس «إقفال اليوم» (أو تلقائي في الساعة اللي في اعدادات الكاشير).
  * الإقفال بيتأكد إن كل الورديات مقفولة، والفواتير المفتوحة بتمنع الإقفال أو بتترحل حسب الإعداد،
  * وبيتسجل كسجل في staff_requests (kind 'dayclose') فيه اليوم ومن / إلى والتقرير النهائي.
@@ -74,7 +74,7 @@ export async function closeDay(db: Db, opts: { branchId: string; closes: StaffRe
   const toAt = new Date(now).toISOString();
   const mine = opts.closes.filter((r) => r.branchId === branchId);
   let { day, fromAt } = openDayStart(mine, now);
-  // اليوم يتقفل باسم يوم قبله لو ما اتقفلش (Saqr 2026-12-06: ترحيل الشغل الحالي ليوم 5/12 وبداية 6/12 من جديد)
+  // اليوم يتقفل باسم يوم قبله لو ما اتقفلش
   if (opts.day && opts.day !== day) {
     if (opts.day > day || mine.some((r) => dayCloseOf(r).day >= opts.day!)) throw new DayCloseError("اليوم ده مينفعش يتقفل (اتقفل قبل كده أو لسه ما جاش)");
     const last = mine.map(dayCloseOf).sort((a, b) => (a.toAt < b.toAt ? 1 : -1))[0];

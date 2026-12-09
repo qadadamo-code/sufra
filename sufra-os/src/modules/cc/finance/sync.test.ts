@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { applyMoves } from "@/modules/inventory/stock";
 import { saveBatch, voidBatch } from "@/lib/costing/ops";
 import { T } from "@/lib/costing/testKitchen";
-import { WESTEROS_BRANCH_ID as B } from "@/data/westeros/seed";
+import { DEMO_BRANCH_ID as B } from "@/data/bareSeed";
 import { trialBalance } from "./journal";
 import { loadDefaultChart, saveSettings } from "./ops";
 import { entriesOfSource, syncStock } from "./sync";

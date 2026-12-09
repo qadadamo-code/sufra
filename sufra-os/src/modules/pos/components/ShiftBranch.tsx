@@ -3,7 +3,7 @@ import { useSession } from "@/auth/session";
 import { setViewBranch } from "@/auth/viewBranch";
 
 /**
- * الفرع جنب زر فتح الوردية (Saqr 2026-11-24): the branch the cashier works in. A user held to one branch sees its name;
+ * الفرع جنب زر فتح الوردية: the branch the cashier works in. A user held to one branch sees its name;
  * a user of more than one branch picks it here (never the central kitchen), and the shift, menu and orders follow it.
  */
 export function ShiftBranch() {

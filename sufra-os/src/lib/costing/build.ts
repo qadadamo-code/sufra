@@ -18,7 +18,7 @@ export type BatchDraft =
   | { method: "chicken"; /** the raw material being cut; absent = the default one of the constants */ itemId?: string | null; chickenKg: number; outputs: { productId: string; weightKg: number; count: number; lines: DraftLine[]; packaging: DraftLine[] }[] }
   | {
       method: "burger"; kind: "beef" | "chicken"; meatTypeId: string | null; meatKg: number; netKg: number; fatKg: number; lines: DraftLine[]; packaging: DraftLine[]; products: { productId: string; count: number }[];
-      /** the product's own answers (Saqr 2026-11-28); absent = the old constants */
+      /** the product's own answers; absent = the old constants */
       cuts?: { id: string; stockItemId: string | null; fatGramsPerKg: number }[]; fatItemId?: string | null; minceItemId?: string | null;
     };
 

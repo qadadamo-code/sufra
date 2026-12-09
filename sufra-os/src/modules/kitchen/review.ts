@@ -1,5 +1,5 @@
 /**
- * مراجعة شاشة المطبخ (Saqr 2026-11-27). In the interactive kitchen screen mode (not the printers mode), a line still
+ * مراجعة شاشة المطبخ. In the interactive kitchen screen mode (not the printers mode), a line still
  * not ready `kitchenReviewMin` minutes after it was sent goes to «مراجعة»: it leaves the tickets and waits in the
  * review tab, next to the name of the supervising chef (the member signed in on the kitchen screen when it arrived).
  * A member with "kitchen.review" decides: جاهز (ready, goes on as usual), هدر (wasted: recorded in the stores) or
@@ -69,7 +69,7 @@ export async function resolveReview(db: Db, items: OrderItem[], result: ReviewRe
 
 /* ───────── days (Cairo; the night until 5 AM belongs to the day before, like إقفال اليوم) ───────── */
 
-// يوم الشغل من إقفال اليوم (Saqr 2026-12-05): src/lib/workDay
+// يوم الشغل من إقفال اليوم: src/lib/workDay
 /** the business day ("YYYY-MM-DD") a moment belongs to */
 export function businessDayOf(at: number | string = Date.now()): string {
   return workDayOf(at);

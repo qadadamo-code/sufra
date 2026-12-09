@@ -108,7 +108,7 @@ export function PolaroidLineCarousel({
   const pathRef = React.useRef(null as SVGPathElement | null)
   const cards = React.useRef([] as (HTMLDivElement | null)[])
   const sim = React.useRef({ off: 0, vel: 0, target: 0, a: [] as number[], w: [] as number[] })
-  const drag = React.useRef(null as null | { x: number; off: number; lx: number; lt: number; v: number; moved: boolean })
+  const drag = React.useRef(null as null | { x: number; y: number; scrolled: boolean; off: number; lx: number; lt: number; v: number; moved: boolean })
   const lastTouch = React.useRef(0)
   const activeRef = React.useRef(0)
   const opts = React.useRef({ sag, swing })
@@ -220,12 +220,14 @@ export function PolaroidLineCarousel({
   const onDown = (e: React.PointerEvent) => {
     if ((e.target as HTMLElement).closest(".pl-bar")) return
     lastTouch.current = performance.now()
-    drag.current = { x: e.clientX, off: sim.current.off, lx: e.clientX, lt: e.timeStamp, v: 0, moved: false }
+    drag.current = { x: e.clientX, y: e.clientY, off: sim.current.off, lx: e.clientX, lt: e.timeStamp, v: 0, moved: false, scrolled: false }
   }
   const onMove = (e: React.PointerEvent) => {
     const d = drag.current
     if (!d) return
     const dx = e.clientX - d.x
+    // a vertical swipe is a page scroll, never a tap on a card
+    if (!d.moved && Math.abs(e.clientY - d.y) > 8) d.scrolled = true
     if (!d.moved && Math.abs(dx) > 5) {
       d.moved = true
       setDragging(true)
@@ -247,6 +249,11 @@ export function PolaroidLineCarousel({
     drag.current = null
     lastTouch.current = performance.now()
     if (!d) return
+    // pointercancel = the browser took the gesture (page scroll): not a tap
+    if (e.type === "pointercancel" || d.scrolled) {
+      if (d.moved) setDragging(false)
+      if (!d.moved) return
+    }
     if (d.moved) {
       setDragging(false)
       sim.current.vel = -sign * d.v * 1000

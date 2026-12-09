@@ -111,7 +111,7 @@ export async function hireCandidate(db: Db, hrx: Hrx, cand: HrDoc, v: { roleId: 
   const c = dataOf<CandidateData>(cand);
   const role = hrx.roles.find((r) => r.id === v.roleId);
   if (!role) throw new Error("اختر الدور");
-  const member = await db.insert("memberships", { name: cand.name, phone: c.phone || null, email: c.email || null, branchIds: v.branchId ? [v.branchId] : [], userId: null, role: role.role, color: "#F8BB18", hasPin: false, active: true, lastSeenAt: null } as never) as Membership;
+  const member = await db.insert("memberships", { name: cand.name, phone: c.phone || null, email: c.email || null, branchIds: v.branchId ? [v.branchId] : [], userId: null, role: role.role, color: "#0d5a53", hasPin: false, active: true, lastSeenAt: null } as never) as Membership;
   await db.insert("staffProfiles", { membershipId: member.id, nationalId: null, birthDate: null, address: null, hireDate: v.start, contractType: "probation", position: { ar: v.jobId ? hrx.jobs.find((j) => j.id === v.jobId)?.name ?? "" : "", en: "" }, deviceUserId: null, emergencyContact: null, notes: `اتعين من التوظيف (${cand.name})`, photoUrl: null, nationality: "EG", contractEnd: null, station: null, foodHandler: true, documents: [], weeklyOff: [5], terminatedAt: null, terminationReason: null } as never);
   await setRole(db, hrx, member, role.id);
   const probationEnd = addDays(v.start, hrx.settings.probationDays);
