@@ -8,7 +8,11 @@
  * Auth: Supabase user JWT of an owner/admin. 501 until ZATCA_ENV + Supabase are configured.
  * Logic: _lib/zatca-server.ts · design + sources: sufra-os/src/lib/zatca/DESIGN.md
  */
-import { handleOnboard, makeZatcaDeps } from "./_lib/zatca-server";
+// Vercel loads Node functions as CommonJS; the library is pre-bundled (scripts/bundle-api.mjs) because it uses
+// ES-module code from sufra-os and ESM-only packages.
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const { handleOnboard, makeZatcaDeps } = require("./_dist/zatca.cjs") as typeof import("./_lib/zatca-server");
+
 
 export function POST(req: Request): Promise<Response> {
   return handleOnboard(req, makeZatcaDeps(process.env));

@@ -7,8 +7,11 @@
  * Auth: staff JWT (owner/admin/manager/accountant) when Supabase is configured, else header x-sufra-api-key = SUFRA_API_KEY.
  * 501 when ANTHROPIC_API_KEY is missing.
  */
-import { handleRead, makeAiDeps } from "./_lib/ai-core";
-import { RECEIPT_READER } from "./_lib/ai-readers";
+// Vercel loads Node functions as CommonJS; the library is pre-bundled (scripts/bundle-api.mjs) because it uses
+// ES-module code from sufra-os and ESM-only packages.
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const { handleRead, makeAiDeps, RECEIPT_READER } = require("./_dist/ai.cjs") as typeof import("./_lib/ai-core") & typeof import("./_lib/ai-readers");
+
 
 export function POST(req: Request): Promise<Response> {
   return handleRead(req, RECEIPT_READER, makeAiDeps(process.env));

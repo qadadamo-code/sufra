@@ -5,7 +5,11 @@
  * Stores into Supabase (messaging_ingest_webhook, service role) when configured, else logs. Handles STOP / إلغاء / وقف.
  * Callback URL to paste in Meta: https://sufra-planet-crm.vercel.app/api/whatsapp-webhook
  */
-import { handleVerify, handleWebhookPost, makeWaDeps } from "./_lib/wa-server";
+// Vercel loads Node functions as CommonJS; the library is pre-bundled (scripts/bundle-api.mjs) because it uses
+// ES-module code from sufra-os and ESM-only packages.
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const { handleVerify, handleWebhookPost, makeWaDeps } = require("./_dist/wa.cjs") as typeof import("./_lib/wa-server");
+
 
 export function GET(req: Request): Response {
   return handleVerify(req, makeWaDeps(process.env));

@@ -4,7 +4,11 @@
  * The buyer only receives the invoice ZATCA returns (cleared XML with ZATCA's stamp + QR). If ZATCA answers 303
  * (clearance switched off) the document is stamped here and reported instead. 501 until configured.
  */
-import { handleClear, makeZatcaDeps } from "./_lib/zatca-server";
+// Vercel loads Node functions as CommonJS; the library is pre-bundled (scripts/bundle-api.mjs) because it uses
+// ES-module code from sufra-os and ESM-only packages.
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const { handleClear, makeZatcaDeps } = require("./_dist/zatca.cjs") as typeof import("./_lib/zatca-server");
+
 
 export function POST(req: Request): Promise<Response> {
   return handleClear(req, makeZatcaDeps(process.env));
