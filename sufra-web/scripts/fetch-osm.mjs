@@ -1,5 +1,6 @@
-// Fetches real food & drink places in Greater Cairo from OpenStreetMap and writes
-// data/osm-places.json (one compact record per named place, tags kept verbatim).
+// Fetches real food & drink places and hotels in Cairo, Giza and Alexandria from
+// OpenStreetMap and writes data/osm-places.json (one compact record per named
+// place, whitelisted tags kept verbatim).
 //
 // Source: the OSM editing API /api/0.6/map (Overpass is not reachable from the
 // build machine). Each area is tiled into <= 0.02° x 0.02° boxes; a tile that
@@ -9,19 +10,21 @@
 //
 // Data © OpenStreetMap contributors, ODbL 1.0 — see scripts/README.md.
 //
-// Usage: node scripts/fetch-osm.mjs [--only=zamalek,maadi] [--refresh]
+// Usage: OSM_CACHE=/path node scripts/fetch-osm.mjs [--only=zamalek,maadi] [--refresh]
 import { mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs'
 import { gzipSync, gunzipSync } from 'node:zlib'
 import { join } from 'node:path'
+import { tmpdir } from 'node:os'
 
-const UA = 'SufraDemo/0.1 (qadadamo@gmail.com)'
+const UA = 'SufraBuild/0.2 (https://sufra-planet-crm.vercel.app)'
 const API = 'https://api.openstreetmap.org/api/0.6'
-const CACHE = process.env.OSM_CACHE ?? '/tmp/claude-0/-home-user/171130dc-9901-54a1-b8fa-a9999058346d/scratchpad/osm-cache'
+const CACHE = process.env.OSM_CACHE ?? join(tmpdir(), 'sufra-osm-cache')
 const TILE = 0.02
 const args = Object.fromEntries(process.argv.slice(2).map((a) => a.replace(/^--/, '').split('=')).map(([k, v]) => [k, v ?? true]))
 
-// [id, minLon, minLat, maxLon, maxLat]. The first 12 are the site's areas;
-// the rest are extra well-known food districts (see EXTRA_AREAS in build-real-data.mjs).
+// [id, minLon, minLat, maxLon, maxLat]. The first 12 are the original Cairo/Giza areas;
+// the rest are extra districts (see EXTRA_AREAS in build-real-data.mjs). A "-n/-s/-e/-w"
+// suffix is a fringe box labelled by the nearest area centre.
 export const BOXES = [
   ['zamalek', 31.205, 30.04, 31.235, 30.075],
   ['garden-city', 31.225, 30.026, 31.238, 30.042],
@@ -43,11 +46,26 @@ export const BOXES = [
   ['new-cairo-w', 31.38, 29.995, 31.40, 30.06],
   ['zayed-n', 30.95, 30.07, 31.01, 30.09],
   ['october-n', 30.90, 30.0, 30.95, 30.01],
+  // Giza: Haram street / the Pyramids plateau and the Giza Nile bank (hotels)
+  ['haram', 31.12, 29.965, 31.20, 30.01],
+  ['giza-nile', 31.20, 30.005, 31.225, 30.028],
+  // Alexandria, west → east along the corniche
+  ['anfoushi', 29.870, 31.198, 29.892, 31.218],
+  ['mansheya', 29.890, 31.188, 29.912, 31.208],
+  ['sporting', 29.912, 31.198, 29.936, 31.226],
+  ['smouha', 29.930, 31.195, 29.962, 31.222],
+  ['stanley', 29.936, 31.222, 29.955, 31.242],
+  ['gleem', 29.955, 31.232, 29.969, 31.250],
+  ['san-stefano', 29.969, 31.238, 29.985, 31.256],
+  ['sidi-bishr', 29.985, 31.245, 30.000, 31.268],
+  ['miami', 30.000, 31.255, 30.015, 31.275],
+  ['montaza', 30.010, 31.268, 30.040, 31.292],
 ]
 
 const FOOD_AMENITY = new Set(['restaurant', 'cafe', 'fast_food', 'ice_cream'])
 const FOOD_SHOP = new Set(['bakery', 'pastry'])
-const KEEP = /^(name|name:ar|name:en|cuisine|opening_hours|phone|contact:phone|contact:mobile|phone:mobile|website|contact:website|contact:instagram|contact:facebook|addr:.*|outdoor_seating|internet_access|wheelchair|delivery|takeaway|smoking|brand|brand:ar|brand:en|diet:.*|amenity|shop|check_date|disused|was:.*|operator)$/
+const STAY = new Set(['hotel', 'guest_house', 'hostel'])
+const KEEP = /^(name|name:ar|name:en|cuisine|opening_hours|phone|contact:phone|contact:mobile|phone:mobile|website|contact:website|contact:instagram|contact:facebook|addr:.*|outdoor_seating|internet_access|wheelchair|delivery|takeaway|smoking|brand|brand:ar|brand:en|diet:.*|amenity|shop|check_date|disused|was:.*|operator|tourism|stars|rooms|beds|email|contact:email|wikidata|wikipedia|image|wikimedia_commons|brand:wikidata|operator:wikidata|contact:twitter|contact:tiktok|facebook|instagram|website:menu|menu:url|url|contact:whatsapp)$/
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 let lastReq = 0
@@ -89,7 +107,7 @@ function tiles([minLon, minLat, maxLon, maxLat]) {
   return out
 }
 
-const isFood = (t) => (FOOD_AMENITY.has(t.amenity) || FOOD_SHOP.has(t.shop))
+const isFood = (t) => (FOOD_AMENITY.has(t.amenity) || FOOD_SHOP.has(t.shop) || STAY.has(t.tourism))
 
 /** Collect POIs + named streets from one map response. */
 function extract(data, box, places, streets) {
