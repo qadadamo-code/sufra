@@ -65,7 +65,7 @@ export default function OpsConstants({ settings, readOnly }: { settings: MfgSett
   const P = { setup, save, readOnly };
   return (
     <div className="grid gap-5">
-      <Segmented label="التشغيل" value={part} onChange={go} options={[{ value: "cashier", label: "الكاشير", icon: <Receipt /> }, { value: "callcenter", label: "الكول سنتر", icon: <Headset /> }, { value: "kitchen", label: "المطبخ", icon: <ChefHat /> }, { value: "hall", label: "الصالة", icon: <Utensils /> }, { value: "delivery", label: "التوصيل", icon: <Bike /> }, { value: "tasks", label: "مهام الموظفين", icon: <ClipboardCheck /> }, { value: "kiosk", label: "الكشك", icon: <MonitorSmartphone /> }, { value: "mfg", label: "التصنيع", icon: <Factory /> }]} />
+      <Segmented label="التشغيل" value={part} onChange={go} options={[{ value: "cashier", label: "الكاشير", icon: <Receipt /> }, { value: "callcenter", label: "الكول سنتر", icon: <Headset /> }, { value: "kitchen", label: "المطبخ", icon: <ChefHat /> }, { value: "hall", label: "الصالة", icon: <Utensils /> }, { value: "delivery", label: "التوصيل", icon: <Bike /> }, { value: "tasks", label: "مهام الموظفين", icon: <ClipboardCheck /> }, { value: "kiosk", label: "الكشك", icon: <MonitorSmartphone /> }, { value: "mfg", label: "الستيكرات", icon: <Factory /> }]} />
       {subs.length > 1 ? <div><Segmented size="sm" label="القائمة" value={s} onChange={(v) => guard(() => setSub(v))} options={subs} /></div> : null}
       {part === "cashier" ? (s === "devices"
         ? <DeviceList settings={settings} readOnly={readOnly} kinds={CASHIER_KINDS} report title="أجهزة الكاشير" help="كل جهاز ليه اسم وفرع ونوع (كاشير رئيسي أو مساعد إدخال طلبات) وطابعة فواتير بتاعته. اسم الجهاز بيتسجل على كل طلب. تسجيل جهاز الكاشير إجباري: الجهاز الجديد بيختار نفسه من القائمة أو بيطلب التسجيل ويستنى موافقة الإدارة." />
@@ -84,7 +84,7 @@ export default function OpsConstants({ settings, readOnly }: { settings: MfgSett
         ? <DeviceList settings={settings} readOnly={readOnly} kinds={HALL_KINDS} title="أجهزة الصالة" help="أجهزة كابتن الأوردر (بيدخل طلبات الصالة ويبعتها للمطبخ وتتسجل عند الكاشير، من غير دفع ولا فواتير مغلقة) وشاشات الهوست والخدمات. القائمة ظاهرة في كل أنظمة الصالة." />
         : <Suspense fallback={<Skeleton className="h-40" />}><HallSettings hall={hallOf(lists, ref)} save={save} readOnly={readOnly} /></Suspense>)
         : part === "tasks" ? <Suspense fallback={<Skeleton className="h-40" />}><TasksSettings hall={hallOf(lists, ref)} save={save} readOnly={readOnly} branchId={ref} /></Suspense>
-        : part === "mfg" ? <PrinterList settings={settings} readOnly={readOnly} kind="label" title="طابعات الستيكرات" help="ستيكرات الصلاحية بتاعة التشغيلات بتطلع على الطابعة الأساسية في فرع التشغيلة (عادة المطبخ المركزي). عرّف كل طابعة بفرعها." />
+        : part === "mfg" ? <PrinterList settings={settings} readOnly={readOnly} kind="label" title="طابعات الستيكرات" help="ستيكرات طلبات التوريد والصلاحية بتطلع على الطابعة الأساسية في الفرع. عرّف كل طابعة بفرعها." />
         : <Delivery {...P} />}
     </div>
   );

@@ -9,7 +9,7 @@ self.addEventListener("activate", (e) => {
 });
 self.addEventListener("message", (e) => {
   if (e.data === "skip-waiting") self.skipWaiting();
-  // موافقة من الإشعار (Saqr 2026-12-08 13:40): the open app hands its sign-in to the worker so a notification button can answer
+  // موافقة من الإشعار: the open app hands its sign-in to the worker so a notification button can answer
   if (e.data && e.data.type === "sb-auth") e.waitUntil(caches.open("sw-auth").then((c) => c.put("/__sb-auth", new Response(JSON.stringify(e.data)))));
 });
 self.addEventListener("fetch", (e) => {
@@ -54,7 +54,7 @@ async function decide(d, action) {
   const a = await hit.json();
   if (!a.url || !a.key || !a.token) return false;
   const h = { apikey: a.key, authorization: "Bearer " + a.token, "content-type": "application/json" };
-  // the request and who answers, read together (Saqr 2026-12-09: faster approvals)
+  // the request and who answers, read together
   const [rows, ms] = await Promise.all([
     fetch(a.url + "/rest/v1/staff_requests?id=eq." + d.approval.id + "&select=id,status,data,restaurant_id", { headers: h }).then((r) => r.json()),
     fetch(a.url + "/rest/v1/memberships?id=eq." + d.approval.member + "&select=id,name,role", { headers: h }).then((r) => r.json()),
@@ -93,7 +93,7 @@ self.addEventListener("notificationclick", (e) => {
     }),
   );
 });
-// تنبيه الزبون والموبايل مقفول (Saqr 2026-11-29): Web Push from the restaurant when the order is ready
+// تنبيه الزبون والموبايل مقفول: Web Push from the restaurant when the order is ready
 self.addEventListener("push", (e) => {
   let d = {};
   try { d = e.data ? e.data.json() : {}; } catch (_) { d = { title: e.data ? e.data.text() : "" }; }

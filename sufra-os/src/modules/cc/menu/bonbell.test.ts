@@ -41,7 +41,7 @@ describe("menu import plan", () => {
     expect(groupRow({ name: "EXTRAS", required: false, multi: true, min: 0, max: 0, options: [1, 2, 3].map((n) => ({ name: String(n), price: 0, minQty: 0, maxQty: 1 })) })).toMatchObject({ min: 0, max: 3, multi: true });
     expect(groupRow({ name: "نوع الوجبة", required: true, multi: false, min: 0, max: 0, options: [] })).toMatchObject({ min: 1, max: 1 });
     expect(groupLimits({ required: false, multi: true, min: 0, max: 2 }, 6)).toEqual({ min: 0, max: 2 });
-    expect(norm("Shish Tawook 🌶️")).toBe("smoky beef burger");
+    expect(norm("Shish Tawook 🌶️")).toBe("shish tawook");
   });
 });
 

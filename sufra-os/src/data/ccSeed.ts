@@ -13,7 +13,7 @@
 import { seedId } from "@/lib/id";
 import { major, type Units } from "@/lib/money";
 import type { FinAccount, FinCentre, FinEntry, FinLine, FinSettings, PayMethodDef } from "./financeTypes";
-import type { Localized, MfgCategoryDef, MfgProduct, MfgSettings, MfgUserType, StockCategory } from "./types";
+import type { Localized, MfgCategoryDef, MfgProduct, MfgSettings, MfgUserType, StockCategory, StockRequestLine } from "./types";
 import type { SeedData } from "./seed";
 import { DEMO_BRANCH_ID, DEMO_RESTAURANT_ID, staffId } from "./seedIds";
 import { DEMO_STAFF } from "./demoStaff";
@@ -48,12 +48,12 @@ const USER_TYPES: (MfgUserType & { staff: string[] })[] = [
   { id: "admin", name: "إداري", role: "admin", from: 301, count: 100, seePrices: true, staff: ["admin"] },
   {
     id: "manager", name: "مدير الصالة", role: "manager", from: 201, count: 100, seePrices: true, staff: ["manager"],
-    screens: ["cc-summary", "cc-stores", "cc-menu", "cc-pos", "cc-callcenter", "cc-orders", "cc-kitchen", "cc-opsset", "cc-waiter", "cc-host", "cc-services", "cc-dispatch", "cc-hr"],
+    screens: ["cc-summary", "cc-stores", "cc-menu", "cc-pos", "cc-callcenter", "cc-orders", "cc-kitchen", "cc-opsset", "cc-waiter", "cc-host", "cc-services", "cc-dispatch", "cc-recipes", "cc-hr"],
   },
-  { id: "accountant", name: "محاسب", role: "manager", from: 401, count: 100, seePrices: true, staff: ["accountant"], screens: ["cc-summary", "cc-finance", "cc-delivery", "cc-stores", "cc-hr"] },
+  { id: "accountant", name: "محاسب", role: "manager", from: 401, count: 100, seePrices: true, staff: ["accountant"], screens: ["cc-summary", "cc-finance", "cc-delivery", "cc-stores", "cc-recipes", "cc-hr"] },
   { id: "cashier", name: "كاشير", role: "cashier", from: 501, count: 100, staff: ["cashier1", "cashier2"], screens: ["cc-pos", "cc-orders", "cc-kitchen", "cc-callcenter"] },
   { id: "waiter", name: "جرسون", role: "cashier", from: 601, count: 100, staff: ["waiter1", "waiter2", "waiter3"], screens: ["cc-waiter", "cc-host", "cc-services", "cc-orders"] },
-  { id: "chef", name: "شيف", role: "chef", from: 1, count: 100, seePrices: true, staff: ["chef"], screens: ["cc-summary", "cc-kitchen", "cc-stores", "cc-menu", "cc-constants"] },
+  { id: "chef", name: "شيف", role: "chef", from: 1, count: 100, seePrices: true, staff: ["chef"], screens: ["cc-summary", "cc-kitchen", "cc-stores", "cc-recipes", "cc-menu", "cc-constants"] },
   { id: "kitchen", name: "مساعد مطبخ", role: "kitchen", from: 101, count: 100, staff: ["kitchen"], screens: ["cc-kitchen", "cc-stores"] },
   { id: "driver", name: "مندوب توصيل", role: "kitchen", from: 701, count: 100, staff: ["delivery", "delivery2", "delivery3"], screens: ["cc-driver"] },
 ];
@@ -77,6 +77,7 @@ export function addCostControl(data: SeedData, now: Date) {
   const created = new Date(now.getTime() - 90 * 86_400_000).toISOString();
   const base = (k: string) => ({ id: id(k), restaurantId: R, createdAt: created, updatedAt: created });
   const L = (ar: string, en: string): Localized => ({ ar, en });
+  const dayOf = (daysAgo: number) => new Date(now.getTime() - daysAgo * 86_400_000).toISOString().slice(0, 10);
 
   /* ── raw materials: their card for المخازن / أصناف البيع ── */
   const usedCategories = new Set<string>();
@@ -107,13 +108,13 @@ export function addCostControl(data: SeedData, now: Date) {
   };
   const prepRecipe = new Map(data.recipes.filter((r) => r.restaurantId === R && r.ownerType === "prep").map((r) => [r.ownerId, r]));
   const preps = data.stockItems.filter((i) => i.restaurantId === R && i.kind === "prep");
-  const counters: Record<string, number> = {};
+  const perCategory: Record<string, number> = {};
   data.mfgProducts = [
     ...data.mfgProducts,
     ...preps.map((it, i): MfgProduct => {
       const category = PREP_CATEGORY[it.name.ar] ?? "other";
       const cat = SUFRA_CATEGORIES.find((c) => c.id === category)!;
-      const n = (counters[category] = (counters[category] ?? 0) + 1);
+      const n = (perCategory[category] = (perCategory[category] ?? 0) + 1);
       const r = prepRecipe.get(it.id);
       // the formula for one kilo of the prep (the inventory recipe is written for its own yield)
       const per = r && r.yieldQty > 0 ? 1000 / r.yieldQty : 1;
@@ -124,6 +125,32 @@ export function addCostControl(data: SeedData, now: Date) {
         storageTemp: "chilled", shelfLifeDays: it.shelfLifeDays ?? 3, ingredientsText: "", lines, packaging: [], stockItemId: it.id, active: true, sort: i + 1,
       };
     }),
+  ];
+
+  /* ── طلبات الشراء: the chef asks for what runs low; one is in progress, one was received last week ── */
+  const raw = data.stockItems.filter((i) => i.restaurantId === R && i.kind === "raw");
+  const reqLine = (it: (typeof raw)[number], qty: number, extra: Partial<StockRequestLine> = {}): StockRequestLine => ({ itemId: it.id, name: it.name, qty, unit: it.spec?.storageUnit ?? it.packs[0]?.name.ar ?? "قطعة", kind: "raw", ...extra });
+  const pick = (cat: StockCategory, n: number) => raw.filter((i) => i.category === cat).slice(0, n);
+  const at = (h: number) => new Date(now.getTime() - h * 3_600_000).toISOString();
+  const chef = { id: staffId("chef"), name: "الشيف صابر" };
+  const reqBase = (k: string, h: number) => ({ ...base(`request:${k}`), createdAt: at(h), updatedAt: at(h) });
+  const meat = pick("meat", 3), produce = pick("produce", 4), dairy = pick("dairy", 2), dry = pick("dry", 3);
+  data.stockRequests = [
+    ...data.stockRequests,
+    {
+      ...reqBase("p1", 3), kind: "purchase", number: 1, at: at(3), dueDate: dayOf(-1), branchLocationId: null, branchId: B, lines: [...meat.map((i, n) => reqLine(i, 10 + n * 5)), ...produce.map((i) => reqLine(i, 2))],
+      keeperId: chef.id, keeperName: chef.name, status: "new", note: "للويك إند: لحمة وفراخ وخضار", toLocationId: id("location:fridge"), history: [{ at: at(3), by: chef.id, name: chef.name, action: "new" }],
+    },
+    {
+      ...reqBase("p2", 28), kind: "purchase", number: 2, at: at(28), dueDate: dayOf(0), branchLocationId: null, branchId: B, lines: [...dairy.map((i) => reqLine(i, 6)), ...dry.map((i) => reqLine(i, 3))],
+      keeperId: chef.id, keeperName: chef.name, status: "in_progress", note: "", toLocationId: id("location:store"),
+      history: [{ at: at(28), by: chef.id, name: chef.name, action: "new" }, { at: at(20), by: staffId("manager"), name: "تامر فؤاد", action: "in_progress", note: "اتطلب من المورد" }],
+    },
+    {
+      ...reqBase("p3", 24 * 6), kind: "purchase", number: 3, at: at(24 * 6), dueDate: dayOf(5), branchLocationId: null, branchId: B, lines: produce.slice(0, 3).map((i) => reqLine(i, 4, { receivedQty: 4 })),
+      keeperId: chef.id, keeperName: chef.name, status: "done", note: "", toLocationId: id("location:fridge"), receivedAt: at(24 * 5),
+      history: [{ at: at(24 * 6), by: chef.id, name: chef.name, action: "new" }, { at: at(24 * 5), by: chef.id, name: chef.name, action: "received" }],
+    },
   ];
 
   /* ── ثوابت النظام + أنواع المستخدمين ── */
@@ -200,7 +227,6 @@ export function addCostControl(data: SeedData, now: Date) {
   ];
 
   /* ── the books: opening balances + 30 days ── */
-  const dayOf = (daysAgo: number) => new Date(now.getTime() - daysAgo * 86_400_000).toISOString().slice(0, 10);
   const M = (pounds: number): Units => major(pounds);
   const dr = (account: string, pounds: number, memo?: string): FinLine => ({ account: code(account), debit: M(pounds), credit: 0, branchId: B, ...(memo ? { memo } : {}) });
   const cr = (account: string, pounds: number, memo?: string): FinLine => ({ account: code(account), debit: 0, credit: M(pounds), branchId: B, ...(memo ? { memo } : {}) });
@@ -250,18 +276,19 @@ export function addCostControl(data: SeedData, now: Date) {
       drafts.push({ key: `card-settle:${d}`, date, kind: "receipt", memo: "تسوية الفيزا من البنك", lines: [dr("1102", settled - fee), dr("6303", fee), cr("110301", settled)] });
     }
   }
+  // the month's fixed costs, about a month back (so the last full month shows a whole P&L)
   const month = (d: number) => dayOf(d);
   drafts.push(
-    { key: "rent", date: month(25), kind: "expense", memo: "إيجار الفرع — الشهر", lines: [dr("6201", 85_000), cr("1102", 85_000)] },
+    { key: "rent", date: month(33), kind: "expense", memo: "إيجار الفرع — الشهر", lines: [dr("6201", 85_000), cr("1102", 85_000)] },
     { key: "electricity", date: month(20), kind: "expense", memo: "فاتورة الكهرباء", lines: [dr("6202", 18_400), cr("110101", 18_400)] },
     { key: "gas", date: month(19), kind: "expense", memo: "فاتورة الغاز", lines: [dr("6203", 6_200), cr("110101", 6_200)] },
     { key: "water", date: month(18), kind: "expense", memo: "فاتورة المياه", lines: [dr("6204", 1_900), cr("110101", 1_900)] },
     { key: "internet", date: month(15), kind: "expense", memo: "إنترنت وخطوط", lines: [dr("6401", 2_300), cr("110101", 2_300)] },
-    { key: "maintenance", date: month(11), kind: "expense", memo: "صيانة الشواية والتكييف", lines: [dr("6205", 7_800), cr("110101", 7_800)] },
-    { key: "marketing", date: month(9), kind: "expense", memo: "إعلانات فيسبوك وإنستجرام", lines: [dr("6302", 12_000), cr("1102", 12_000)] },
-    { key: "salaries", date: month(3), kind: "auto", memo: "رواتب الشهر", source: "demo-payroll", lines: [dr("6101", 226_000), cr("210201", 226_000)] },
-    { key: "salaries-paid", date: month(2), kind: "payment", memo: "صرف الرواتب", lines: [dr("210201", 226_000), cr("1102", 226_000)] },
-    { key: "depreciation", date: month(1), kind: "auto", memo: "إهلاك الشهر", source: "demo-depreciation", lines: [dr("6501", 9_850), cr("1290", 9_850)] },
+    { key: "maintenance", date: month(13), kind: "expense", memo: "صيانة الشواية والتكييف", lines: [dr("6205", 7_800), cr("110101", 7_800)] },
+    { key: "marketing", date: month(16), kind: "expense", memo: "إعلانات فيسبوك وإنستجرام", lines: [dr("6302", 12_000), cr("1102", 12_000)] },
+    { key: "salaries", date: month(12), kind: "auto", memo: "رواتب الشهر", source: "demo-payroll", lines: [dr("6101", 226_000), cr("210201", 226_000)] },
+    { key: "salaries-paid", date: month(10), kind: "payment", memo: "صرف الرواتب", lines: [dr("210201", 226_000), cr("1102", 226_000)] },
+    { key: "depreciation", date: month(9), kind: "auto", memo: "إهلاك الشهر", source: "demo-depreciation", lines: [dr("6501", 9_850), cr("1290", 9_850)] },
   );
   const accountant = staffId("accountant");
   const counters = new Map<number, number>();

@@ -1,51 +1,106 @@
 # سُفرة OS — Sufra restaurant operating system
 
-The staff-facing app: one shell that every module (POS, floor, kitchen, waiter, guest QR …) plugs into.
+The staff-facing app: one shell that every module plugs into. Since December 2026 its operating core is the
+**Cost Control system** (`src/modules/cc`, ported from the Westeros OS code base and restyled as Sufra): the cashier,
+the menu with its option groups (sizes, extras, notes), الحسابات (finance), المخازن, users & roles, print stations, the
+hall / host / waiter / services / kiosk screens, call center, drivers, radio, approvals and the dashboard (الملخص). The
+Sufra modules it does not replace stay alongside it (guest QR menu & online ordering, bookings, online-order inbox,
+payments, WhatsApp, CRM / loyalty / marketing, platform, cameras / support / alerts, ZATCA & ETA settings).
 Vite + React 18 + TypeScript (strict) + Tailwind v4 + motion + lucide. Arabic-first (Egyptian dialect), full English/LTR, light/dark.
 
 ```bash
-npm install
+npm ci
 npm run dev          # http://localhost:5173/app/
-npm test             # vitest: permissions, money, i18n coverage, registry, seed, LocalAdapter (CRUD + cross-tab), seed.sql sync
+npm test             # vitest (≈820 tests: cc finance/stores/menu/print, costing formulas, permissions, registry, seed, LocalAdapter, seed.sql sync)
 npx tsc --noEmit
 npm run build        # dist/ (served under /app/)
-npm run gen:seed     # regenerate supabase/seed.sql after editing src/data/seed.ts
-node scripts/shots.mjs http://127.0.0.1:4318/app/ ./shots   # screenshots (needs `npx vite preview --port 4318`)
+npm run gen:seed     # regenerate supabase/seed.sql after editing src/data/seed.ts or src/data/ccSeed.ts
 ```
 
 With no environment variables the whole backend runs **in the browser** (IndexedDB + demo seed). Open two tabs — e.g. the
-guest QR menu in one and the owner overview in the other — and they update each other live (BroadcastChannel).
+guest QR menu in one and the cashier in the other — and they update each other live (BroadcastChannel).
 Set `VITE_SUPABASE_URL` + `VITE_SUPABASE_ANON_KEY` (see `.env.example`, `supabase/README.md`) to switch to Postgres + Realtime.
+
+## Which module does which job
+
+`src/modules/registry.tsx` decides it in one place (`SUFRA_CLASSIC_MODULES`): every cc module ships, a classic Sufra
+module ships only when listed, so the navigation never has two entries for the same job.
+
+| Job | Module (route) | Notes |
+| --- | --- | --- |
+| Dashboard | `cc-summary` (`/summary`) | sales today / by day (from the books) / by channel / best sellers, stock value, requests |
+| Cashier | `cc-pos` (`/pos`) | registered devices only (in the local demo any device is registered at once) |
+| Menu, option groups, notes, side options | `cc-menu` (`/menu`) | |
+| Orders, kitchen screen, call center | `cc-orders`, `cc-kitchen` (`/kitchen`, `/kds`), `cc-callcenter` | |
+| Hall: waiter, host, services, pickup screen, kiosk | `cc-waiter`, `cc-host`, `cc-services`, `cc-hall` (`/queue`, `/p/:id`), `cc-kiosk` | host shows in full-service hall mode |
+| Drivers supervisor, rider app | `cc-dispatch` (`/drivers`), `cc-driver` (`/driver`) | |
+| Finance (الحسابات) | `cc-finance` (`/finance`), `cc-delivery` (`/delivery`) | chart, journal, opening balances, treasury, sales, purchases, payroll, assets, tax, budget, reports, day close |
+| Stores & purchasing | `cc-stores` (`/stores`) | raw materials, moves, counts, supply & purchase requests |
+| Recipes & costing | `cc-recipes` (`/recipes`) | sale-item recipes and cost, products made in house and their formulas |
+| Constants, operating settings, print station | `cc-constants`, `cc-opsset` (`/ops-settings`), `cc-station` (`/print-station`) | |
+| Users, roles & permissions; HR; my page | `cc-users` (`/users`, `/settings/history`), `cc-hr` (`/hr`), `cc-me` (`/me`) | |
+| Radio | `cc-talk` (`/radio`), `cc-radio` (`/radio-settings`) | |
+| Live floor plan + layout | `floor` (`/floor`) | |
+| Guest QR menu, online ordering, tracking, pay links | `guest` (`/r/:slug/…`), `payments` | |
+| Bookings | `reservations` (`/reservations`, `/r/:slug/book`) | |
+| Online-order inbox & delivery apps | `delivery` (`/online-orders`, `/settings/delivery`) | |
+| WhatsApp, customers, loyalty & marketing | `messaging`, `customers`, `marketing` | |
+| Reports, settings (invoice, tax, ZATCA, ETA) | `reports`, `settings` | |
+| Cameras, complaints, alerts, help, platform | `cameras`, `support`, `alerts`, `help`, `desk`, `platform` | |
+
+Left out because a cc module does the job: `pos`, `menu`, `orders`, `kitchen`, `waiter`, `accounting`, `overview`,
+`inventory`, `staff`, `hr` ("me"), `ops/radio`, and `cc-floor` (the same floor page without a nav entry). Their files stay:
+the cc screens reuse their components and logic.
+
+**User types (أنواع المستخدمين).** cc screens follow the user type of the signed-in employee (المستخدمين ← الأدوار); the
+Sufra modules follow the role's permission matrix (`src/auth/permissions.ts`). The demo seeds a type for every role.
+
+**Manufacturing.** The production screens of Westeros (batches, daily plan, stickers, variance, the التصنيع menu) are not
+shipped. What remains is the arithmetic of the Cost Control document in `src/lib/costing/`: `calc.ts` (by weight, by
+portion, from one raw material, burger / mixed meat — tested in `calc.test.ts`), `build.ts`, `plan.ts`, `variance.ts`,
+`methodSetup.ts`, and `standard.ts`, which prices a product made in house from its formula when it has no batch price —
+the menu cost (`cc-recipes`, `cc-menu` cost column, finance menu analysis) uses it through `useProduction().unitCost`.
 
 ## Demo logins
 
+PIN only (the PIN says who you are; new PINs are 6 digits, the demo's 4-digit PINs sign in with **Enter** / «دخول»).
 Email (password **`sufra2026`**): `owner@sufra.demo`, `admin@sufra.demo`, `manager@sufra.demo`, `accountant@sufra.demo`.
-Sufra platform admin (Sufra staff, not a restaurant role): `platform@sufra.demo` / `sufra2026`, or PIN **0000** ("فريق منصة سُفرة") → `/platform`.
-On the login screen these appear as one-tap demo accounts.
+Sufra platform admin: `platform@sufra.demo` / `sufra2026`, or PIN **0000** → `/platform`.
 
-PIN (shared devices — `/app/login/pin`, the device is already paired to the demo restaurant in local mode):
+| Name | Role | User type | PIN | Lands on |
+| --- | --- | --- | --- | --- |
+| كريم الشريف | owner | (no limit) | 1000 | /summary |
+| منى عبد الحميد | admin | إداري | 2000 | /summary |
+| تامر فؤاد | manager | مدير الصالة | 3000 | /floor |
+| سارة حسني | cashier | كاشير | 4000 | /pos |
+| مصطفى عادل | cashier | كاشير | 4100 | /pos |
+| أحمد سمير | waiter | جرسون | 5000 | /waiter |
+| يوسف محمود | waiter | جرسون | 5100 | /waiter |
+| نورهان علي | waiter | جرسون | 5200 | /waiter |
+| الشيف صابر | chef | شيف | 6000 | /kitchen |
+| محمد ربيع | kitchen | مساعد مطبخ | 7000 | /kitchen |
+| إسلام جمال | delivery | مندوب توصيل | 8000 | /driver |
+| محمود سعيد | delivery | مندوب توصيل | 8100 | /driver |
+| عمر خالد | delivery | مندوب توصيل | 8200 | /driver |
+| هالة منصور | accountant | محاسب | 9000 | /finance |
 
-| Name | Role | PIN | Lands on |
-| --- | --- | --- | --- |
-| كريم الشريف | owner (صاحب المطعم) | 1000 | /overview |
-| منى عبد الحميد | admin | 2000 | /overview |
-| تامر فؤاد | manager (مدير الصالة) | 3000 | /floor |
-| سارة حسني | cashier (كاشير) | 4000 | /pos |
-| مصطفى عادل | cashier | 4100 | /pos |
-| أحمد سمير | waiter (جرسون) | 5000 | /waiter |
-| يوسف محمود | waiter | 5100 | /waiter |
-| نورهان علي | waiter | 5200 | /waiter |
-| الشيف صابر | chef (شيف) | 6000 | /kitchen |
-| محمد ربيع | kitchen (مطبخ) | 7000 | /kitchen |
-| إسلام جمال | delivery (دليفري) | 8000 | /driver (rider app) |
-| محمود سعيد | delivery | 8100 | /driver |
-| عمر خالد | delivery | 8200 | /driver |
-| هالة منصور | accountant (محاسب) | 9000 | /accounting |
-
-Guest pages (no login): `/app/r/sufra-zamalek` (online menu) and `/app/r/sufra-zamalek/t/ZM05` (table 5 QR menu with
-"call a waiter"). Table codes are `ZM01` … `ZM18`. User menu → "Reset demo data" restores the seed.
-
+Demo data (`src/data/seed.ts` + the Cost Control layer `src/data/ccSeed.ts`): "مطعم سُفرة – الزمالك", 47-item Egyptian
+menu (+ combos) with option groups (side, spice, extras, portion, sugar, sizes), dish photos, 18 tables on two zones,
+today's orders and checks, 100 stock items with their raw-material cards, recipes, 8 products made in house with formulas,
+suppliers and purchase orders, the ready chart of accounts with opening balances and 30 days of posted books, pay methods
+tied to the till / card / InstaPay / wallet accounts, cost centres, user types for every role, shift checklists, CRM,
+loyalty, marketing, HR files, a Riyadh tenant for ZATCA. Guest pages: `/app/r/sufra-zamalek` (online menu),
+`/app/r/sufra-zamalek/t/ZM05` (table 5 QR), `/app/r/sufra-zamalek/book`. User menu → "Reset demo data" restores the seed.
 All people, phone numbers and orders in the seed are fictional.
+
+## Database
+
+`supabase/migrations/` applies in order on a fresh project: the Sufra schema (0001–0014), then the Cost Control schema
+(0015–0106). The Westeros-only diagnostics (`*_diag_*_read_only`, read-only reports) and the migrations that only loaded or
+repaired Westeros's own rows (names, delivery areas, warehouse list, prices, products, recipes from their sheets, menu
+descriptions) were not carried over; 0019 and 0021 keep only their schema part. Gaps in the numbering are those files.
+`supabase/tests/*.sh` run every migration + seed on a throwaway Postgres 16 and check RLS/RPCs
+(`PGHOST=… PGUSER=postgres supabase/tests/run.sh`, `finance.sh`, `history.sh`, `hr_docs.sh`, `*_run.sh`).
 
 ## Layout
 
@@ -377,4 +432,5 @@ build this app and copy `sufra-os/dist` to `sufra-web/dist/app`, plus a rewrite 
 { "source": "/app/((?!assets/).*)", "destination": "/app/index.html" }
 ```
 
-(and `installCommand` should also `npm ci` in `sufra-os`). This wiring is not done yet — the root `vercel.json` still builds only sufra-web.
+The root `vercel.json` does this: it builds sufra-web, then sufra-os, and copies `sufra-os/dist` to `sufra-web/dist/app`.
+Print stations download `sufra-print-station.bat` (Windows) or run `sufra-station.sh` in Termux (Android) from `/app/`.

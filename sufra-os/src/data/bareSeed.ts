@@ -8,6 +8,7 @@ import type { Collections } from "./types";
 import { COLLECTIONS } from "./types";
 import { buildSeed, DEMO_BRANCH_ID, DEMO_RESTAURANT_ID, type Seed, type SeedData } from "./seed";
 import { DEFAULT_LISTS } from "@/modules/cc/lib";
+import { DEFAULT_CATEGORIES } from "@/lib/costing/defaults";
 
 export { DEMO_BRANCH_ID, DEMO_RESTAURANT_ID };
 
@@ -29,7 +30,7 @@ export function buildBareSeed(now: Date = new Date()): Seed {
   data.menuItems = data.menuItems.filter((m) => !m.comboOf?.length);
   data.accountingSettings = data.accountingSettings.map((a) => ({ ...a, closedThrough: null, closeHistory: [], payrollEstimate: 0 }));
   // the constants as a new restaurant starts with them: no user types yet, the default lists
-  data.mfgSettings = data.mfgSettings.map((s) => ({ ...s, lists: { ...DEFAULT_LISTS, rawCategories: s.lists?.rawCategories ?? DEFAULT_LISTS.rawCategories } }));
+  data.mfgSettings = data.mfgSettings.map((s) => ({ ...s, productCategories: DEFAULT_CATEGORIES, lists: { ...DEFAULT_LISTS, rawCategories: s.lists?.rawCategories ?? DEFAULT_LISTS.rawCategories } }));
   // a new restaurant gets its shift checklists the day it starts
   const at = now.toISOString();
   data.checklistTemplates = data.checklistTemplates.map((t) => ({ ...t, createdAt: at, updatedAt: at }));

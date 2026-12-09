@@ -37,7 +37,7 @@ export default function ConstantsPage() {
 /** the main menus that have constants (المستخدمين keeps its roles on its own screen) */
 const CONSTANT_TABS = [
   { to: "/constants", end: true, label: "المخازن والفروع", icon: <Warehouse /> },
-  { to: "/constants/mfg", label: "التصنيع", icon: <Factory /> },
+  { to: "/constants/mfg", label: "الوصفات والتكلفة", icon: <Factory /> },
   ...(FINANCE_ON ? [{ to: "/constants/finance", label: "الحسابات", icon: <Landmark /> }] : []),
 ];
 

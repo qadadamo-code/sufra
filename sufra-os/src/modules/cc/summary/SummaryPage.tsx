@@ -38,6 +38,7 @@ function SummaryPageBody() {
   const menuItems = useLive("menuItems").data;
   const settings = useLive("settings").data[0];
   const entries = useLive("finEntries", { where: { status: "posted" } }).data;
+  const accounts = useLive("finAccounts").data;
   const s = useMemo(() => {
     const paid = checks.filter((c) => c.status === "paid" && c.closedAt);
     const paidToday = paid.filter((c) => dayOf(new Date(c.closedAt!)) === today);
@@ -57,9 +58,11 @@ function SummaryPageBody() {
   // the posted sales of the books (revenue accounts 41…), by period
   const data: BarDatum[] = useMemo(() => {
     const byDay = new Map<string, number>();
+    // journal lines carry the account's id; revenue accounts are the ones whose code starts with 41
+    const revenue = new Set(accounts.filter((a) => a.code.startsWith("41")).flatMap((a) => [a.id, a.code]));
     for (const e of entries) {
       if (e.branchId && !cc.inView(e.branchId)) continue;
-      const v = e.lines.filter((l) => l.account.startsWith("41")).reduce((a, l) => a + l.credit - l.debit, 0);
+      const v = e.lines.filter((l) => revenue.has(l.account)).reduce((a, l) => a + l.credit - l.debit, 0);
       if (v) byDay.set(e.date, (byDay.get(e.date) ?? 0) + v);
     }
     return periods(span).map((p) => {
@@ -67,7 +70,7 @@ function SummaryPageBody() {
       for (const [d, x] of byDay) if (d >= p.from && d <= p.to) v += x;
       return { key: p.key, label: p.label, value: v, tip: money(v) };
     });
-  }, [entries, span, cc]);
+  }, [entries, accounts, span, cc]);
   const top = useMemo(() => {
     const m = new Map<string, { label: string; value: number }>();
     for (const it of orderItems) {
