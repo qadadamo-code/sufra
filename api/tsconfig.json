@@ -1,11 +1,13 @@
 {
+  // CommonJS on purpose: Vercel compiles Node-runtime functions with this file and loads them as CommonJS (no package.json "type").
   // Type-check for the Vercel serverless functions (no root package.json; uses sufra-os's TypeScript + @types/node):
   //   sufra-os/node_modules/.bin/tsc -p api
   "compilerOptions": {
     "target": "ES2022",
     "lib": ["ES2022", "DOM", "DOM.Iterable"],
-    "module": "ESNext",
-    "moduleResolution": "bundler",
+    "module": "CommonJS",
+    "moduleResolution": "node10",
+    "esModuleInterop": true,
     "strict": true,
     "noUnusedLocals": true,
     "noEmit": true,
