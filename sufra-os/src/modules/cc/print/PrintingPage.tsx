@@ -185,7 +185,7 @@ function RoutingTab() {
         <Card className="divide-y divide-line">
           {problems.map((r) => <div key={r.categoryId} className="flex items-center gap-2 p-2.5 text-[13.5px]"><AlertTriangle className="size-4 text-danger" />{catName.get(r.categoryId)}: {r.problem}</div>)}
           {bare.length ? <div className="flex items-center gap-2 p-2.5 text-[13.5px]"><AlertTriangle className="size-4 text-warn" />من غير طابعة بديلة: {bare.map((p) => p.name).join("، ")}. حدد البديلة من اعدادات التشغيل ← الطابعات.</div> : null}
-          {loops.length ? <div className="flex items-center gap-2 p-2.5 text-[13.5px]"><AlertTriangle className="size-4 text-warn" />البديلة بترجع للطابعة نفسها: {loops.map((id) => k.name(id)).join("، ")}</div> : null}
+          {loops.length ? <div className="flex items-center gap-2 p-2.5 text-[13.5px] text-muted"><ArrowLeftRight className="size-4" />بديل متبادل: {loops.map((id) => k.name(id)).join(" ⇄ ")}. لو الاتنين وقفوا مع بعض الطلبيات هتستنى.</div> : null}
         </Card>
       ) : null}
       {rows.length ? <Card className="overflow-hidden"><Table columns={cols} rows={rows} rowKey={(r) => r.categoryId} /></Card> : <Card><EmptyState compact icon={<RouteIcon />} title="مفيش فئات في المنيو" /></Card>}
