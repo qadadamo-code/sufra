@@ -71,8 +71,91 @@ export interface StockItem extends Row {
   allergens: string[];
   active: boolean;
   note: string;
-  /** matching product key in the Sufra supplier marketplace (compare prices / order online), e.g. "tomato" */
+  /** matching product key in the Westeros supplier marketplace (compare prices / order online), e.g. "tomato" */
   marketKey?: string | null;
+  /** false = warehouse and purchasing only: hidden from recipes and from every manufacturing screen */
+  mfg?: boolean;
+  /** raw material card as the Cost Control document defines it (3.1) */
+  spec?: RawSpec | null;
+}
+
+/** مواد الخام (Cost Control 3.1): what the user types; packs / baseUnit / lastCost are derived from it. */
+export interface RawSpec {
+  image: string | null;
+  /** فئة الخام, from the constants */
+  category: string;
+  /** وحدة التخزين, from the constants (كيلو، كرتونة …) */
+  storageUnit: string;
+  /** وحدة التصنيع, from the constants (كيلو، جرام، لتر، قطعة) */
+  mfgUnit: string;
+  /** الكمية في وحدة التخزين: manufacturing units in one storage unit */
+  perStorage: number;
+  /** اخر سعر شراء, for one storage unit */
+  lastPrice: Units;
+  lastPurchaseDate: string | null;
+  /** نوع التخزين: the warehouse type the raw material is kept in (STORE_TYPES id); unset on older cards */
+  storeType?: string;
+  expiryDate: string | null;
+}
+
+/** طلب شراء / طلب توريد للفرع (Cost Control 2.4, 2.5). */
+export type StockRequestStatus = "new" | "in_progress" | "done" | "rejected" | "postponed" | "sent";
+export interface StockRequestLine {
+  itemId: string;
+  name: Loc;
+  /** in the unit shown on the request (storage unit for raw materials, kilo or piece for products) */
+  qty: number;
+  unit: string;
+  /** the warehouse this line enters (purchase) or leaves from (supply); empty = the request's warehouse */
+  locationId?: string | null;
+  /** supply: the warehouse of the branch this line entered */
+  toLocationId?: string | null;
+  /* طلب توريد (0041): sent by the responsible employee, received by the branch after scanning the stickers */
+  /** raw = مواد خام, made = منتج مصنع: decides who is notified */
+  kind?: "raw" | "made";
+  /** الكمية اللي اتبعتت (same unit as qty); unset = not sent yet */
+  sentQty?: number | null;
+  sentBy?: string | null;
+  sentByName?: string;
+  /** الكمية المستلمة after the scans */
+  receivedQty?: number | null;
+  /** the stickers scanned for this line (one entry per sticker, so a sticker is not counted twice) */
+  scans?: string[];
+  /** طلب شراء: the purchase invoice (finDocs) that entered this line's received quantity into the warehouse */
+  invoiceId?: string | null;
+}
+export interface StockRequestEvent {
+  at: string;
+  by: string | null;
+  name: string;
+  /** new | in_progress | postponed | sent | received | rejected */
+  action: string;
+  note?: string;
+}
+export interface StockRequest extends Row {
+  kind: "purchase" | "supply";
+  number: number;
+  at: string;
+  /** موعد التوريد "YYYY-MM-DD" */
+  dueDate: string | null;
+  /** supply requests: the branch warehouse that asks */
+  branchLocationId: string | null;
+  /** supply requests: the branch that asks (requests saved before branches name a branch warehouse above) */
+  branchId?: string | null;
+  lines: StockRequestLine[];
+  keeperId: string | null;
+  keeperName: string;
+  status: StockRequestStatus;
+  note: string;
+  /** purchase: the warehouse the quantities enter when the request is finished. supply: the warehouse they leave from. */
+  toLocationId?: string | null;
+  /** set once the quantities were moved, so a request never moves stock twice.
+   *  طلب شراء (2026-11-21): the day the warehouse keeper documented the receipt; the stock enters with the purchase invoice */
+  receivedAt?: string | null;
+  /** when the last line was sent (0041) */
+  sentAt?: string | null;
+  /** what happened to the request, in order (0041) */
+  history?: StockRequestEvent[];
 }
 
 export type LocationKind = "store" | "kitchen" | "bar" | "fridge" | "freezer" | "central";
@@ -82,6 +165,14 @@ export interface StorageLocation extends Row {
   kind: LocationKind;
   sort: number;
   active: boolean;
+  /* المخازن (Cost Control 2.1) — optional so older rows stay valid */
+  code?: number | null;
+  address?: string;
+  mapUrl?: string;
+  /** نوع المخزن: cold | freezer | dry | supplies (STORE_TYPES); older rows carry an id of the removed types list */
+  type?: string | null;
+  /** امين المخزن: membership id */
+  keeperId?: string | null;
 }
 
 /** On hand per item per location. id = stable per (item, location) — see levelId(). */
@@ -110,7 +201,7 @@ export type MoveKind =
   | "supplier_return"
   | "sale_reversal";
 
-export type WasteReason = "expired" | "spoiled" | "burnt" | "dropped" | "overproduction" | "returned_by_guest" | "void_after_send" | "staff_meal" | "other";
+export type WasteReason = "expired" | "spoiled" | "burnt" | "dropped" | "overproduction" | "returned_by_guest" | "void_after_send" | "kds_review" | "staff_meal" | "other";
 
 /** Every change to stock. Append-only; qty/value are signed (+ in, − out). */
 export interface StockMove extends Row {
@@ -144,6 +235,8 @@ export interface RecipeLine {
   /** optional cooking/handling loss on top, bp */
   lossBp?: number;
   note?: string;
+  /** "dine" = dine-in orders only, "pickup" = takeaway/delivery only, missing = both (sale item packaging) */
+  use?: "dine" | "pickup";
 }
 export interface Recipe extends Row {
   ownerType: "menu_item" | "modifier" | "prep";
@@ -231,10 +324,10 @@ export interface PoLine {
 export interface MarketplaceInfo {
   /** copied marketplace supplier id (s01…) */
   supplierRef: string;
-  /** supplier's Sufra plan (subscription + commission per delivered order) */
+  /** supplier's Westeros plan (subscription + commission per delivered order) */
   plan: "starter" | "growth" | "distributor";
   commissionPct: number;
-  /** commission Sufra charges the SUPPLIER on the delivered value (not the restaurant) */
+  /** commission Westeros charges the SUPPLIER on the delivered value (not the restaurant) */
   commission: Units;
   /** delivered (chargeable) value before VAT */
   base: Units;
@@ -259,7 +352,7 @@ export interface PurchaseOrder extends Row {
   note: string;
   createdBy: string | null;
   approvedBy: string | null;
-  /** sent how (WhatsApp / phone / email / Sufra marketplace) */
+  /** sent how (WhatsApp / phone / email / Westeros marketplace) */
   sentVia: "whatsapp" | "phone" | "email" | "marketplace" | null;
   marketplace: MarketplaceInfo | null;
   /** from a suggestion run */

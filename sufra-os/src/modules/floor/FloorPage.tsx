@@ -34,7 +34,8 @@ const DEFAULT_SIZE: Record<TableShape, { w: number; h: number }> = {
 
 type Pick = { kind: "transfer" | "merge"; from: string } | null;
 
-export default function FloorPage() {
+/** embedded: inside another page (اعدادات التشغيل > الصالة, شاشة الهوست): no page header, opens in `initialMode` */
+export default function FloorPage({ embedded = false, initialMode }: { embedded?: boolean; initialMode?: CanvasMode } = {}) {
   const f = useDict(floorDict);
   const { loc, L } = useT();
   const db = useDb();
@@ -49,7 +50,7 @@ export default function FloorPage() {
   const canArrange = session.can("floor.manage");
   const canDesign = session.can("floor.edit");
   const [zoneId, setZoneId] = useState<string | null>(null);
-  const [mode, setMode] = useState<CanvasMode>("live");
+  const [mode, setMode] = useState<CanvasMode>(() => initialMode ?? (typeof location !== "undefined" && new URLSearchParams(location.search).has("design") ? "design" : "live"));
   const [selected, setSelected] = useState<string[]>([]);
   const [multi, setMulti] = useState(false);
   const [sheetId, setSheetId] = useState<string | null>(null);
@@ -484,7 +485,7 @@ export default function FloorPage() {
 
   return (
     <div className="fl-root space-y-4">
-      <PageHeader
+      {embedded ? (modeOptions.length > 1 ? <Segmented block={isMobile} label={f("floor.mode")} value={mode} onChange={setMode} options={modeOptions} /> : null) : <PageHeader
         icon={<LayoutGrid />}
         title={f("floor.title")}
         subtitle={
@@ -497,8 +498,8 @@ export default function FloorPage() {
           </span>
         }
         actions={!isMobile && modeOptions.length > 1 ? <Segmented label={f("floor.mode")} value={mode} onChange={setMode} options={modeOptions} /> : null}
-      />
-      {isMobile && modeOptions.length > 1 ? <Segmented block label={f("floor.mode")} value={mode} onChange={setMode} options={modeOptions} /> : null}
+      />}
+      {!embedded && isMobile && modeOptions.length > 1 ? <Segmented block label={f("floor.mode")} value={mode} onChange={setMode} options={modeOptions} /> : null}
 
       {mode !== "design" ? <FloorStats data={data} fmtElapsed={fmtElapsed} /> : null}
 

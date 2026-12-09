@@ -1,7 +1,8 @@
 /** The current check: lines by course, live totals (@finance/tax), and the actions that move it along. */
+import { modText } from "@/lib/modCount";
 import { useMemo, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { ArrowLeftRight, BadgePercent, ChefHat, Flame, Minus, MoreHorizontal, PauseCircle, Plus, Printer, ReceiptText, Scissors, Send, ShoppingBag, Ticket, Trash2, Users, Wallet } from "lucide-react";
+import { ArrowLeftRight, BadgePercent, ChefHat, Flame, Minus, MoreHorizontal, PauseCircle, Plus, Printer, ReceiptText, Scissors, Send, ShoppingBag, Shuffle, Ticket, Trash2, Users, Wallet } from "lucide-react";
 import type { Check, Order, OrderItem, OrderItemStatus } from "@/data/types";
 import { useT } from "@/i18n/i18n";
 import { cn } from "@/lib/cn";
@@ -24,10 +25,24 @@ const COURSE = (c: number, L: (a: string, e: string) => string) => (c === 1 ? L(
 export interface TicketActions {
   onLine: (it: OrderItem) => void;
   onQty: (it: OrderItem, qty: number) => void;
+  /** the line's discount button (opens its discount percentages) */
+  onLineDiscount?: (it: OrderItem) => void;
+  /** swiped left or right: remove (or void, once the kitchen has it) */
+  onSwipe?: (it: OrderItem) => void;
+  /** "سفري": marks a line of a dine-in order as packed to go (only offered on dine-in) */
+  onToGo?: (it: OrderItem) => void;
   onSend: () => void;
+  /** إعادة الإرسال للمطبخ: given only when the user may; the send button sends again once nothing is new */
+  onResend?: () => void;
+  /** lines whose kitchen ticket did not print (Saqr 2026-11-26) */
+  printFailed?: Set<string>;
   onFire: (course: number) => void;
   onHold: () => void;
   onPay: () => void;
+  /** العهدة مع مستخدم تاني (Saqr 2026-12-03): الدفع مع صاحبها، أو بموافقة مدير */
+  payWith?: string | null;
+  /** الوقت المتوقع لتجهيز الأوردر قبل الإرسال (Saqr 2026-11-26) */
+  eta?: number | null;
   onDiscount: () => void;
   onSplit: () => void;
   onTransfer: () => void;
@@ -35,6 +50,8 @@ export interface TicketActions {
   onPrebill: () => void;
   onDiscard: () => void;
   onGuests: (n: number) => void;
+  /** تحويل الطلب لقناة بيع تانية */
+  onChannel?: () => void;
   /** offers, coupons & loyalty (marketing/pos/PromoDialog) */
   onPromo?: () => void;
 }
@@ -49,6 +66,7 @@ export function TicketPanel({ check, orders, items, header, busy, className, ...
   const due = check ? Math.max(0, check.total - check.paid) : 0;
   const order = orders[0];
   const anySent = items.some((i) => i.status !== "new" && i.status !== "void");
+  const resend = !!a.onResend && anySent;
 
   return (
     <section className={cn("flex min-h-0 flex-col bg-surface", className)} aria-label={L("الشيك الحالي", "Current check")}>
@@ -92,6 +110,8 @@ export function TicketPanel({ check, orders, items, header, busy, className, ...
                   {c.items.map((it) => {
                     const amount = lineUnitPrice(it) * it.qty;
                     const isNew = it.status === "new";
+                    // صنف اتضاف بعد ما الطلب دخل المطبخ: أزرق ومكتوب «جديد» (Saqr 2026-12-03)
+                    const added = isNew && anySent;
                     return (
                       <motion.li
                         key={it.id}
@@ -101,14 +121,23 @@ export function TicketPanel({ check, orders, items, header, busy, className, ...
                         exit={{ opacity: 0, height: 0, marginBottom: 0 }}
                         transition={spring.snappy}
                       >
-                        <div className={cn("group flex items-start gap-2.5 rounded-2xl border border-transparent px-2 py-2 hover:border-line hover:bg-surface-2", !isNew && "bg-surface-2/40")}>
+                        <motion.div
+                          drag={a.onSwipe && it.status !== "void" ? "x" : false}
+                          dragConstraints={{ left: 0, right: 0 }}
+                          dragElastic={0.6}
+                          dragSnapToOrigin
+                          onDragEnd={(_, info) => {
+                            if (Math.abs(info.offset.x) > 110) a.onSwipe?.(it);
+                          }}
+                          className={cn("group flex touch-pan-y items-start gap-2.5 rounded-2xl border border-transparent px-2 py-2 hover:border-line hover:bg-surface-2", !isNew && "bg-surface-2/40", added && "border-info/50 bg-info-soft hover:bg-info-soft")}
+                        >
                           <button type="button" onClick={() => a.onLine(it)} className="flex min-w-0 flex-1 items-start gap-2.5 text-start" aria-label={`${loc(it.name)} × ${it.qty}`}>
-                            <span className={cn("num grid h-8 min-w-8 shrink-0 place-items-center rounded-xl px-1.5 text-[15px] font-bold", isNew ? "bg-primary-soft text-primary" : "bg-surface-3 text-ink-2")}>{it.qty}</span>
+                            <span className={cn("num grid h-8 min-w-8 shrink-0 place-items-center rounded-xl px-1.5 text-[15px] font-bold", added ? "bg-info text-white" : isNew ? "bg-primary-soft text-primary" : "bg-surface-3 text-ink-2")}>{it.qty}</span>
                             <span className="min-w-0 flex-1">
                               <span className="flex items-center gap-1.5">
                                 <span className="truncate text-[15px] font-semibold leading-tight">{loc(it.name)}</span>
                               </span>
-                              {it.modifiers.length ? <span className="mt-0.5 block text-[12.5px] leading-snug text-muted">{it.modifiers.map((m) => loc(m.name)).join(" · ")}</span> : null}
+                              {it.modifiers.length ? <span className="mt-0.5 block text-[12.5px] leading-snug text-muted">{modText(it.modifiers, it.qty, (m) => loc(m.name)).join(" · ")}</span> : null}
                               {it.notes ? <span className="mt-0.5 block text-[12.5px] italic leading-snug text-brass-text">“{it.notes}”</span> : null}
                               <span className="mt-1 flex flex-wrap items-center gap-1">
                                 {it.seat ? (
@@ -116,10 +145,15 @@ export function TicketPanel({ check, orders, items, header, busy, className, ...
                                     <Users className="size-3" /> {it.seat}
                                   </span>
                                 ) : null}
+                                {it.toGo ? <Badge tone="info" size="sm" icon={<ShoppingBag className="size-3" />}>{L("T.W", "T.W")}</Badge> : null}
+                                {added ? <Badge tone="info" size="sm">{L("جديد", "New")}</Badge> : null}
                                 {!isNew ? (
                                   <Badge tone={STATUS_TONE[it.status]} size="sm" dot pulse={it.status === "preparing"}>
                                     {STATUS_LABEL[it.status][lang]}
                                   </Badge>
+                                ) : null}
+                                {a.printFailed?.has(it.id) && it.status !== "void" ? (
+                                  <Badge tone="danger" size="sm" icon={<Printer className="size-3" />}>{L("ما اتطبعش في المطبخ", "Kitchen print failed")}</Badge>
                                 ) : null}
                                 {it.discount ? (
                                   <Badge tone="brass" size="sm">
@@ -142,7 +176,17 @@ export function TicketPanel({ check, orders, items, header, busy, className, ...
                               </button>
                             </span>
                           ) : null}
-                        </div>
+                          {a.onLineDiscount && it.status !== "void" ? (
+                            <button type="button" className={cn("grid size-8 shrink-0 place-items-center rounded-lg border hover:bg-surface-3", it.discount ? "border-brass/50 bg-brass-soft text-brass-text" : "border-line bg-surface text-muted")} onClick={() => a.onLineDiscount?.(it)} aria-label={L("خصم على الصنف", "Item discount")}>
+                              <BadgePercent className="size-4" />
+                            </button>
+                          ) : null}
+                          {a.onToGo && orders[0]?.mode === "dine_in" && it.status !== "void" ? (
+                            <button type="button" className={cn("grid h-8 shrink-0 place-items-center rounded-lg border px-1.5 text-[11.5px] font-bold hover:bg-surface-3", it.toGo ? "border-info/50 bg-info-soft text-info" : "border-line bg-surface text-muted")} onClick={() => a.onToGo?.(it)} aria-pressed={!!it.toGo} aria-label={L("T.W", "T.W")} title={L("سفري: الصنف ده هيتلف للزبون", "To go: pack this line")}>
+                              {L("T.W", "T.W")}
+                            </button>
+                          ) : null}
+                        </motion.div>
                       </motion.li>
                     );
                   })}
@@ -179,17 +223,30 @@ export function TicketPanel({ check, orders, items, header, busy, className, ...
           <IconButton label={L("أكتر", "More")} variant="secondary" size="lg" onClick={() => setMore(true)} disabled={!check}>
             <MoreHorizontal />
           </IconButton>
-          <Button size="lg" variant={sendable ? "primary" : "secondary"} icon={sendable ? <Send className="size-5 flip-rtl" /> : <PauseCircle className="size-5" />} onClick={sendable ? a.onSend : a.onHold} disabled={busy || !check} className="px-3">
-            {sendable ? (
-              <>
-                {L("ابعت", "Send")} <span className="num rounded-full bg-white/20 px-1.5 text-[13px]">{sendable}</span>
-              </>
-            ) : (
-              L("علّق", "Hold")
-            )}
-          </Button>
+          {!sendable && resend ? (
+            <Button size="lg" variant="secondary" icon={<Send className="size-5 flip-rtl" />} onClick={a.onResend} disabled={busy || !check} className="px-3">
+              {L("ابعت تاني", "Send again")}
+            </Button>
+          ) : (
+            <div className="relative grid">
+            {sendable && a.eta ? (
+              <span className="pointer-events-none absolute -top-3 start-1/2 z-10 -translate-x-1/2 whitespace-nowrap rounded-full bg-warn px-2 py-0.5 text-[12px] font-bold text-white shadow rtl:translate-x-1/2" data-eta>
+                ⏱ {L(`حوالي ${a.eta} دقيقة`, `~${a.eta} min`)}
+              </span>
+            ) : null}
+            <Button size="lg" variant={sendable ? "primary" : "secondary"} icon={sendable ? <Send className="size-5 flip-rtl" /> : <PauseCircle className="size-5" />} onClick={sendable ? a.onSend : a.onHold} disabled={busy || !check} className="px-3">
+              {sendable ? (
+                <>
+                  {L("ابعت", "Send")} <span className="num rounded-full bg-white/20 px-1.5 text-[13px]">{sendable}</span>
+                </>
+              ) : (
+                L("علّق", "Hold")
+              )}
+            </Button>
+            </div>
+          )}
           <Button size="lg" variant="brass" icon={<Wallet className="size-5" />} onClick={a.onPay} disabled={busy || !check || !live.length} className="px-3">
-            {L("ادفع", "Pay")}
+            {a.payWith != null ? L(`الدفع مع ${a.payWith || "صاحب العهدة"}`, `Pay with ${a.payWith || "the shift owner"}`) : L("ادفع", "Pay")}
           </Button>
         </div>
       </div>
@@ -199,9 +256,11 @@ export function TicketPanel({ check, orders, items, header, busy, className, ...
             { icon: <BadgePercent />, label: L("خصم", "Discount"), key: "D", run: a.onDiscount },
             ...(a.onPromo ? [{ icon: <Ticket />, label: L("عروض وكوبونات ونقاط", "Offers, coupons & points"), key: "C", run: a.onPromo }] : []),
             { icon: <Scissors />, label: L("تقسيم", "Split"), key: "X", run: a.onSplit },
+            ...(a.onChannel ? [{ icon: <Shuffle />, label: L("تحويل الطلب", "Change channel"), run: a.onChannel }] : []),
             { icon: <ArrowLeftRight />, label: L("نقل", "Transfer"), key: "T", run: a.onTransfer },
             { icon: <ReceiptText />, label: L("دمج", "Merge"), run: a.onMerge },
             { icon: <Printer />, label: L("شيك مبدئي", "Pre-bill"), run: a.onPrebill },
+            ...(resend && !sendable ? [{ icon: <PauseCircle />, label: L("علّق", "Hold"), run: a.onHold }] : []),
             ...(order?.mode === "dine_in" ? [{ icon: <Users />, label: `${L("الأفراد", "Guests")} · ${check?.guests ?? ""}`, run: () => a.onGuests(-1) }] : []),
           ].map((x) => (
             <button key={x.label} type="button" onClick={() => (setMore(false), x.run())} className="flex min-h-16 items-center gap-3 rounded-2xl border border-line bg-surface px-3.5 text-start font-semibold hover:bg-surface-2 [&_svg]:size-5 [&_svg]:text-primary">
@@ -210,8 +269,8 @@ export function TicketPanel({ check, orders, items, header, busy, className, ...
               {x.key ? <Kbd>{x.key}</Kbd> : null}
             </button>
           ))}
-          <button type="button" disabled={anySent} onClick={() => (setMore(false), a.onDiscard())} className="col-span-2 flex min-h-14 items-center justify-center gap-2 rounded-2xl border border-danger/30 bg-danger-soft font-semibold text-danger disabled:opacity-40">
-            <Trash2 className="size-5" /> {anySent ? L("فيه أصناف اتبعتت — ألغيها الأول", "Lines were sent — void them first") : L("إلغاء الشيك", "Discard check")}
+          <button type="button" onClick={() => (setMore(false), a.onDiscard())} className="col-span-2 flex min-h-14 items-center justify-center gap-2 rounded-2xl border border-danger/30 bg-danger-soft font-semibold text-danger disabled:opacity-40">
+            <Trash2 className="size-5" /> {anySent ? L("إلغاء الطلب (دخل المطبخ)", "Cancel order (sent to kitchen)") : L("إلغاء الشيك", "Discard check")}
           </button>
         </div>
       </Dialog>

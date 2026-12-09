@@ -11,6 +11,11 @@ import { CommandProvider, ToastProvider } from "@/ui";
 import { modules } from "@/modules/registry";
 import type { ModuleDef, ModuleRoute } from "@/modules/types";
 import { AppShell, BareLayout } from "@/shell/AppShell";
+import { LockOverlay } from "@/shell/LockOverlay";
+import { Welcome } from "@/shell/Welcome";
+import { BioOffer } from "@/shell/BioOffer";
+import { ResetPasswordPage } from "@/pages/ResetPasswordPage";
+import { RecoveryRedirect } from "@/pages/RecoveryRedirect";
 import { ComingSoon } from "@/shell/ComingSoon";
 import { ModuleCtx } from "@/shell/ModuleContext";
 import { ErrorBoundary } from "@/shell/ErrorBoundary";
@@ -24,7 +29,7 @@ function ModuleElement({ module, route }: { module: ModuleDef; route: ModuleRout
   const body = El ? <El /> : <ComingSoon />;
   return (
     <ModuleCtx.Provider value={{ module, route }}>
-      {route.layout === "guest" ? <Suspense fallback={<BootScreen />}>{body}</Suspense> : <RequirePermission permission={route.permission ?? module.permission}>{body}</RequirePermission>}
+      {route.layout === "guest" ? <Suspense fallback={<BootScreen />}>{body}</Suspense> : <RequirePermission permission={route.permission ?? module.permission} screen={module.id}>{body}</RequirePermission>}
     </ModuleCtx.Provider>
   );
 }
@@ -34,9 +39,12 @@ const routesFor = (layout: "shell" | "bare" | "guest") =>
 
 function AppRoutes() {
   return (
+    <>
+    <RecoveryRedirect />
     <Routes>
       <Route path="/login" element={<LoginPage />} />
       <Route path="/login/pin" element={<PinLoginPage />} />
+      <Route path="/login/reset" element={<ResetPasswordPage />} />
       {routesFor("guest")}
       <Route
         element={
@@ -59,6 +67,7 @@ function AppRoutes() {
         <Route path="*" element={<NotFound />} />
       </Route>
     </Routes>
+    </>
   );
 }
 
@@ -83,6 +92,9 @@ function Root() {
               <ApprovalProvider>
                 <CommandProvider>
                   <AppRoutes />
+                  <LockOverlay />
+                  <Welcome />
+                  <BioOffer />
                 </CommandProvider>
               </ApprovalProvider>
             </SessionProvider>

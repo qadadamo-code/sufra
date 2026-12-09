@@ -3,29 +3,29 @@
 /* Dark mode follows the resolved [data-theme] on <html>. */
 @custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
 
-/* ───────────── Sufra OS tokens ─────────────
-   Same identity as sufra-web: sage-stone ground, deep teal, brass for anything special.
+/* ───────────── Westeros OS tokens ─────────────
+   Westeros identity: cool paper ground, the black of the logo, its gold ("brass" tokens) for anything special.
    Every colour is a token here; components never hard-code hex. */
 :root {
-  --sf-bg: #e9eee9;
-  --sf-bg-deep: #dfe6e0;
+  --sf-bg: #f3f3f1;
+  --sf-bg-deep: #e9e8e5;
   --sf-surface: #ffffff;
-  --sf-surface-2: #f4f7f4;
-  --sf-surface-3: #eaf0eb;
-  --sf-ink: #16211e;
-  --sf-ink-2: #2c3a35;
-  --sf-muted: #5b6a64;
-  --sf-faint: #8a9892;
-  --sf-line: #d3dbd5;
-  --sf-line-strong: #b9c5bd;
-  --sf-primary: #0d5a53;
-  --sf-primary-hover: #0a4a44;
+  --sf-surface-2: #f7f7f5;
+  --sf-surface-3: #eeede9;
+  --sf-ink: #0d0d0d;
+  --sf-ink-2: #2a2a2a;
+  --sf-muted: #63625e;
+  --sf-faint: #918f8a;
+  --sf-line: #dddcd7;
+  --sf-line-strong: #c2c0ba;
+  --sf-primary: #0d0d0d;
+  --sf-primary-hover: #2b2b2b;
   --sf-primary-ink: #ffffff;
-  --sf-primary-soft: #d6e7e3;
-  --sf-brass: #a8700c;
-  --sf-brass-ink: #ffffff;
-  --sf-brass-soft: #f3e7cf;
-  --sf-brass-text: #6d4706;
+  --sf-primary-soft: #e6e5e1;
+  --sf-brass: #f8bb18;
+  --sf-brass-ink: #0d0d0d;
+  --sf-brass-soft: #fff2cc;
+  --sf-brass-text: #7a5500;
   --sf-danger: #c2412d;
   --sf-danger-soft: #f6dcd6;
   --sf-ok: #1d7f4a;
@@ -34,11 +34,11 @@
   --sf-warn-soft: #f8e4cd;
   --sf-info: #2f6f9f;
   --sf-info-soft: #dbe8f3;
-  --sf-sidebar: #f6f8f5;
-  --sf-overlay: rgb(14 22 19 / 0.42);
-  --sf-shadow-sm: 0 1px 2px rgb(22 33 30 / 0.06);
-  --sf-shadow: 0 1px 2px rgb(22 33 30 / 0.06), 0 12px 32px -18px rgb(22 33 30 / 0.35);
-  --sf-shadow-lg: 0 2px 6px rgb(22 33 30 / 0.06), 0 30px 70px -24px rgb(22 33 30 / 0.45);
+  --sf-sidebar: #f9f9f7;
+  --sf-overlay: rgb(0 0 0 / 0.5);
+  --sf-shadow-sm: 0 1px 2px rgb(13 13 13 / 0.06);
+  --sf-shadow: 0 1px 2px rgb(13 13 13 / 0.06), 0 12px 32px -18px rgb(13 13 13 / 0.35);
+  --sf-shadow-lg: 0 2px 6px rgb(13 13 13 / 0.06), 0 30px 70px -24px rgb(13 13 13 / 0.45);
   --sf-glow: 0 0 0 4px color-mix(in srgb, var(--sf-primary) 18%, transparent);
   --radius: 0.875rem;
   color-scheme: light;
@@ -46,12 +46,12 @@
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --sf-bg: #0e1412; --sf-bg-deep: #0a0f0d; --sf-surface: #162019; --sf-surface-2: #1b2620; --sf-surface-3: #212d27;
-    --sf-ink: #e6eee9; --sf-ink-2: #c9d5cf; --sf-muted: #93a59d; --sf-faint: #6d7f77; --sf-line: #2a3832; --sf-line-strong: #3a4a43;
-    --sf-primary: #3db3a3; --sf-primary-hover: #52c4b4; --sf-primary-ink: #04201c; --sf-primary-soft: #143630;
-    --sf-brass: #e2a93c; --sf-brass-ink: #241703; --sf-brass-soft: #2e2512; --sf-brass-text: #f1c977;
+    --sf-bg: #0a0a0a; --sf-bg-deep: #050505; --sf-surface: #141414; --sf-surface-2: #1b1b1b; --sf-surface-3: #242424;
+    --sf-ink: #f1efea; --sf-ink-2: #d3d1cb; --sf-muted: #9b9993; --sf-faint: #716f6a; --sf-line: #2b2b2b; --sf-line-strong: #3d3d3d;
+    --sf-primary: #f8bb18; --sf-primary-hover: #ffcd45; --sf-primary-ink: #0d0d0d; --sf-primary-soft: #3a3010;
+    --sf-brass: #f8bb18; --sf-brass-ink: #0d0d0d; --sf-brass-soft: #33290c; --sf-brass-text: #fcd568;
     --sf-danger: #e5664f; --sf-danger-soft: #3a1c16; --sf-ok: #4cc683; --sf-ok-soft: #133524; --sf-warn: #f0a04e; --sf-warn-soft: #3a2714;
-    --sf-info: #7db7e3; --sf-info-soft: #16293a; --sf-sidebar: #111915; --sf-overlay: rgb(0 0 0 / 0.6);
+    --sf-info: #7db7e3; --sf-info-soft: #16293a; --sf-sidebar: #0f0f0f; --sf-overlay: rgb(0 0 0 / 0.6);
     --sf-shadow-sm: 0 1px 2px rgb(0 0 0 / 0.3);
     --sf-shadow: 0 1px 2px rgb(0 0 0 / 0.3), 0 16px 40px -20px rgb(0 0 0 / 0.8);
     --sf-shadow-lg: 0 2px 6px rgb(0 0 0 / 0.35), 0 30px 80px -24px rgb(0 0 0 / 0.9);
@@ -59,12 +59,12 @@
   }
 }
 :root[data-theme="dark"] {
-  --sf-bg: #0e1412; --sf-bg-deep: #0a0f0d; --sf-surface: #162019; --sf-surface-2: #1b2620; --sf-surface-3: #212d27;
-  --sf-ink: #e6eee9; --sf-ink-2: #c9d5cf; --sf-muted: #93a59d; --sf-faint: #6d7f77; --sf-line: #2a3832; --sf-line-strong: #3a4a43;
-  --sf-primary: #3db3a3; --sf-primary-hover: #52c4b4; --sf-primary-ink: #04201c; --sf-primary-soft: #143630;
-  --sf-brass: #e2a93c; --sf-brass-ink: #241703; --sf-brass-soft: #2e2512; --sf-brass-text: #f1c977;
+  --sf-bg: #0a0a0a; --sf-bg-deep: #050505; --sf-surface: #141414; --sf-surface-2: #1b1b1b; --sf-surface-3: #242424;
+  --sf-ink: #f1efea; --sf-ink-2: #d3d1cb; --sf-muted: #9b9993; --sf-faint: #716f6a; --sf-line: #2b2b2b; --sf-line-strong: #3d3d3d;
+  --sf-primary: #f8bb18; --sf-primary-hover: #ffcd45; --sf-primary-ink: #0d0d0d; --sf-primary-soft: #3a3010;
+  --sf-brass: #f8bb18; --sf-brass-ink: #0d0d0d; --sf-brass-soft: #33290c; --sf-brass-text: #fcd568;
   --sf-danger: #e5664f; --sf-danger-soft: #3a1c16; --sf-ok: #4cc683; --sf-ok-soft: #133524; --sf-warn: #f0a04e; --sf-warn-soft: #3a2714;
-  --sf-info: #7db7e3; --sf-info-soft: #16293a; --sf-sidebar: #111915; --sf-overlay: rgb(0 0 0 / 0.6);
+  --sf-info: #7db7e3; --sf-info-soft: #16293a; --sf-sidebar: #0f0f0f; --sf-overlay: rgb(0 0 0 / 0.6);
   --sf-shadow-sm: 0 1px 2px rgb(0 0 0 / 0.3);
   --sf-shadow: 0 1px 2px rgb(0 0 0 / 0.3), 0 16px 40px -20px rgb(0 0 0 / 0.8);
   --sf-shadow-lg: 0 2px 6px rgb(0 0 0 / 0.35), 0 30px 80px -24px rgb(0 0 0 / 0.9);
@@ -100,6 +100,18 @@
   --color-info: var(--sf-info);
   --color-info-soft: var(--sf-info-soft);
   --color-sidebar: var(--sf-sidebar);
+  /* names the 21st.dev components expect (src/fx) */
+  --color-background: var(--sf-bg);
+  --color-foreground: var(--sf-ink);
+  --color-card: var(--sf-surface);
+  --color-card-foreground: var(--sf-ink);
+  --color-muted-foreground: var(--sf-muted);
+  --color-border: var(--sf-line);
+  --color-chart-1: #f8bb18;
+  --color-chart-2: #e5664f;
+  --color-chart-3: #4cc683;
+  --color-chart-4: #7db7e3;
+  --color-chart-5: #c08adf;
 
   --radius-sm: calc(var(--radius) - 6px);
   --radius-md: calc(var(--radius) - 3px);
@@ -107,8 +119,8 @@
   --radius-xl: calc(var(--radius) + 4px);
   --radius-2xl: calc(var(--radius) + 10px);
 
-  --font-display: "Reem Kufi", "IBM Plex Sans Arabic", system-ui, sans-serif;
-  --font-sans: "IBM Plex Sans Arabic", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-display: "Tajawal", "IBM Plex Sans Arabic", system-ui, sans-serif;
+  --font-sans: "Tajawal", "IBM Plex Sans Arabic", system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 
   --shadow-sf-sm: var(--sf-shadow-sm);
@@ -131,6 +143,13 @@
 }
 
 @layer base {
+  /* the same names as real custom properties: the ported 21st.dev components read them with var() */
+  :root {
+    --color-background: var(--sf-bg); --color-foreground: var(--sf-ink); --color-card: var(--sf-surface); --color-card-foreground: var(--sf-ink);
+    --color-popover: var(--sf-surface); --color-popover-foreground: var(--sf-ink); --color-muted-foreground: var(--sf-muted); --color-border: var(--sf-line);
+    --color-input: var(--sf-line-strong); --color-secondary: var(--sf-surface-2); --color-secondary-foreground: var(--sf-ink);
+    --color-primary: var(--sf-primary); --color-primary-foreground: var(--sf-primary-ink);
+  }
   * { border-color: var(--sf-line); }
   html { -webkit-text-size-adjust: 100%; overflow-x: clip; -webkit-tap-highlight-color: transparent; }
   body {
@@ -162,6 +181,16 @@
   /* numbers: mono, tabular, isolated so they read LTR inside Arabic */
   .num { font-family: var(--font-mono); font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
   .ltr { direction: ltr; unicode-bidi: isolate; }
+  /* finance toolbars on a phone: two filters to a row, each filling its cell */
+  @media (max-width: 639.98px) {
+    .fin-filters > * { min-width: 0; }
+    .fin-filters :is(button, input) { width: 100% !important; }
+    .fin-filters > .fin-wide, .fin-filters > :last-child:nth-child(odd) { grid-column: 1 / -1; }
+    .fin-filters.fin-closed > :not(.fin-wide) { display: none !important; }
+    .fin-filters.fin-closed:not(:has(> .fin-wide)) { display: none; }
+  }
+  /* a form laid on a grid: every field fills its cell */
+  .fin-fill :is(button, input) { width: 100% !important; }
   .no-scrollbar { scrollbar-width: none; }
   .no-scrollbar::-webkit-scrollbar { display: none; }
   .thin-scrollbar { scrollbar-width: thin; scrollbar-color: var(--sf-line-strong) transparent; }
@@ -188,3 +217,53 @@
     padding-bottom: calc(9.5rem + env(safe-area-inset-bottom));
   }
 }
+
+/* the phone dock (liquid navbar): icon over label, spread across the pill */
+.wst-dock.nimbus-nav { display: flex; width: min(100%, 460px); padding: 5px; }
+.wst-dock .nimbus-item { flex: 1 1 0; min-width: 0; flex-direction: column; gap: 4px; height: 54px; padding: 0 4px; font-size: 10.5px; }
+.wst-dock .nimbus-label { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.3; }
+
+/* ── Glass workspace (after the 21st.dev "Adjustable glass dashboard"): a lit wall behind frosted panels ── */
+.sf-ambient { position: relative; isolation: isolate; }
+.sf-ambient::before {
+  content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none;
+  background:
+    radial-gradient(46vmax 34vmax at 100% -6%, color-mix(in srgb, var(--sf-brass) 20%, transparent), transparent 70%),
+    radial-gradient(40vmax 30vmax at -8% 34%, color-mix(in srgb, var(--sf-brass) 9%, transparent), transparent 72%),
+    radial-gradient(52vmax 36vmax at 62% 112%, color-mix(in srgb, var(--sf-brass) 12%, transparent), transparent 70%),
+    var(--sf-bg);
+}
+.sf-ambient::after {
+  content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none; opacity: 0.5;
+  background-image: radial-gradient(color-mix(in srgb, var(--sf-ink) 7%, transparent) 1px, transparent 1.2px);
+  background-size: 22px 22px;
+  mask-image: linear-gradient(180deg, #000, transparent 70%);
+}
+.sf-glass {
+  background: color-mix(in srgb, var(--sf-surface) 66%, transparent);
+  -webkit-backdrop-filter: blur(22px) saturate(1.35);
+  backdrop-filter: blur(22px) saturate(1.35);
+  border: 1px solid color-mix(in srgb, var(--sf-ink) 9%, transparent);
+  box-shadow: inset 0 1px 0 color-mix(in srgb, #fff 16%, transparent), var(--sf-shadow);
+}
+/* every card: a lit top edge and a faint sheen, without a blur per card (lists hold dozens) */
+.sf-card {
+  background: linear-gradient(180deg, color-mix(in srgb, var(--sf-surface) 92%, var(--sf-brass) 0%), var(--sf-surface)) padding-box;
+  background-color: color-mix(in srgb, var(--sf-surface) 88%, transparent);
+  box-shadow: inset 0 1px 0 color-mix(in srgb, #fff 9%, transparent), var(--sf-shadow-sm);
+}
+.sf-tile { position: relative; overflow: hidden; }
+.sf-tile::before {
+  content: ""; position: absolute; inset-inline-end: -30%; top: -60%; width: 80%; aspect-ratio: 1; border-radius: 50%; pointer-events: none;
+  background: radial-gradient(closest-side, color-mix(in srgb, var(--sf-brass) 22%, transparent), transparent);
+}
+.sf-gold-text { background: linear-gradient(100deg, var(--sf-ink) 20%, var(--sf-brass-text) 60%, var(--sf-brass)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+
+/* ── Light mode (src/lib/device.ts): modest devices drop the frosted-glass blur, which costs GPU time on every
+   scroll and repaint; panels become solid instead of see-through so text stays just as readable. ── */
+.sf-lite *, .sf-lite *::before, .sf-lite *::after {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+.sf-lite .sf-glass { background: var(--sf-surface); }
+.sf-lite .sf-ambient::after { display: none; }

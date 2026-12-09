@@ -18,7 +18,7 @@ export async function upsertCustomer(db: Db, phone: string, name: string, addres
   const p = normalizePhone(phone) ?? phone.trim();
   const [hit] = await db.list("customers", { where: { phone: p } });
   if (hit) {
-    const addresses = address && address.address.trim() && !hit.addresses.some((a) => a.address === address.address) ? [address, ...hit.addresses].slice(0, 5) : hit.addresses.map((a) => (address && a.address === address.address ? { ...a, lat: address.lat ?? a.lat, lng: address.lng ?? a.lng } : a));
+    const addresses = address && address.address.trim() && !hit.addresses.some((a) => a.address === address.address) ? [address, ...hit.addresses].slice(0, 30) : hit.addresses.map((a) => (address && a.address === address.address ? { ...a, lat: address.lat ?? a.lat, lng: address.lng ?? a.lng } : a));
     return db.update("customers", hit.id, { name: name.trim() || hit.name, addresses });
   }
   return db.insert("customers", {

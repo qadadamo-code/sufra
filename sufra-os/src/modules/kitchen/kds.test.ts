@@ -167,3 +167,17 @@ describe("allergy notes", () => {
     expect(isAllergy("ready in 5 minutes")).toBe(false);
   });
 });
+
+describe("addedItems (ملحق)", () => {
+  it("marks items sent after the order's first send", async () => {
+    const { addedItems } = await import("./kds");
+    const t = (s: number) => new Date(Date.UTC(2026, 11, 3, 12, 0, s)).toISOString();
+    const a = addedItems([
+      { id: "a", status: "ready", firedAt: t(0) },
+      { id: "b", status: "sent", firedAt: t(2) },
+      { id: "c", status: "sent", firedAt: t(50) },
+      { id: "d", status: "new", firedAt: null },
+    ]);
+    expect([...a]).toEqual(["c"]);
+  });
+});

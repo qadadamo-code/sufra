@@ -29,10 +29,10 @@ describe('Z report', () => {
     expect(format(z.byMethod.card, 2)).toBe('127.68')
   })
 
-  it('refuses a shift with a missing receipt number', () => {
-    expect(() =>
-      zReport({ shiftId: 's', device: 'd', openedAt: '', closedAt: '', openingFloat: 0n, docs: [sale(1, 1, 'cash'), sale(3, 1, 'cash')], moves: [], counted: null }),
-    ).toThrow(/jump/)
+  it('lists a missing receipt number instead of refusing the shift', () => {
+    const z = zReport({ shiftId: 's', device: 'd', openedAt: '', closedAt: '', openingFloat: 0n, docs: [sale(1, 1, 'cash'), sale(3, 1, 'cash')], moves: [], counted: null })
+    expect(z.missing).toEqual([2])
+    expect(z.sales.count).toBe(2)
   })
 })
 

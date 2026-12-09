@@ -1,21 +1,30 @@
+import { StockSync } from "@/modules/cc/finance/SourceEntry";
+import { StationInstallPrompt } from "@/modules/cc/print/status";
+import { usePosWide } from "./posView";
+import { useWorkDaysSync } from "@/modules/pos/workDays";
+import { deviceLockMinutes } from "./AccountDialogs";
 import { Suspense, useEffect, useState } from "react";
 import { Outlet, useLocation, useNavigate } from "react-router-dom";
+import { useRememberScreen } from "@/auth/lastScreen";
 import { motion } from "motion/react";
 import { useSession } from "@/auth/session";
-import { can } from "@/auth/permissions";
 import { useLive } from "@/data/hooks";
 import { useT } from "@/i18n/i18n";
 import { loadRaw, saveRaw } from "@/lib/storage";
-import { modules } from "@/modules/registry";
-import { Skeleton, useCommands, useHotkeys, useReduced, useToast } from "@/ui";
+import { allowed, modules } from "@/modules/registry";
+import { useScreenAccess } from "./useScreenAccess";
+import { Skeleton, useCommands, useHotkeys, useReduced } from "@/ui";
 import { Languages, Lock, Moon } from "lucide-react";
 import { useTheme } from "@/theme/theme";
-import { BottomNav } from "./BottomNav";
 import { ErrorBoundary } from "./ErrorBoundary";
 import { ShortcutsDialog } from "./ShortcutsDialog";
-import { Sidebar } from "./Sidebar";
+import { NumCalc } from "./NumCalc";
+import { MobileMenu, Sidebar } from "./Sidebar";
 import { TopBar, useShellTitle } from "./TopBar";
 import { OpsShellExtras } from "@/modules/ops/shell";
+import { COST_CONTROL_ONLY } from "@/costControl";
+import { SupplyAlerts } from "@/modules/cc/stores/SupplyAlerts";
+import { ReviewAlerts } from "@/modules/kitchen/ReviewAlerts";
 
 const COLLAPSE_KEY = "sufra-os.sidebar";
 
@@ -36,18 +45,15 @@ export function PageFallback() {
 /** Locks a PIN session after the restaurant's idle timeout. */
 function useAutoLock() {
   const s = useSession();
-  const { t } = useT();
-  const { toast } = useToast();
   const settings = useLive("settings").data[0];
-  const minutes = settings?.autoLockMinutes ?? 0;
+  const minutes = deviceLockMinutes(settings?.autoLockMinutes ?? 0);
   useEffect(() => {
     if (s.method !== "pin" || !minutes) return;
     let timer: ReturnType<typeof setTimeout>;
     const arm = () => {
       clearTimeout(timer);
       timer = setTimeout(() => {
-        s.lock();
-        toast({ title: t("toast.locked") });
+        s.rest();
       }, minutes * 60_000);
     };
     const events = ["pointerdown", "keydown", "touchstart"] as const;
@@ -65,7 +71,8 @@ function ShellCommands() {
   const nav = useNavigate();
   const { toggleLang } = useT();
   const theme = useTheme();
-  const visible = modules.filter((m) => m.nav && (!m.permission || can(role, m.permission)));
+  const access = useScreenAccess();
+  const visible = modules.filter((m) => m.nav && allowed(m, role));
   useCommands(
     [
       ...visible.map((m) => {
@@ -76,7 +83,7 @@ function ShellCommands() {
       { id: "theme", group: "actions", title: { ar: "غيّر المظهر (فاتح/غامق)", en: "Toggle light/dark" }, keywords: ["theme", "dark"], icon: <Moon />, perform: theme.toggle },
       ...(deviceRestaurantId ? [{ id: "lock", group: "actions", title: { ar: "اقفل الشاشة", en: "Lock screen" }, icon: <Lock />, perform: lock }] : []),
     ],
-    [role, theme.dark, deviceRestaurantId],
+    [role, access, theme.dark, deviceRestaurantId],
   );
   // module shortcuts ("g p" …)
   const keys: Record<string, () => void> = {};
@@ -85,14 +92,23 @@ function ShellCommands() {
   return null;
 }
 
+/** يوم الشغل من إقفال اليوم (Saqr 2026-12-05): every report asks the closed days of the branch in view */
+function WorkDays() {
+  useWorkDaysSync(useSession().branchId);
+  return null;
+}
+
 export function AppShell() {
   const [collapsed, setCollapsed] = useState(() => loadRaw(COLLAPSE_KEY) === "1");
   const [help, setHelp] = useState(false);
   const { lang } = useT();
   const loc = useLocation();
+  // الكاشير بعرض كامل (Saqr 2026-12-09): no side menu, no top bar, no margins on /pos
+  const wide = usePosWide() && /^\/pos(\/|$)/.test(loc.pathname);
   const reduced = useReduced();
   const title = useShellTitle();
   useAutoLock();
+  useRememberScreen();
   const toggle = () =>
     setCollapsed((v) => {
       saveRaw(COLLAPSE_KEY, v ? "0" : "1");
@@ -100,19 +116,21 @@ export function AppShell() {
     });
   useHotkeys({ "[": toggle, "?": () => setHelp(true) });
   useEffect(() => {
-    document.title = title ? `${title} · ${lang === "ar" ? "سُفرة" : "Sufra"}` : lang === "ar" ? "سُفرة" : "Sufra";
+    document.title = title ? `${title} · ${lang === "ar" ? "وستروس" : "Westeros"}` : lang === "ar" ? "وستروس" : "Westeros";
   }, [title, lang]);
 
   return (
-    <div className="flex min-h-dvh bg-bg">
+    <div className="sf-ambient flex min-h-dvh">
       <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:start-3 focus:top-3 focus:z-[100] focus:rounded-full focus:bg-surface focus:px-4 focus:py-2 focus:shadow-sf">
         {lang === "ar" ? "تخطّى للمحتوى" : "Skip to content"}
       </a>
       <ShellCommands />
-      <Sidebar collapsed={collapsed} onToggle={toggle} />
+      <StockSync />
+      <WorkDays />
+      {wide ? null : <Sidebar collapsed={collapsed} onToggle={toggle} />}
       <div className="flex min-w-0 flex-1 flex-col">
-        <TopBar title={title} />
-        <main id="main" tabIndex={-1} className="flex-1 px-4 pt-5 pb-28 outline-none md:px-6 md:pt-6 md:pb-10 xl:px-8">
+        {wide ? null : <TopBar title={title} />}
+        <main id="main" tabIndex={-1} className={wide ? "flex-1 px-1.5 pt-1.5 pb-2 outline-none" : "flex-1 px-4 pt-5 pb-10 outline-none md:px-6 md:pt-6 md:pb-10 xl:px-8"}>
           {/* keyed entrance only: an exit animation would re-render the NEW route inside the old wrapper */}
           <motion.div key={loc.pathname.split("/")[1]} initial={reduced ? false : { opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ type: "spring", stiffness: 380, damping: 34 }}>
               <ErrorBoundary lang={lang} resetKey={loc.pathname}>
@@ -123,10 +141,17 @@ export function AppShell() {
           </motion.div>
         </main>
       </div>
-      <BottomNav />
+      {wide ? null : <MobileMenu />}
       {/* walkie-talkie runtime + floating PTT button + alert toasts (src/modules/ops) */}
       <OpsShellExtras />
       <ShortcutsDialog open={help} onClose={() => setHelp(false)} />
+      <NumCalc />
+      {/* طلبات التوريد: the message on opening for the employees they wait for */}
+      {COST_CONTROL_ONLY ? <SupplyAlerts /> : null}
+      {/* تقرير مراجعة المطبخ مع إنهاء اليوم */}
+      <ReviewAlerts />
+      {/* رسالة تثبيت محطة الطباعة على جهاز المحطة بس (Saqr 2026-12-09) */}
+      <StationInstallPrompt />
     </div>
   );
 }
@@ -135,9 +160,12 @@ export function AppShell() {
 export function BareLayout() {
   const { lang } = useT();
   const loc = useLocation();
+  useRememberScreen();
   return (
     <div className="min-h-dvh bg-bg">
       <ShellCommands />
+      <StockSync />
+      <StationInstallPrompt />
       <ErrorBoundary lang={lang} resetKey={loc.pathname}>
         <Suspense fallback={<div className="p-6"><PageFallback /></div>}>
           <Outlet />

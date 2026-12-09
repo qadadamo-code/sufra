@@ -1,15 +1,15 @@
 /** Shift & drawer: open with a float, paid in/out, no-sale, X report, blind close → Z report with over/short. */
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { motion } from "motion/react";
-import { ArrowDownToLine, ArrowLeft, ArrowUpFromLine, Banknote, FileBarChart2, Lock, PackageOpen, Printer, Wallet } from "lucide-react";
+import { AlertTriangle, ArrowDownToLine, ArrowLeft, ArrowUpFromLine, Banknote, FileBarChart2, Inbox, Lock, PackageOpen, Printer, Vault, Wallet } from "lucide-react";
 import { useApproval } from "@/auth/approval";
 import { useSession } from "@/auth/session";
 import { useDb, useLive } from "@/data/hooks";
 import type { CashMoveKind } from "@/data/types";
 import { useT } from "@/i18n/i18n";
 import { cn } from "@/lib/cn";
-import { formatMoney, major, type Units } from "@/lib/money";
+import { formatMoney, type Units } from "@/lib/money";
 import { clock, ago } from "@/lib/time";
 import { printNode } from "@/lib/receipt";
 import { PageHeader } from "@/shell/PageHeader";
@@ -18,62 +18,70 @@ import { MoneyKeypad } from "./components/bits";
 import { OpenShiftDialog } from "./components/OpenShiftDialog";
 import { ZReportView } from "./components/ZReportView";
 import { ReasonPicker } from "./components/LineSheet";
-import { buildZ, cashMove, closeShift, setDeviceCode, zToUnits, type ZReportU } from "./sale";
+import { buildZ, driverFeesOf, looseReceipts, cashMove, closeShift, setDeviceCode, withDriverFees, zToUnits, type ZReportU } from "./sale";
+import { methodsOf } from "@/modules/cc/finance/delivery";
 import { useShift, useStaffNames } from "./usePos";
+import { ShiftBranch } from "./components/ShiftBranch";
+import { listsOf } from "@/modules/cc/lib";
+import { printOf } from "@/modules/cc/print/setup";
+import { queueNodePrint, viaStation } from "@/modules/cc/print/station";
+import { openCashDrawer } from "./drawer";
+import { DEFAULT_DRAWER_REASONS } from "@/modules/cc/constants/OpsConstants";
+import { memberCan } from "@/modules/cc/perms";
+import { payMethodsOf, zMethodNames } from "@/modules/cc/finance/payMethods";
+import { useShiftOwner } from "./shiftOwner";
+import { DayClosePanel } from "./components/DayCloseParts";
+import { zChannelOf, zDetail } from "./zDetail";
+import { openDayStart, useDayCloses } from "./workDays";
+import { SafeMoveDialog, useSafeMoveFlow } from "./components/SafeParts";
+import { boxOf, boxWarn, type SafeDir } from "./safeMoves";
+import { useDevices } from "@/modules/cc/devices/model";
 
-const DENOMS = [200, 100, 50, 20, 10, 5, 1, 0.5, 0.25];
+// فئات العملة من ثوابت النظام > الحسابات (Saqr 2026-11-24), biggest first
 
-/** Blind count by denomination. */
-function CountDialog({ open, onClose, onDone }: { open: boolean; onClose: () => void; onDone: (u: Units) => void }) {
+/** عد الدرج لإقفال الوردية: نفس شاشة فتح الوردية، مبلغ واحد بلوحة الأرقام أو الكيبورد وزر «افتح الصندوق» (Saqr 2026-12-07). Blind: the expected amount is not shown. */
+function CountDialog({ open, onClose, onDone, onKick }: { open: boolean; onClose: () => void; onDone: (u: Units) => void; onKick: () => void }) {
   const { L, lang } = useT();
-  const [n, setN] = useState<Record<string, string>>({});
+  const [total, setTotal] = useState<Units>(0);
   useEffect(() => {
-    if (open) setN({});
+    if (open) setTotal(0);
   }, [open]);
-  const total = DENOMS.reduce((a, d) => a + major(d) * Number(n[d] || 0), 0);
   return (
     <Dialog
       open={open}
       onClose={onClose}
-      size="md"
+      size="sm"
       title={L("عِد الدرج", "Count the drawer")}
-      description={L("عدّ بإيدك قبل ما تشوف المتوقع (عدّ أعمى)", "Count before you see the expected amount (blind count)")}
+      description={L("عدّ الكاش اللي في الدرج واكتب المبلغ (عدّ أعمى)", "Count the cash in the drawer and type the amount (blind count)")}
       footer={
-        <Button size="lg" variant="danger" icon={<Lock className="size-5" />} onClick={() => onDone(total)}>
+        <Button size="lg" block variant="danger" icon={<Lock className="size-5" />} onClick={() => onDone(total)}>
           {L("اقفل الوردية", "Close shift")} · {formatMoney(total, { lang })}
         </Button>
       }
     >
-      <div className="grid grid-cols-3 gap-2">
-        {DENOMS.map((d) => (
-          <label key={d} className="flex items-center gap-2 rounded-xl border border-line bg-surface px-2.5 py-1.5">
-            <span className="num w-12 shrink-0 text-[14px] font-semibold text-muted">{d < 1 ? `${d * 100}${L("ق", "pt")}` : d}</span>
-            <span className="text-faint">×</span>
-            <input value={n[d] ?? ""} onChange={(e) => setN((x) => ({ ...x, [d]: e.target.value.replace(/\D/g, "") }))} inputMode="numeric" aria-label={`${d} EGP`} className="num h-9 w-full min-w-0 rounded-lg bg-surface-2 px-2 text-center text-[16px] outline-none focus:bg-primary-soft" placeholder="0" />
-          </label>
-        ))}
-      </div>
-      <div className="mt-4 flex items-center justify-between rounded-2xl bg-surface-2 px-4 py-3">
-        <span className="font-semibold text-muted">{L("المعدود", "Counted")}</span>
-        <AnimatedMoney value={total} className="text-[26px] font-semibold" />
+      <div className="grid gap-3">
+        <div className="rounded-2xl bg-surface-2 px-4 py-3 text-center">
+          <div className="text-[12.5px] font-semibold text-muted">{L("المعدود", "Counted")}</div>
+          <AnimatedMoney value={total} className="text-[32px] font-semibold" />
+        </div>
+        <MoneyKeypad value={total} onChange={setTotal} />
+        <Button variant="secondary" block icon={<Inbox className="size-5" />} onClick={onKick}>
+          {L("افتح الصندوق", "Open the drawer")}
+        </Button>
       </div>
     </Dialog>
   );
 }
 
-function MoveDialog({ kind, onClose, onDone }: { kind: CashMoveKind | null; onClose: () => void; onDone: (amount: Units, reason: string) => void }) {
+function MoveDialog({ kind, onClose, onDone, setReasons }: { kind: CashMoveKind | null; onClose: () => void; onDone: (amount: Units, reason: string) => void; setReasons: { in: string[]; out: string[]; no_sale: string[] } }) {
   const { L, lang } = useT();
   const [amount, setAmount] = useState<Units>(0);
   const [reason, setReason] = useState("");
   useEffect(() => {
     if (kind) (setAmount(0), setReason(""));
   }, [kind]);
-  const reasons =
-    kind === "out"
-      ? [{ ar: "تلج", en: "Ice" }, { ar: "مواصلات", en: "Transport" }, { ar: "خضار ناقص", en: "Produce top-up" }, { ar: "إيداع بنك", en: "Bank drop" }]
-      : kind === "in"
-        ? [{ ar: "فكة زيادة", en: "More change" }, { ar: "من المالك", en: "From owner" }]
-        : [{ ar: "فكة لعميل", en: "Change for a guest" }, { ar: "تصحيح", en: "Correction" }, { ar: "مراجعة", en: "Check" }];
+  // أسباب حركات الدرج من اعدادات التشغيل > الكاشير (Saqr 2026-12-03)
+  const reasons = (kind ? setReasons[kind] : []).map((r) => ({ ar: r, en: r }));
   return (
     <Dialog
       open={!!kind}
@@ -95,6 +103,7 @@ function MoveDialog({ kind, onClose, onDone }: { kind: CashMoveKind | null; onCl
             <MoneyKeypad value={amount} onChange={setAmount} />
           </>
         ) : null}
+        {/* سبب تاني يكتبه الكاشير جنب الأسباب المتحددة (Saqr 2026-12-05) */}
         <ReasonPicker reasons={reasons} value={reason} onChange={setReason} />
       </div>
     </Dialog>
@@ -106,38 +115,117 @@ export default function ShiftPage() {
   const db = useDb();
   const approve = useApproval();
   const { toast } = useToast();
-  const { restaurant, staff } = useSession();
+  const { restaurant, staff, branchId: sessionBranch } = useSession();
   const reduced = useReduced();
   const { device, shift } = useShift();
   const names = useStaffNames();
   const stations = useLive("kitchenStations").data;
-  const receipts = useLive("receipts", { where: { shiftId: shift?.id ?? "-" } }, { enabled: !!shift }).data;
+  const ownReceipts = useLive("receipts", { where: { shiftId: shift?.id ?? "-" } }, { enabled: !!shift }).data;
+  const looseRows = useLive("receipts", shift ? looseReceipts(shift) : { where: { shiftId: "-" } }, { enabled: !!shift }).data;
+  const receipts = useMemo(() => [...ownReceipts, ...looseRows], [ownReceipts, looseRows]);
   const moves = useLive("cashMovements", { where: { shiftId: shift?.id ?? "-" }, orderBy: [{ field: "createdAt", dir: "desc" }] }, { enabled: !!shift }).data;
-  const history = useLive("shifts", { where: { device, status: "closed" }, orderBy: [{ field: "closedAt", dir: "desc" }], limit: 10 }).data;
+  // ورديات سابقة = ورديات يوم الشغل بس (Saqr 2026-12-04); the day starts 5 AM Cairo
+  // بعد إقفال اليوم الورديات السابقة بتبقى ورديات اليوم الجديد بس (Saqr 2026-12-06): from the closes, live
+  const dayCloses = useDayCloses(sessionBranch ?? shift?.branchId ?? null);
+  const dayFrom = openDayStart(dayCloses).fromAt;
+  const history = useLive("shifts", { where: { device, status: "closed" }, gte: { closedAt: dayFrom }, orderBy: [{ field: "closedAt", dir: "desc" }], limit: 20 }).data;
   const [dlg, setDlg] = useState<null | "open" | "count" | "device" | CashMoveKind>(null);
   const [report, setReport] = useState<{ z: ZReportU; kind: "X" | "Z"; zNumber: number | null; cashier: string | null } | null>(null);
   const [dev, setDev] = useState(device);
+  // قفل العهدة (Saqr 2026-11-29): الفواتير المفتوحة في الفرع، تتقفل الأول أو تترحل بإجماليها حسب اعدادات التشغيل > التوصيل
+  const mfgSettings = useLive("mfgSettings").data[0] ?? null;
+  const opsSetup = printOf(listsOf(mfgSettings), shift?.branchId ?? null);
+  const closeMode = opsSetup.deliveryClose ?? "carry";
+  const drawerReasons = opsSetup.drawerReasons ?? DEFAULT_DRAWER_REASONS;
+  // المتوقع في الدرج وأي رقم كاش بصلاحية (Saqr 2026-12-03)
+  const seeCash = memberCan(staff, listsOf(mfgSettings), "pos.expected");
+  // مبيعات الوردية متخفية عن الكاشير، وبتظهر بصلاحية (Saqr 2026-12-06)
+  const seeSales = memberCan(staff, listsOf(mfgSettings), "pos.shiftSales");
+  // خانة إقفال اليوم في الوردية بصلاحية «إقفال اليوم» بس، والكاشير يقفل من زرار القفل بالرقم السري (Saqr 2026-12-06)
+  const seeDayClose = memberCan(staff, listsOf(mfgSettings), "pos.dayClose");
+  const seeBoxes = memberCan(staff, listsOf(mfgSettings), "pos.boxView");
+  const owner = useShiftOwner(shift);
+  const allOpen = useLive("checks", { where: { status: ["open", "bill_requested"], ...(shift?.branchId ? { branchId: shift.branchId } : {}) } }, { enabled: !!shift }).data;
+  const allOrders = useLive("orders", { where: { checkId: allOpen.length ? allOpen.map((c) => c.id) : ["-"] } }, { enabled: !!shift && allOpen.length > 0 }).data;
+  // الفاتورة اللي مفيهاش أصناف لاغية، مش مفتوحة (Saqr 2026-12-03)
+  const linesQ = useLive("orderItems", { where: { orderId: allOrders.length ? allOrders.map((o) => o.id) : ["-"] } }, { enabled: allOrders.length > 0 });
+  const openLines = linesQ.data;
+  const openChecks = allOpen.filter((c) => linesQ.loading || (c.paid ?? 0) > 0 || openLines.some((i) => i.status !== "void" && allOrders.some((o) => o.id === i.orderId && o.checkId === c.id)));
+  const openOrders = allOrders.filter((o) => openChecks.some((c) => c.id === o.checkId));
+  const carried = { count: openChecks.length, total: openChecks.reduce((a, c) => a + Math.max(0, c.total - c.paid), 0) as Units, numbers: openOrders.map((o) => o.number).sort((a, b) => a - b) };
+  const askClose = async () => {
+    if (!(await owner.guard("قفل العهدة"))) return;
+    if (closeMode === "close_all" && openChecks.length)
+      return toast({ title: L(`لازم تقفل ${openChecks.length} فاتورة مفتوحة الأول (${formatMoney(carried.total, { lang })})`, `Close the ${openChecks.length} open checks first`), description: L("اعدادات التشغيل: تسليم العهدة بعد قفل كل الفواتير المفتوحة.", "Operations settings: the shift closes only when every open check is closed."), tone: "error" });
+    setDlg("count");
+  };
 
+  // رسوم التوصيل اللي لصالح المندوب ما بتتحسبش في المتوقع (Saqr 2026-12-02)
+  const scIds = [...new Set(receipts.filter((r) => r.kind === "SC").map((r) => r.checkId))];
+  const feeOrders = useLive("orders", { where: { checkId: scIds.length ? scIds : ["-"], mode: "delivery" } }, { enabled: scIds.length > 0 }).data;
+  const finSettings = useLive("finSettings").data[0];
+  // تفاصيل التقرير (Saqr 2026-12-06): طلبات الإيصالات كلها (لنوع الفاتورة)، والفواتير المفتوحة لكل نوع
+  const rcIds = [...new Set(receipts.map((r) => r.checkId))];
+  const rcOrders = useLive("orders", { where: { checkId: rcIds.length ? rcIds : ["-"] } }, { enabled: rcIds.length > 0 }).data;
+  const posSettings = useLive("settings").data[0] ?? null;
+  const openPairs = useMemo(() => openChecks.map((c) => ({ check: c, order: openOrders.find((o) => o.checkId === c.id) ?? null })), [openChecks, openOrders]);
   const x = useMemo(() => {
     if (!shift) return null;
     try {
-      return zToUnits(buildZ(shift, receipts, moves, null));
+      const detail = zDetail(receipts, rcOrders, zChannelOf(posSettings), openPairs);
+      return withDriverFees({ ...zToUnits(buildZ(shift, receipts, moves, null)), detail }, driverFeesOf(receipts, feeOrders, methodsOf((finSettings?.data ?? {}) as never)));
     } catch (e) {
       return { error: String((e as Error).message) } as const;
     }
-  }, [shift, receipts, moves]);
+  }, [shift, receipts, moves, feeOrders, finSettings, rcOrders, posSettings, openPairs]);
   const xr = x && !("error" in x) ? x : null;
+  const shiftPays = useLive("payments", { where: { checkId: scIds.length ? scIds : ["-"] } }, { enabled: scIds.length > 0 }).data;
+  const byPayMethod = useMemo(() => {
+    const defs = payMethodsOf((finSettings?.data ?? {}) as never, "sales");
+    const label: Record<string, string> = { card: L("فيزا", "Card"), wallet: L("محفظة", "Wallet"), instapay: L("إنستاباي", "InstaPay"), aggregator: L("تطبيقات", "Apps"), house: L("آجل", "House"), gift_card: L("كارت هدية", "Gift card"), online: L("أونلاين", "Online") };
+    const m = new Map<string, { key: string; label: string; amount: number; n: number }>();
+    for (const p of shiftPays) {
+      if (p.status === "void" || p.method === "cash") continue;
+      const key = p.payMethodId ?? p.method;
+      const row = m.get(key) ?? { key, label: defs.find((d) => d.id === p.payMethodId)?.name ?? label[p.method] ?? p.method, amount: 0, n: 0 };
+      row.amount += p.amount;
+      row.n += 1;
+      m.set(key, row);
+    }
+    return [...m.values()].map((r) => ({ ...r, amount: r.amount as Units }));
+  }, [shiftPays, finSettings]); // eslint-disable-line react-hooks/exhaustive-deps
   const catName = (id: string) => (stations.find((s) => s.id === id) ? loc(stations.find((s) => s.id === id)!.name) : id === "food" ? L("أكل", "Food") : id);
 
+  // ترحيل نقود للخزينة / استلام من الخزينة (Saqr 2026-12-08): من جهاز الكاشير الرئيسي، والترحيل مش أكتر من الكاش في الصندوق
+  const devices = useDevices();
+  const deviceRow = devices.find((r) => boxOf(r)?.deviceKind === "main" && String(boxOf(r)?.code ?? "").toUpperCase() === String(device ?? "").toUpperCase()) ?? null;
+  const box = boxOf(deviceRow);
+  const warn = xr ? boxWarn(xr.cash.expected, box) : null;
+  const [safeDlg, setSafeDlg] = useState<SafeDir | null>(null);
+  const safeFlow = useSafeMoveFlow();
+  const doSafe = async (dir: SafeDir, amount: Units, note: string) => {
+    if (!shift || !deviceRow) return;
+    setSafeDlg(null);
+    await safeFlow({ dir, amount, device: deviceRow, shift, source: "shift", note });
+  };
+  const moveBy = useRef<string | null>(null);
+  const askMove = async (kind: CashMoveKind) => {
+    const who = await owner.guard(kind === "in" ? "إيداع في الدرج" : kind === "out" ? "صرف من الدرج" : "فتح الصندوق");
+    if (!who) return;
+    moveBy.current = owner.mine ? null : who.id;
+    setDlg(kind);
+  };
   const doMove = async (kind: CashMoveKind, amount: Units, reason: string) => {
     if (!shift) return;
-    let approver: string | null = null;
-    if (kind === "no_sale") {
-      const who = await approve({ kind: "drawer.open", noSale: true }, L("فتح الدرج بدون بيع", "No-sale drawer open"));
+    let approver: string | null = moveBy.current;
+    if (kind === "no_sale" && owner.mine) {
+      const who = await approve({ kind: "drawer.open", noSale: true }, L("فتح الدرج بدون بيع", "No-sale drawer open"), undefined, reason);
       if (!who) return;
       approver = who.id;
     }
     await cashMove(db, shift, kind, amount, reason, approver);
+    // إيداع وصرف وفتح بدون بيع بيفتحوا الدرج المربوط في طابعة الفواتير (Saqr 2026-12-04)
+    void openCashDrawer(db, opsSetup, staff?.id ?? null).catch(() => undefined);
     setDlg(null);
     toast({ title: kind === "no_sale" ? L("الدرج اتفتح واتسجل", "Drawer opened (logged)") : L("اتسجلت", "Recorded"), tone: "success" });
   };
@@ -145,13 +233,24 @@ export default function ShiftPage() {
     if (!shift) return;
     setDlg(null);
     try {
-      const r = await closeShift(db, shift, counted);
+      const r = await closeShift(db, shift, counted, closeMode === "carry" ? carried : undefined, openPairs);
       setReport({ z: r.z, kind: "Z", zNumber: r.zNumber, cashier: staff?.name ?? null });
     } catch (e) {
       toast({ title: String((e as Error).message), tone: "error" });
     }
   };
-  const print = () => report && restaurant && printNode(<ZReportView z={report.z} kind={report.kind} zNumber={report.zNumber} restaurant={restaurant.name} cashier={report.cashier} lang={lang} categoryName={catName} />, "80");
+  // تقرير X/Z بيطبع على طابعة فواتير الكاشير على طول من محطة الطباعة، زي الفاتورة (Saqr 2026-12-04 23:45); without a station, the browser print
+  const zSetup = printOf(listsOf(mfgSettings), sessionBranch ?? shift?.branchId ?? null);
+  const zPrinter = viaStation(zSetup, zSetup.receiptPrinterId);
+  const print = () => {
+    if (!report || !restaurant) return;
+    const node = <ZReportView z={report.z} kind={report.kind} zNumber={report.zNumber} restaurant={restaurant.name} cashier={report.cashier} lang={lang} categoryName={catName} hideCash={!seeCash} methodNames={zMethodNames((finSettings?.data ?? {}) as never, shift?.branchId ?? sessionBranch)} />;
+    if (!zPrinter) return void printNode(node, "80");
+    void queueNodePrint(db, zPrinter, node, staff?.id ?? null).then(
+      () => toast({ title: L(`التقرير اتبعت للطباعة على ${zPrinter.name}`, `Report sent to ${zPrinter.name}`), tone: "success", duration: 1800 }),
+      () => printNode(node, zPrinter.paper ?? "80"),
+    );
+  };
 
   return (
     <div className="grid gap-6">
@@ -171,45 +270,69 @@ export default function ShiftPage() {
         actions={
           shift ? (
             <>
-              <Button variant="secondary" icon={<FileBarChart2 className="size-4" />} disabled={!xr} onClick={() => xr && setReport({ z: xr, kind: "X", zNumber: null, cashier: shift.openedBy ? (names.get(shift.openedBy)?.name ?? null) : null })}>
+              {seeSales ? <Button variant="secondary" icon={<FileBarChart2 className="size-4" />} disabled={!xr} onClick={() => xr && setReport({ z: xr, kind: "X", zNumber: null, cashier: shift.openedBy ? (names.get(shift.openedBy)?.name ?? null) : null })}>
                 {L("تقرير X", "X report")}
-              </Button>
-              <Button variant="danger" icon={<Lock className="size-4" />} onClick={() => setDlg("count")}>
+              </Button> : null}
+              {seeBoxes ? <Link to="/pos/safe"><Button variant="secondary" icon={<Vault className="size-4" />}>{L("حركة الصناديق", "Box moves")}</Button></Link> : null}
+              <Button variant="danger" icon={<Lock className="size-4" />} onClick={() => void askClose()}>
                 {L("اقفل الوردية (Z)", "Close shift (Z)")}
               </Button>
             </>
           ) : (
-            <Button variant="brass" icon={<Wallet className="size-4" />} onClick={() => setDlg("open")}>
-              {L("افتح وردية", "Open shift")}
-            </Button>
+            <>
+              <ShiftBranch />
+              <Button variant="brass" icon={<Wallet className="size-4" />} onClick={() => setDlg("open")}>
+                {L("افتح وردية", "Open shift")}
+              </Button>
+            </>
           )
         }
       />
 
       {shift && xr ? (
         <>
+          {warn ? (
+            <div className={cn("flex flex-wrap items-center gap-3 rounded-2xl px-4 py-3 font-semibold", warn === "max" ? "bg-danger-soft text-danger" : "bg-warn-soft text-warn")}>
+              <AlertTriangle className="size-5" />
+              <span className="flex-1">{warn === "max" ? L("الكاش في الصندوق وصل الحد الأقصى: لازم يترحّل للخزينة", "Cash hit the maximum: transfer to the safe") : L("الكاش في الصندوق كتير: رحّل للخزينة", "Cash is high: transfer to the safe")}</span>
+              {deviceRow ? <Button size="sm" variant={warn === "max" ? "danger" : "secondary"} icon={<Vault className="size-4" />} onClick={() => setSafeDlg("toSafe")}>{L("ترحيل للخزينة", "To safe")}</Button> : null}
+            </div>
+          ) : null}
           <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-            <StatTile index={0} icon={<Banknote />} label={L("المتوقع في الدرج", "Expected in drawer")} value={<AnimatedMoney value={xr.cash.expected} />} sub={`${L("فكة", "float")} ${formatMoney(xr.cash.opening, { lang })}`} />
-            <StatTile index={1} icon={<FileBarChart2 />} tone="brass" label={L("مبيعات الوردية", "Shift sales")} value={<AnimatedMoney value={xr.sales.total} />} sub={`${xr.sales.count} ${L("إيصال", "receipts")}`} />
-            <StatTile index={2} icon={<ArrowDownToLine />} tone="info" label={L("كارت ومحافظ", "Card & wallets")} value={<AnimatedMoney value={(xr.byMethod.card ?? 0) + (xr.byMethod.wallet ?? 0) + (xr.byMethod.instapay ?? 0)} />} sub={`${L("إكراميات", "tips")} ${formatMoney(xr.tips, { lang })}`} />
-            <StatTile index={3} icon={<ArrowUpFromLine />} tone="warn" label={L("مرتجعات وصرف", "Refunds & paid out")} value={<AnimatedMoney value={xr.cash.refunds + xr.cash.moveOut} />} sub={`${xr.returns.count} ${L("مرتجع", "returns")}`} />
+            {seeCash ? <StatTile index={0} icon={<Banknote />} label={L("المتوقع في الدرج", "Expected in drawer")} value={<AnimatedMoney value={xr.cash.expected} />} sub={`${L("فكة", "float")} ${formatMoney(xr.cash.opening, { lang })}`} /> : null}
+            {seeSales ? <StatTile index={1} icon={<FileBarChart2 />} tone="brass" label={L("مبيعات الوردية", "Shift sales")} value={<AnimatedMoney value={xr.sales.total} />} sub={`${xr.sales.count} ${L("إيصال", "receipts")}`} /> : null}
+            {/* كل طريقة دفع غير الكاش لوحدها (Saqr 2026-12-03) */}
+            {(seeSales ? byPayMethod : []).map((m, i) => (
+              <StatTile key={m.key} index={2 + i} icon={<ArrowDownToLine />} tone="info" label={m.label} value={<AnimatedMoney value={m.amount} />} sub={`${m.n} ${L("دفعة", "payments")}`} />
+            ))}
+            <StatTile index={2 + byPayMethod.length} icon={<ArrowUpFromLine />} tone="warn" label={L("مرتجعات وصرف", "Refunds & paid out")} value={<AnimatedMoney value={xr.cash.refunds + xr.cash.moveOut} />} sub={`${xr.returns.count} ${L("مرتجع", "returns")}`} />
           </div>
-          <div className="grid gap-4 lg:grid-cols-[1.4fr_1fr]">
+          <div className={cn("grid gap-4", seeSales && "lg:grid-cols-[1.4fr_1fr]")}>
             <Card>
               <CardHeader
                 title={L("حركة الدرج", "Drawer activity")}
                 subtitle={`${L("من", "since")} ${clock(shift.openedAt, lang)} · ${shift.openedBy ? names.get(shift.openedBy)?.name : ""}`}
                 action={
                   <div className="flex flex-wrap gap-2">
-                    <Button size="sm" variant="secondary" icon={<ArrowDownToLine className="size-4" />} onClick={() => setDlg("in")}>
+                    <Button size="sm" variant="secondary" icon={<ArrowDownToLine className="size-4" />} onClick={() => void askMove("in")}>
                       {L("إيداع", "Paid in")}
                     </Button>
-                    <Button size="sm" variant="secondary" icon={<ArrowUpFromLine className="size-4" />} onClick={() => setDlg("out")}>
+                    <Button size="sm" variant="secondary" icon={<ArrowUpFromLine className="size-4" />} onClick={() => void askMove("out")}>
                       {L("صرف", "Paid out")}
                     </Button>
-                    <Button size="sm" variant="secondary" icon={<PackageOpen className="size-4" />} onClick={() => setDlg("no_sale")}>
+                    <Button size="sm" variant="secondary" icon={<PackageOpen className="size-4" />} onClick={() => void askMove("no_sale")}>
                       {L("بدون بيع", "No sale")}
                     </Button>
+                    {deviceRow ? (
+                      <>
+                        <Button size="sm" variant="secondary" icon={<Vault className="size-4" />} onClick={() => setSafeDlg("toSafe")}>
+                          {L("ترحيل للخزينة", "To safe")}
+                        </Button>
+                        <Button size="sm" variant="secondary" icon={<Vault className="size-4" />} onClick={() => setSafeDlg("fromSafe")}>
+                          {L("استلام من الخزينة", "From safe")}
+                        </Button>
+                      </>
+                    ) : null}
                   </div>
                 }
               />
@@ -235,10 +358,10 @@ export default function ShiftPage() {
                 <EmptyState compact icon={<PackageOpen />} title={L("مفيش حركة لسه", "No drawer activity yet")} />
               )}
             </Card>
-            <Card>
+            {seeSales ? <Card>
               <CardHeader title={L("بطريقة الدفع", "By tender")} />
               <dl className="grid gap-2 px-5 pb-5">
-                {Object.entries(xr.byMethod).map(([m, v]) => (
+                {Object.entries(xr.byMethod).filter(([m]) => seeCash || m !== "cash").map(([m, v]) => (
                   <div key={m} className="flex items-center justify-between">
                     <dt className="text-muted">{({ cash: L("كاش", "Cash"), card: L("فيزا", "Card"), wallet: L("محفظة", "Wallet"), instapay: L("إنستاباي", "InstaPay"), aggregator: L("تطبيقات", "Apps"), house: L("آجل", "House") } as Record<string, string>)[m] ?? m}</dt>
                     <dd className="num font-semibold">{formatMoney(v, { lang })}</dd>
@@ -249,7 +372,7 @@ export default function ShiftPage() {
                   <dd className="num font-semibold">{formatMoney(xr.vatDue, { lang })}</dd>
                 </div>
               </dl>
-            </Card>
+            </Card> : null}
           </div>
         </>
       ) : shift && x && "error" in x ? (
@@ -260,7 +383,7 @@ export default function ShiftPage() {
 
       {history.length ? (
         <Card>
-          <CardHeader title={L("ورديات سابقة", "Previous shifts")} subtitle={L("تقارير Z", "Z reports")} />
+          <CardHeader title={L("ورديات سابقة", "Previous shifts")} subtitle={L("تقارير Z ليوم الشغل ده", "Z reports of this business day")} />
           <ul className="divide-y divide-line">
             {history.map((h) => (
               <li key={h.id} className="flex items-center gap-3 px-5 py-3">
@@ -281,9 +404,13 @@ export default function ShiftPage() {
         </Card>
       ) : null}
 
+      {/* إقفال اليوم بيوم الشغل (Saqr 2026-12-05) */}
+      {seeDayClose ? <DayClosePanel branchId={sessionBranch ?? shift?.branchId ?? null} categoryName={catName} /> : null}
+
       <OpenShiftDialog open={dlg === "open"} onClose={() => setDlg(null)} device={device} onOpened={() => setDlg(null)} />
-      <CountDialog open={dlg === "count"} onClose={() => setDlg(null)} onDone={(u) => void close(u)} />
-      <MoveDialog kind={dlg === "in" || dlg === "out" || dlg === "no_sale" ? dlg : null} onClose={() => setDlg(null)} onDone={(a, r) => void doMove(dlg as CashMoveKind, a, r)} />
+      <CountDialog open={dlg === "count"} onClose={() => setDlg(null)} onDone={(u) => void close(u)} onKick={() => void openCashDrawer(db, opsSetup, staff?.id ?? null).catch(() => undefined)} />
+      <SafeMoveDialog dir={safeDlg} max={safeDlg === "toSafe" && xr ? xr.cash.expected : null} onClose={() => setSafeDlg(null)} onDone={(a, n) => safeDlg && void doSafe(safeDlg, a, n)} />
+      <MoveDialog setReasons={drawerReasons} kind={dlg === "in" || dlg === "out" || dlg === "no_sale" ? dlg : null} onClose={() => setDlg(null)} onDone={(a, r) => void doMove(dlg as CashMoveKind, a, r)} />
       <Dialog
         open={dlg === "device"}
         onClose={() => setDlg(null)}
@@ -310,7 +437,7 @@ export default function ShiftPage() {
         onClose={() => setReport(null)}
         size="md"
         title={report?.kind === "Z" ? L(`تقرير Z رقم ${report.zNumber}`, `Z report #${report.zNumber}`) : L("تقرير X", "X report")}
-        description={report?.kind === "Z" && report.z.cash.difference != null ? (report.z.cash.difference === 0 ? L("الدرج مظبوط", "Drawer balanced") : report.z.cash.difference > 0 ? L(`زيادة ${formatMoney(report.z.cash.difference, { lang })}`, `Over by ${formatMoney(report.z.cash.difference, { lang })}`) : L(`عجز ${formatMoney(-report.z.cash.difference, { lang })}`, `Short by ${formatMoney(-report.z.cash.difference, { lang })}`)) : undefined}
+        description={seeCash && report?.kind === "Z" && report.z.cash.difference != null ? (report.z.cash.difference === 0 ? L("الدرج مظبوط", "Drawer balanced") : report.z.cash.difference > 0 ? L(`زيادة ${formatMoney(report.z.cash.difference, { lang })}`, `Over by ${formatMoney(report.z.cash.difference, { lang })}`) : L(`عجز ${formatMoney(-report.z.cash.difference, { lang })}`, `Short by ${formatMoney(-report.z.cash.difference, { lang })}`)) : undefined}
         footer={
           <Button size="lg" icon={<Printer className="size-5" />} onClick={print}>
             {L("اطبع", "Print")}
@@ -318,7 +445,7 @@ export default function ShiftPage() {
         }
       >
         <div className="rounded-2xl bg-surface-3 p-4">
-          <div className="mx-auto w-fit shadow-sf-lg">{report && restaurant ? <ZReportView z={report.z} kind={report.kind} zNumber={report.zNumber} restaurant={restaurant.name} cashier={report.cashier} lang={lang} categoryName={catName} /> : null}</div>
+          <div className="mx-auto w-fit shadow-sf-lg">{report && restaurant ? <ZReportView z={report.z} kind={report.kind} zNumber={report.zNumber} restaurant={restaurant.name} cashier={report.cashier} lang={lang} categoryName={catName} hideCash={!seeCash} methodNames={zMethodNames((finSettings?.data ?? {}) as never, shift?.branchId ?? sessionBranch)} /> : null}</div>
         </div>
       </Dialog>
     </div>

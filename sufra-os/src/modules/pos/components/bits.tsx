@@ -1,5 +1,5 @@
 /** Small POS building blocks: category icons, chips, steppers, the money keypad. */
-import type { ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import { motion } from "motion/react";
 import { CakeSlice, Coffee, CupSoda, Delete, Flame, Leaf, Minus, Plus, Salad, Soup, Utensils, UtensilsCrossed, type LucideIcon } from "lucide-react";
 import { cn } from "@/lib/cn";
@@ -47,18 +47,45 @@ export function Stepper({ value, onChange, min = 0, max = 99, size = "md", label
   );
 }
 
-/** Amount keypad that edits a piastre string ("12345" → 123.45). */
+/** Amount keypad (Saqr 2026-12-04): digits are whole pounds ("50" → 50); after the comma up to two piastre digits ("50.25"). */
 export function MoneyKeypad({ value, onChange, className }: { value: Units; onChange: (u: Units) => void; className?: string }) {
   const { L } = useT();
   const reduced = useReduced();
-  const piastres = Math.round(value / 1000);
-  const press = (k: string) => {
-    if (k === "del") return onChange(Math.floor(piastres / 10) * 1000);
-    if (k === "00") return onChange(Math.min(piastres * 100, 99_999_999) * 1000);
-    if (k === "c") return onChange(0);
-    onChange(Math.min(piastres * 10 + Number(k), 99_999_999) * 1000);
+  // a value filled in for the cashier (the amount due, a quick amount) is replaced by the first digit, not added to (Saqr 2026-12-03)
+  const last = useRef<{ u: Units; text: string } | null>(null);
+  const text = last.current && last.current.u === value ? last.current.text : "";
+  const set = (t: string) => {
+    const u = (t && t !== "." ? Math.round(Number(t) * 100) * 1000 : 0) as Units;
+    last.current = { u, text: t };
+    onChange(u);
   };
-  const keys = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "00", "0", "del"];
+  const press = (k: string) => {
+    if (k === "c") return set("");
+    if (k === "del") return set(text.slice(0, -1));
+    if (k === ".") return text.includes(".") ? undefined : set((text || "0") + ".");
+    const dot = text.indexOf(".");
+    if (dot >= 0 && text.length - dot > 2) return;
+    if (dot < 0 && text.replace(/^0+/, "").length >= 7) return;
+    set(text === "0" ? k : text + k);
+  };
+  const keys = ["1", "2", "3", "4", "5", "6", "7", "8", "9", ".", "0", "del"];
+  // الكتابة من الكيبورد (Saqr 2026-12-05): أرقام (عربي أو إنجليزي)، نقطة أو فاصلة، Backspace يمسح، Delete يصفّر
+  const pressRef = useRef(press);
+  pressRef.current = press;
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      const t = e.target as HTMLElement | null;
+      if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable)) return;
+      const ar = "٠١٢٣٤٥٦٧٨٩".indexOf(e.key);
+      const k = ar >= 0 ? String(ar) : /^[0-9]$/.test(e.key) ? e.key : e.key === "." || e.key === "," || e.key === "٫" ? "." : e.key === "Backspace" ? "del" : e.key === "Delete" ? "c" : null;
+      if (!k) return;
+      e.preventDefault();
+      pressRef.current(k);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
   return (
     <div className={cn("grid grid-cols-3 gap-2", className)} dir="ltr">
       {keys.map((k) => (

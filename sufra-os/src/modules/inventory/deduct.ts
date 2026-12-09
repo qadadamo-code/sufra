@@ -19,7 +19,9 @@
  */
 import type { Db } from "@/data/hooks";
 import type { OrderItem } from "@/data/types";
+import type { WasteReason } from "@/data/inventoryTypes";
 import { uuid } from "@/lib/id";
+import { COST_CONTROL_ONLY } from "@/costControl";
 import { ACC, postJournal, signedLines } from "@/modules/accounting/api";
 import { explodeContext, explodeLine } from "./explode";
 import { addTo, COGS_CODE, postSaleCost, safePost, type ByAccount } from "./posting";
@@ -27,6 +29,8 @@ import { inventorySettings } from "./settings";
 import { applyMoves, homeLocation, valueByAccount, type MoveInput } from "./stock";
 
 export { homeLocation };
+
+import { modPartsMap } from "@/modules/cc/menu/sideOptions";
 
 export { explodeContext, explodeLine, recipeKey } from "./explode";
 
@@ -47,8 +51,8 @@ export async function deductForItems(db: Db, lines: Line[], opts: { trigger: "se
     const done = new Set((await db.list("stockMoves", { where: { refType: "order_item", refId: live.map((l) => l.id) } })).map((m) => m.refId));
     const todo = live.filter((l) => !done.has(l.id));
     if (!todo.length) return 0;
-    const [menuItems, stockItems, recipes, locations] = await Promise.all([db.list("menuItems"), db.list("stockItems"), db.list("recipes"), db.list("storageLocations")]);
-    const ctx = explodeContext(menuItems, stockItems, recipes);
+    const [menuItems, stockItems, recipes, locations, modifiers, mfg] = await Promise.all([db.list("menuItems"), db.list("stockItems"), db.list("recipes"), db.list("storageLocations"), db.list("modifiers"), db.list("mfgSettings").catch(() => [])]);
+    const ctx = explodeContext(menuItems, stockItems, recipes, modifiers, modPartsMap(mfg[0]?.lists, modifiers));
     const orders = new Map((await db.list("orders", { where: { id: [...new Set(todo.map((l) => l.orderId))] } })).map((o) => [o.id, o]));
     const groupId = uuid();
     const inputs: MoveInput[] = [];
@@ -58,7 +62,7 @@ export async function deductForItems(db: Db, lines: Line[], opts: { trigger: "se
       const b = order?.branchId ?? opts.branchId ?? db.branchId;
       if (!b) continue;
       branchId = branchId ?? b;
-      for (const [itemId, qty] of explodeLine(l, ctx)) {
+      for (const [itemId, qty] of explodeLine(l, ctx, order?.mode)) {
         const loc = homeLocation(ctx.stockItems.get(itemId), b, locations);
         if (!loc) continue;
         inputs.push({ itemId, locationId: loc.id, branchId: b, kind: "sale", qty: -qty, refType: "order_item", refId: l.id, groupId, note: `#${order?.number ?? ""} ${l.name.ar}`.trim() });
@@ -66,7 +70,8 @@ export async function deductForItems(db: Db, lines: Line[], opts: { trigger: "se
     }
     if (!inputs.length) return 0;
     const moves = await applyMoves(db, inputs, { items: ctx.stockItems });
-    await postSaleCost(db, { id: groupId, branchId, cost: valueByAccount(moves, ctx.stockItems), memo: `Cost of sales · ${todo.length} line(s) at ${opts.trigger}` });
+    // the Cost Control version keeps its books in الحسابات (cc/finance/sync.ts posts these movements); the old ledger is the backup's
+    if (!COST_CONTROL_ONLY) await postSaleCost(db, { id: groupId, branchId, cost: valueByAccount(moves, ctx.stockItems), memo: `Cost of sales · ${todo.length} line(s) at ${opts.trigger}` });
     return moves.length;
   } catch (e) {
     await db.audit("stock.deduct.error", "orderItems", lines[0]?.id ?? null, { error: String((e as Error).message ?? e) }).catch(() => undefined);
@@ -75,7 +80,8 @@ export async function deductForItems(db: Db, lines: Line[], opts: { trigger: "se
 }
 
 /** A line voided after it was sent: stock stays out (the food was made); its cost is reclassified to waste. */
-export async function onLineVoided(db: Db, line: Pick<OrderItem, "id" | "name" | "voidReason">): Promise<void> {
+export async function onLineVoided(db: Db, line: Pick<OrderItem, "id" | "name" | "voidReason">, opts: { waste?: boolean; reason?: WasteReason } = {}): Promise<void> {
+  const waste = opts.waste !== false;
   try {
     const moves = await db.list("stockMoves", { where: { refType: "order_item", refId: line.id, kind: "sale" } });
     if (!moves.length) return;
@@ -84,13 +90,14 @@ export async function onLineVoided(db: Db, line: Pick<OrderItem, "id" | "name" |
     const back: MoveInput[] = [];
     for (const m of moves) {
       back.push({ itemId: m.itemId, locationId: m.locationId, branchId: m.branchId, kind: "sale_reversal", qty: -m.qty, value: -m.value, refType: "order_item_void", refId: line.id, groupId });
-      back.push({ itemId: m.itemId, locationId: m.locationId, branchId: m.branchId, kind: "waste", qty: m.qty, reason: "void_after_send", refType: "order_item_void", refId: line.id, groupId, note: `${line.name.ar} — ${line.voidReason ?? ""}`.trim() });
+      // no waste (Saqr 2026-11-26): the ingredients were not used, so the reversal alone puts them back in stock
+      if (waste) back.push({ itemId: m.itemId, locationId: m.locationId, branchId: m.branchId, kind: "waste", qty: m.qty, reason: opts.reason ?? "void_after_send", refType: "order_item_void", refId: line.id, groupId, note: `${line.name.ar} — ${line.voidReason ?? ""}`.trim() });
     }
     const written = await applyMoves(db, back, { items });
     const wasted: ByAccount = {};
     for (const w of written.filter((x) => x.kind === "waste")) addTo(wasted, items.get(w.itemId)?.account ?? "food", -w.value);
     const rows = Object.entries(wasted).filter(([, v]) => v) as [keyof typeof COGS_CODE, number][];
-    if (rows.length)
+    if (rows.length && !COST_CONTROL_ONLY)
       await safePost(db, "void-waste", () =>
         postJournal(db, {
           branchId: moves[0].branchId, sourceType: "void-waste", sourceId: groupId, memo: `Void after send · ${line.name.en}`,

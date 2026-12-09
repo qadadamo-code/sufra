@@ -1,17 +1,15 @@
-import { useEffect, useMemo, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
-import { AnimatePresence, motion } from "motion/react";
-import { ArrowLeft, ArrowRight, Mail, Search } from "lucide-react";
+import { useEffect, useState } from "react";
+import { Link, useLocation, useNavigate } from "react-router-dom";
+import { motion } from "motion/react";
+import { Fingerprint, Mail, Smartphone, WifiOff } from "lucide-react";
+import { bioRecords, bioSupported, bioUnlock, dropBio } from "@/auth/biometric";
 import { useSession } from "@/auth/session";
-import { ROLE_LABEL, ROLE_RANK } from "@/auth/roles";
 import { useRepo } from "@/data/hooks";
-import type { Membership, Restaurant } from "@/data/types";
-import { DEMO_STAFF, staffId } from "@/data/seed";
+import type { Restaurant } from "@/data/types";
+import { WESTEROS_STAFF as DEMO_STAFF } from "@/data/westeros/staff";
 import { useT } from "@/i18n/i18n";
-import { matches } from "@/lib/arabic";
-import { cn } from "@/lib/cn";
 import { homeFor } from "@/modules/registry";
-import { Avatar, Badge, Button, EmptyState, Input, PinPad, Skeleton, spring, useReduced } from "@/ui";
+import { Badge, Button, EmptyState, Input, PinPad, spring, useReduced, useToast } from "@/ui";
 import { Mark } from "@/shell/Logo";
 import { AuthToggles, StarPattern } from "./AuthChrome";
 
@@ -30,28 +28,55 @@ function useClock() {
 export function PinLoginPage() {
   const s = useSession();
   const repo = useRepo();
-  const { t, loc, lang, dir } = useT();
+  const { t, loc, lang } = useT();
   const nav = useNavigate();
+  const location = useLocation();
   const reduced = useReduced();
   const now = useClock();
-  const [roster, setRoster] = useState<Membership[] | null>(null);
   const [restaurant, setRestaurant] = useState<Restaurant | null>(null);
-  const [picked, setPicked] = useState<Membership | null>(null);
-  const [q, setQ] = useState("");
   const [tries, setTries] = useState(0);
   const [cooldown, setCooldown] = useState(0);
-  const Back = dir === "rtl" ? ArrowRight : ArrowLeft;
+  const { toast } = useToast();
+  const [bio, setBio] = useState(false);
+  const [bioBusy, setBioBusy] = useState(false);
 
   useEffect(() => {
-    if (s.status === "ready" && s.staff) nav(homeFor(s.role), { replace: true });
-  }, [s.status, s.staff, s.role, nav]);
+    const rid = s.deviceRestaurantId;
+    if (!rid || !bioRecords(rid).length) return setBio(false);
+    void bioSupported().then(setBio);
+  }, [s.deviceRestaurantId]);
+
+  // face / fingerprint: the device unlocks the saved PIN, then the normal PIN sign-in runs
+  const tryBio = async () => {
+    const rid = s.deviceRestaurantId;
+    if (!rid || bioBusy || cooldown) return;
+    setBioBusy(true);
+    try {
+      const got = await bioUnlock(rid);
+      if (!got) return;
+      if (await s.pinSignIn(got.memberId, got.pin)) return;
+      dropBio(rid, got.memberId);
+      setBio(bioRecords(rid).length > 0);
+      toast({ tone: "error", title: t("pin.bioStale") });
+    } catch {
+      toast({ tone: "error", title: t("pin.bioStale") });
+    } finally {
+      setBioBusy(false);
+    }
+  };
+
+  useEffect(() => {
+    if (s.status !== "ready" || !s.staff) return;
+    // a link opened before signing in (a scanned batch sticker) continues to its page
+    const from = (location.state as { from?: string } | null)?.from;
+    nav(from && from !== "/" ? from : homeFor(s.role), { replace: true });
+  }, [s.status, s.staff, s.role, nav, location.state]);
 
   useEffect(() => {
     const rid = s.deviceRestaurantId;
     if (!rid) return;
-    repo.auth.pinRoster(rid).then(setRoster, () => setRoster([]));
     repo.list("restaurants", { where: { id: rid } }).then((r) => setRestaurant(r[0] ?? null), () => {});
-  }, [repo, s.deviceRestaurantId]);
+  }, [repo, s.deviceRestaurantId, s.user?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (cooldown <= 0) return;
@@ -59,17 +84,28 @@ export function PinLoginPage() {
     return () => clearTimeout(t);
   }, [cooldown]);
 
-  const list = useMemo(
-    () => (roster ?? []).filter((m) => matches(`${m.name} ${ROLE_LABEL[m.role].ar} ${ROLE_LABEL[m.role].en}`, q)).sort((a, b) => ROLE_RANK[a.role] - ROLE_RANK[b.role] || a.name.localeCompare(b.name, "ar")),
-    [roster, q],
-  );
-
-  const demoPin = picked && repo.kind === "local" ? DEMO_STAFF.find((d) => staffId(d.key) === picked.id)?.pin : undefined;
-
+  // PIN only (Mohammed 2026-11-24): no names to pick; the PIN says who the person is, then the welcome greets them
   const tryPin = async (pin: string) => {
-    if (!picked || cooldown) return false;
-    const m = await s.pinSignIn(picked.id, pin);
-    if (m) return true;
+    if (cooldown) return false;
+    try {
+      if (await s.pinSignIn(null, pin)) return true;
+    } catch (e) {
+      if ((e as { code?: string }).code === "pin_locked") {
+        setTries(0);
+        setCooldown(COOLDOWN_S);
+        return false;
+      }
+      if ((e as { code?: string }).code === "pin_shared") {
+        toast({ tone: "error", title: lang === "ar" ? "الرقم السري ده متسجل لأكتر من مستخدم" : "This PIN belongs to more than one user", description: lang === "ar" ? "ادخل بالإيميل وكلمة السر، وغيّر الرقم السري من قائمة المستخدمين." : "Sign in with email and change the PIN in the users list." });
+        return false;
+      }
+      // the real reason, not always "no internet" (Saqr 2026-12-08: the owner's PIN said the net was down while it worked)
+      const msg = String((e as { message?: string }).message ?? "");
+      const net = !navigator.onLine || /fetch|network|timeout|offline/i.test(msg);
+      toast({ tone: "error", title: net ? (lang === "ar" ? "النت بطيء أو مقطوع، جرّب تاني" : "Connection problem, try again") : (lang === "ar" ? "تعذر الدخول" : "Sign-in failed"), description: net ? undefined : msg.slice(0, 160) });
+      console.error("pin sign-in", e);
+      return false;
+    }
     const n = tries + 1;
     setTries(n);
     if (n >= MAX_TRIES) {
@@ -102,7 +138,9 @@ export function PinLoginPage() {
       </header>
 
       <main className="relative flex flex-1 flex-col items-center px-4 pb-10 sm:px-6">
-        {!s.deviceRestaurantId ? (
+        {!s.deviceRestaurantId && repo.kind !== "local" ? (
+          <LinkDevice />
+        ) : !s.deviceRestaurantId ? (
           <EmptyState
             className="mt-16"
             icon={<Mail />}
@@ -114,92 +152,117 @@ export function PinLoginPage() {
             }
           />
         ) : (
-          <AnimatePresence mode="wait" initial={false}>
-            {!picked ? (
-              <motion.section
-                key="pick"
-                initial={reduced ? { opacity: 0 } : { opacity: 0, y: 16 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={reduced ? { opacity: 0 } : { opacity: 0, scale: 0.98, transition: { duration: 0.15 } }}
-                transition={reduced ? { duration: 0 } : spring.soft}
-                className="w-full max-w-5xl"
-              >
-                <div className="mx-auto mb-8 max-w-xl text-center">
-                  <h1 className="text-[34px] leading-tight sm:text-[42px]">{t("pin.title")}</h1>
-                  <p className="mt-2 text-[15.5px] text-muted">{t("pin.subtitle")}</p>
-                  {(roster?.length ?? 0) > 8 ? (
-                    <div className="mx-auto mt-5 max-w-sm">
-                      <Input placeholder={t("pin.findName")} aria-label={t("pin.findName")} icon={<Search />} value={q} onChange={(e) => setQ(e.target.value)} />
-                    </div>
-                  ) : null}
-                </div>
-                {!roster ? (
-                  <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
-                    {Array.from({ length: 8 }, (_, i) => (
-                      <Skeleton key={i} className="h-40" rounded="rounded-[24px]" />
-                    ))}
-                  </div>
-                ) : !list.length ? (
-                  <EmptyState title={t("pin.noStaff")} />
-                ) : (
-                  <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
-                    {list.map((m, i) => (
-                      <motion.li key={m.id} initial={reduced ? false : { opacity: 0, y: 18, scale: 0.97 }} animate={{ opacity: 1, y: 0, scale: 1 }} transition={{ delay: reduced ? 0 : 0.03 * i, ...spring.soft }}>
-                        <motion.button
-                          type="button"
-                          layoutId={reduced ? undefined : `staff-${m.id}`}
-                          onClick={() => setPicked(m)}
-                          whileHover={reduced ? undefined : { y: -3 }}
-                          whileTap={reduced ? undefined : { scale: 0.97 }}
-                          className="group flex w-full flex-col items-center gap-3 rounded-[24px] border border-line bg-surface px-3 py-5 text-center shadow-sf-sm transition-[border-color,box-shadow] hover:border-line-strong hover:shadow-sf focus-visible:border-primary"
-                        >
-                          <Avatar name={m.name} color={m.color} size="xl" />
-                          <span className="min-w-0">
-                            <span className="block truncate text-[16px] font-bold">{m.name}</span>
-                            <span className="mt-1 inline-block rounded-full bg-surface-3 px-2.5 py-0.5 text-[12px] font-semibold text-ink-2">{loc(ROLE_LABEL[m.role])}</span>
-                          </span>
-                        </motion.button>
-                      </motion.li>
-                    ))}
-                  </ul>
-                )}
-                <div className="mt-10 text-center">
-                  <Link to="/login" className="inline-flex min-h-11 items-center gap-2 rounded-full px-4 text-[14px] font-semibold text-muted transition-colors hover:bg-surface-3 hover:text-ink">
-                    <Mail className="size-4" aria-hidden />
-                    {t("pin.emailInstead")}
-                  </Link>
-                </div>
-              </motion.section>
+          <motion.section
+            initial={reduced ? { opacity: 0 } : { opacity: 0, y: 16 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={reduced ? { duration: 0 } : spring.soft}
+            className="flex w-full max-w-sm flex-col items-center"
+          >
+            <h1 className="mt-4 text-center text-[34px] leading-tight sm:text-[40px]">{t("pin.title")}</h1>
+            <p className="mt-2 mb-8 text-center text-[15.5px] text-muted">{t("pin.subtitle")}</p>
+            {!s.user && repo.kind !== "local" ? (
+              s.offline ? (
+                <EmptyState icon={<WifiOff />} title={t("pin.offline")} body={t("pin.offlineHint")} />
+              ) : (
+                <LinkDevice bare />
+              )
             ) : (
-              <motion.section
-                key="pin"
-                initial={reduced ? { opacity: 0 } : { opacity: 0, y: 16 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={reduced ? { opacity: 0 } : { opacity: 0, y: 10, transition: { duration: 0.15 } }}
-                transition={reduced ? { duration: 0 } : spring.soft}
-                className="flex w-full max-w-sm flex-col items-center"
-              >
-                <Button variant="ghost" size="sm" icon={<Back className="size-4" />} onClick={() => setPicked(null)} className="mb-4 self-start">
-                  {t("pin.back")}
-                </Button>
-                <motion.div layoutId={reduced ? undefined : `staff-${picked.id}`} className="mb-3 flex flex-col items-center gap-3 rounded-[28px] px-6 py-2">
-                  <Avatar name={picked.name} color={picked.color} size="xl" className="shadow-[0_18px_40px_-16px_rgb(0_0_0/0.45)]" />
-                </motion.div>
-                <h1 className="text-center text-[26px]">{t("pin.hello", { name: picked.name.split(" ")[0] === "الشيف" ? picked.name : picked.name.split(" ")[0] })}</h1>
-                <p className="mt-1 mb-6 text-[14px] text-muted">
-                  {loc(ROLE_LABEL[picked.role])} · {t("pin.enter")}
-                </p>
-                <PinPad key={picked.id} onComplete={tryPin} disabled={cooldown > 0} error={cooldown ? t("pin.cooldown", { s: cooldown }) : null} />
-                {demoPin ? (
-                  <Badge tone="brass" className={cn("mt-6")}>
-                    {t("pin.demoHint", { pin: demoPin })}
-                  </Badge>
+              <>
+                {bio ? (
+                  <Button size="lg" variant="secondary" className="mb-6" icon={<Fingerprint />} loading={bioBusy} disabled={cooldown > 0} onClick={tryBio}>
+                    {t("pin.bio")}
+                  </Button>
                 ) : null}
-              </motion.section>
+                <PinPad onComplete={tryPin} disabled={cooldown > 0} error={cooldown ? t("pin.cooldown", { s: cooldown }) : null} />
+              </>
             )}
-          </AnimatePresence>
+            {repo.kind === "local" ? (
+              <Badge tone="brass" className="mt-6">
+                {t("pin.demoHint", { pin: DEMO_STAFF[0].pin })}
+              </Badge>
+            ) : null}
+            <div className={!s.user && repo.kind !== "local" && !s.offline ? "hidden" : "mt-8 text-center"}>
+              <Link to="/login" className="inline-flex min-h-11 items-center gap-2 rounded-full px-4 text-[14px] font-semibold text-muted transition-colors hover:bg-surface-3 hover:text-ink">
+                <Mail className="size-4" aria-hidden />
+                {t("pin.emailInstead")}
+              </Link>
+            </div>
+          </motion.section>
         )}
       </main>
     </div>
+  );
+}
+
+/**
+ * A device that isn't linked yet (an employee's own phone): the employee's mobile number as saved on their user card,
+ * then their own PIN, once. After that the device stays linked and asks only for the PIN (or face / fingerprint).
+ * (Saqr 2026-11-24)
+ */
+function LinkDevice({ bare }: { bare?: boolean }) {
+  const s = useSession();
+  const [phone, setPhone] = useState("");
+  const [step, setStep] = useState<"phone" | "pin">("phone");
+  const [error, setError] = useState<string | null>(null);
+  const [emailOf, setEmailOf] = useState<string | null>(null);
+  const [locked, setLocked] = useState(false);
+  const digits = phone.replace(/\D/g, "");
+  const phoneOk = digits.length >= 10;
+  const tryPin = async (pin: string) => {
+    setError(null);
+    try {
+      const r = await s.linkDevice(phone, pin);
+      if (r.ok) return true;
+      if (r.reason === "email") setEmailOf(r.email ?? "");
+      else setError("رقم الموبايل أو الـPIN غلط. اتأكد إن رقمك متسجل في بياناتك عند الإدارة.");
+    } catch (e) {
+      if ((e as { code?: string }).code === "link_locked") setLocked(true);
+      else setError("معرفناش نوصل للسيرفر. اتأكد من النت وجرّب تاني.");
+    }
+    return false;
+  };
+  if (locked) return <EmptyState className={bare ? "" : "mt-16"} icon={<Smartphone />} title="محاولات غلط كتير" body="الدخول من جهاز جديد اتقفل 10 دقايق. استنى وجرّب تاني." />;
+  if (emailOf !== null)
+    return (
+      <EmptyState
+        className={bare ? "" : "mt-16"}
+        icon={<Mail />}
+        title="إنت ليك حساب بالإيميل"
+        body={emailOf ? `ادخل بالإيميل ${emailOf} وكلمة السر بتاعتك.` : "ادخل بالإيميل وكلمة السر بتاعتك."}
+        action={<Link to="/login" className="font-semibold text-primary underline-offset-4 hover:underline">الدخول بالإيميل</Link>}
+      />
+    );
+  return (
+    <section className={bare ? "flex w-full max-w-sm flex-col items-center" : "mt-6 flex w-full max-w-sm flex-col items-center"}>
+      {!bare ? <h1 className="text-center text-[30px] leading-tight sm:text-[36px]">أول دخول على الجهاز ده</h1> : null}
+      <p className="mt-2 mb-6 text-center text-[15px] text-muted">
+        {step === "phone" ? "اكتب رقم موبايلك المتسجل في بياناتك. ده أول مرة بس." : "اكتب الـPIN بتاعك. بعد كده الجهاز هيطلب الـPIN بس أو البصمة."}
+      </p>
+      {step === "phone" ? (
+        <form
+          className="grid w-full gap-3"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (phoneOk) {
+              setError(null);
+              setStep("pin");
+            }
+          }}
+        >
+          <Input label="رقم الموبايل" type="tel" inputMode="tel" dir="ltr" autoComplete="tel" maxLength={18} icon={<Smartphone />} size="lg" value={phone} onChange={(e) => setPhone(e.target.value)} error={error} placeholder="01xxxxxxxxx" />
+          <Button type="submit" size="lg" block disabled={!phoneOk}>التالي</Button>
+        </form>
+      ) : (
+        <>
+          <p className="-mt-3 mb-4 text-[13.5px] font-semibold num" dir="ltr">{phone}</p>
+          <PinPad onComplete={tryPin} error={error} />
+          <button type="button" onClick={() => { setStep("phone"); setError(null); }} className="mt-6 text-[14px] font-semibold text-muted hover:text-ink">تغيير رقم الموبايل</button>
+        </>
+      )}
+      <Link to="/login" className="mt-6 inline-flex min-h-11 items-center gap-2 rounded-full px-4 text-[14px] font-semibold text-muted transition-colors hover:bg-surface-3 hover:text-ink">
+        <Mail className="size-4" aria-hidden />
+        الدخول بالإيميل (للإدارة)
+      </Link>
+    </section>
   );
 }

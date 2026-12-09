@@ -1,6 +1,7 @@
 /** Edit one ticket line: qty, notes, seat, course, item discount, void (manager PIN once the kitchen has it). */
+import { modText } from "@/lib/modCount";
 import { useEffect, useState } from "react";
-import { Ban, BadgePercent } from "lucide-react";
+import { Ban, BadgePercent, SlidersHorizontal } from "lucide-react";
 import type { Discount, OrderItem } from "@/data/types";
 import { useT } from "@/i18n/i18n";
 import { cn } from "@/lib/cn";
@@ -26,12 +27,17 @@ export const DISCOUNT_REASONS = [
   { ar: "مدير", en: "Manager's call" },
 ];
 
-export function LineSheet({ item, guests, onClose, onSave, onVoid, onDiscount }: {
+export function LineSheet({ item, guests, startTab = "edit", last = false, onOptions, onClose, onSave, onVoid, onDiscount }: {
   item: OrderItem | null;
+  startTab?: "edit" | "discount" | "void";
+  /** the check's only line: voiding it cancels the whole check */
+  last?: boolean;
+  /** reopen the item's options (size, combo, extras, notes) to change them; only before the kitchen has the line */
+  onOptions?: (it: OrderItem) => void;
   guests: number;
   onClose: () => void;
   onSave: (it: OrderItem, patch: { qty?: number; notes?: string; seat?: number | null; course?: number }) => void;
-  onVoid: (it: OrderItem, reason: string) => void;
+  onVoid: (it: OrderItem, reason: string, waste: boolean) => void;
   onDiscount: (it: OrderItem, d: Discount | null, reason: string) => void;
 }) {
   const { L, loc, lang } = useT();
@@ -41,17 +47,19 @@ export function LineSheet({ item, guests, onClose, onSave, onVoid, onDiscount }:
   const [course, setCourse] = useState(1);
   const [tab, setTab] = useState<"edit" | "discount" | "void">("edit");
   const [reason, setReason] = useState("");
+  const [waste, setWaste] = useState<boolean | null>(null);
   const [dKind, setDKind] = useState<"percent" | "amount">("percent");
   const [dVal, setDVal] = useState("10");
   useEffect(() => {
     if (!item) return;
+    setWaste(null);
     setQty(item.qty);
     setNotes(item.notes);
     setSeat(item.seat);
     setCourse(item.course);
-    setTab("edit");
+    setTab(startTab);
     setReason("");
-  }, [item?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [item?.id, startTab]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!item) return <Dialog open={false} onClose={onClose} />;
   const isNew = item.status === "new";
   const gross = lineUnitPrice(item) * item.qty;
@@ -69,7 +77,7 @@ export function LineSheet({ item, guests, onClose, onSave, onVoid, onDiscount }:
           {!isNew ? <Badge tone="info" size="sm">{STATUS_LABEL[item.status][lang]}</Badge> : null}
         </span>
       }
-      description={item.modifiers.map((m) => loc(m.name)).join(" · ") || undefined}
+      description={modText(item.modifiers, item.qty, (m) => loc(m.name)).join(" · ") || undefined}
       footer={
         tab === "edit" ? (
           <Button size="lg" onClick={() => onSave(item, isNew ? { qty, notes, seat, course } : { notes, seat })} data-autofocus>
@@ -87,7 +95,7 @@ export function LineSheet({ item, guests, onClose, onSave, onVoid, onDiscount }:
             </Button>
           </>
         ) : (
-          <Button size="lg" variant="danger" disabled={!reason} onClick={() => onVoid(item, reason)} icon={<Ban className="size-5" />}>
+          <Button size="lg" variant="danger" disabled={!reason || (!isNew && waste === null)} onClick={() => onVoid(item, reason, !!waste)} icon={<Ban className="size-5" />}>
             {isNew ? L("شيل الصنف", "Remove item") : L("إلغاء (PIN مدير)", "Void (manager PIN)")}
           </Button>
         )
@@ -107,30 +115,19 @@ export function LineSheet({ item, guests, onClose, onSave, onVoid, onDiscount }:
       <div className="mt-4 grid gap-4">
         {tab === "edit" ? (
           <>
+            {onOptions && (isNew || item.status !== "void") ? (
+              <Button variant="soft" icon={<SlidersHorizontal />} onClick={() => onOptions(item)}>
+                {isNew ? L("تعديل الاختيارات (الحجم، الإضافات، الملاحظات)", "Change options") : L("تعديل الصنف (بيتطبع تعديل في المطبخ)", "Edit the item (prints an edit in the kitchen)")}
+              </Button>
+            ) : null}
             {isNew ? (
               <div className="flex items-center justify-between gap-3">
                 <span className="font-semibold">{L("الكمية", "Quantity")}</span>
                 <Stepper value={qty} onChange={setQty} min={1} label={L("الكمية", "Quantity")} />
               </div>
             ) : (
-              <p className="rounded-xl bg-info-soft px-3 py-2 text-[13.5px] text-info">{L("الصنف ده في المطبخ: الكمية والكورس اتقفلوا. للإلغاء استخدم «إلغاء».", "This line is in the kitchen: qty and course are locked. Use Void to cancel it.")}</p>
+              <p className="rounded-xl bg-info-soft px-3 py-2 text-[13.5px] text-info">{L("الصنف ده في المطبخ: الكمية اتقفلت. للإلغاء استخدم «إلغاء».", "This line is in the kitchen: qty is locked. Use Void to cancel it.")}</p>
             )}
-            <div>
-              <p className="mb-2 text-[13px] font-semibold text-ink-2">{L("الكرسي", "Seat")}</p>
-              <div className="flex flex-wrap gap-1.5">
-                {[null, ...Array.from({ length: Math.max(1, Math.min(guests, 12)) }, (_, i) => i + 1)].map((s) => (
-                  <button key={String(s)} type="button" onClick={() => setSeat(s)} aria-pressed={seat === s} className={cn("num h-10 min-w-10 rounded-xl border px-3 text-[14px] font-semibold", seat === s ? "border-primary bg-primary text-primary-ink" : "border-line bg-surface hover:bg-surface-2")}>
-                    {s ?? L("مشترك", "Shared")}
-                  </button>
-                ))}
-              </div>
-            </div>
-            {isNew ? (
-              <div>
-                <p className="mb-2 text-[13px] font-semibold text-ink-2">{L("الكورس", "Course")}</p>
-                <Segmented label={L("الكورس", "Course")} value={String(course)} onChange={(v) => setCourse(Number(v))} options={[1, 2, 3].map((c) => ({ value: String(c), label: String(c) }))} />
-              </div>
-            ) : null}
             <textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows={2} maxLength={140} aria-label={L("ملاحظات", "Notes")} placeholder={L("ملاحظات للمطبخ", "Kitchen notes")} className="w-full rounded-xl border border-line bg-surface px-3.5 py-2.5 text-[15px] outline-none focus:border-primary focus:shadow-[var(--sf-glow)]" />
           </>
         ) : tab === "discount" ? (
@@ -153,6 +150,8 @@ export function LineSheet({ item, guests, onClose, onSave, onVoid, onDiscount }:
         ) : (
           <>
             <ReasonPicker reasons={VOID_REASONS} value={reason} onChange={setReason} />
+            {!isNew ? <WasteChoice value={waste} onChange={setWaste} /> : null}
+            {last ? <p className="rounded-xl bg-warn-soft px-3 py-2 text-[13.5px] font-semibold text-warn">{L("ده آخر صنف في الفاتورة: إلغاؤه هيلغي الفاتورة كلها.", "This is the check's last line: voiding it cancels the whole check.")}</p> : null}
             {!isNew ? <p className="text-[13px] text-muted">{L("هيتطبع تيكت إلغاء للمطبخ وهيتسجل في السجل.", "A void ticket goes to the kitchen and the audit log.")}</p> : null}
           </>
         )}
@@ -161,7 +160,22 @@ export function LineSheet({ item, guests, onClose, onSave, onVoid, onDiscount }:
   );
 }
 
-export function ReasonPicker({ reasons, value, onChange }: { reasons: { ar: string; en: string }[]; value: string; onChange: (v: string) => void }) {
+/** الصنف دخل المطبخ: the cashier must say whether food was wasted (Saqr 2026-11-26). Yes = its cost goes to waste; no = the stock comes back. */
+export function WasteChoice({ value, onChange }: { value: boolean | null; onChange: (v: boolean) => void }) {
+  const { L } = useT();
+  return (
+    <div className="grid gap-1.5">
+      <p className="text-[13.5px] font-semibold">{L("فيه هدر؟", "Was food wasted?")}</p>
+      <div className="grid grid-cols-2 gap-2">
+        {([[true, L("أيوه، اتعمل واتهدر", "Yes, made and wasted")], [false, L("لأ، المكونات ترجع المخزن", "No, stock goes back")]] as const).map(([v, label]) => (
+          <button key={String(v)} type="button" onClick={() => onChange(v)} className={cn("min-h-11 rounded-xl border px-3 text-[13.5px] font-semibold", value === v ? (v ? "border-danger bg-danger-soft text-danger" : "border-ok bg-ok/10 text-ok") : "border-line")}>{label}</button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+export function ReasonPicker({ reasons, value, onChange, free = true }: { reasons: { ar: string; en: string }[]; value: string; onChange: (v: string) => void; /** typing a reason (false: only the listed reasons) */ free?: boolean }) {
   const { L, lang } = useT();
   return (
     <div>
@@ -173,7 +187,7 @@ export function ReasonPicker({ reasons, value, onChange }: { reasons: { ar: stri
           </button>
         ))}
       </div>
-      <input value={value} onChange={(e) => onChange(e.target.value)} placeholder={L("أو اكتب السبب…", "Or type a reason…")} aria-label={L("السبب", "Reason")} className="mt-2 h-11 w-full rounded-xl border border-line bg-surface px-3.5 outline-none focus:border-primary focus:shadow-[var(--sf-glow)]" />
+      {free ? <input value={value} onChange={(e) => onChange(e.target.value)} placeholder={L("أو اكتب السبب…", "Or type a reason…")} aria-label={L("السبب", "Reason")} className="mt-2 h-11 w-full rounded-xl border border-line bg-surface px-3.5 outline-none focus:border-primary focus:shadow-[var(--sf-glow)]" /> : null}
     </div>
   );
 }

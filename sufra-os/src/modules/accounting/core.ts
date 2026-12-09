@@ -5,6 +5,7 @@
  * tenant-editable chart, so payroll / inventory / expense accounts can be posted too.
  */
 import type { GlAccount, GlAccountType, GlGroup, JournalLineRow } from "@/data/accountingTypes";
+import { workDayOf } from "@/lib/workDay";
 import type { LedgerEntry } from "@/data/types";
 import type { Units } from "@/lib/money";
 import { ACC, DEFAULT_CHART, debitNormal } from "./chart";
@@ -73,8 +74,7 @@ export function reversalIndex(entries: Pick<LedgerEntry, "id" | "sourceType" | "
 
 /** Restaurants trade past midnight: before 05:00 still belongs to yesterday's business day. */
 export function businessDay(d = new Date()) {
-  const x = new Date(d.getTime() - 5 * 3600_000);
-  return ymd(x);
+  return workDayOf(d);
 }
 export const ymd = (x: Date) => `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, "0")}-${String(x.getDate()).padStart(2, "0")}`;
 export function addDays(day: string, n: number) {

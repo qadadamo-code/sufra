@@ -1,7 +1,7 @@
-import { useCallback, useMemo, useRef, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { AnimatePresence } from "motion/react";
-import { Ban, ChefHat, ClipboardList, Expand, Languages, LayoutGrid, Minimize2, Moon, Sun, Undo2, Volume2, VolumeX, CircleCheck, ArrowDownToLine } from "lucide-react";
+import { Ban, ChefHat, ClipboardCheck, ClipboardList, Expand, Languages, LayoutGrid, Minimize2, Moon, Sun, Undo2, Volume2, VolumeX, CircleCheck, ArrowDownToLine } from "lucide-react";
 import { useDb, useLive } from "@/data/hooks";
 import type { OrderItem, OrderPriority } from "@/data/types";
 import { useT, useDict } from "@/i18n/i18n";
@@ -17,8 +17,22 @@ import { applyAction, setPriority } from "./ops";
 import { TicketCard } from "./TicketCard";
 import { AllDayView, EightySixView, ExpoView } from "./views";
 import { useKitchen } from "./useKitchen";
+import { useOnWorkingMenu } from "@/modules/cc/menu/menuBranch";
+import { useSession } from "@/auth/session";
+import { listsOf } from "@/modules/cc/lib";
+import { categoryRank, printOf } from "@/modules/cc/print/setup";
+import { KitchenPrintAlerts, useKitchenPrintIssues } from "@/modules/cc/print/issues";
+import { PrintStatusChip } from "@/modules/cc/print/status";
+import { inReview, reviewMinOf, stampChef } from "./review";
+import { ReviewView } from "./ReviewView";
+import { hallOf } from "@/modules/cc/hall/setup";
+import { useCallWaiter } from "@/modules/cc/hall/staffUi";
+import { memberCan } from "@/modules/cc/perms";
+import { deviceOf, useDevices, useThisDevice } from "@/modules/cc/devices/model";
+import { DeviceGate } from "@/modules/cc/devices/DeviceGate";
 
-type View = "line" | "allday" | "expo" | "86";
+type View = "line" | "allday" | "expo" | "review" | "86";
+const VIEWS: View[] = ["line", "allday", "expo", "review", "86"];
 const VIEW_KEY = "sufra-os.kds.view";
 const STATION_KEY = "sufra-os.kds.station";
 const SCROLL_KEY = "sufra-os.kds.autoscroll";
@@ -35,7 +49,11 @@ export function KitchenScreen({ kiosk = false }: { kiosk?: boolean }) {
   const { toast } = useToast();
   const data = useKitchen();
   const now = useNow(1000);
-  const [view, setViewState] = useState<View>(() => (["line", "allday", "expo", "86"].includes(loadRaw(VIEW_KEY) ?? "") ? (loadRaw(VIEW_KEY) as View) : "line"));
+  const [params] = useSearchParams();
+  const [view, setViewState] = useState<View>(() => {
+    const v = params.get("view") ?? loadRaw(VIEW_KEY) ?? "";
+    return VIEWS.includes(v as View) ? (v as View) : "line";
+  });
   const [station, setStationState] = useState<string | null>(() => loadRaw(STATION_KEY) || null);
   const [sound, setSound] = useState(() => soundEnabled("kds"));
   const [autoScroll, setAutoScroll] = useState(() => loadRaw(SCROLL_KEY) !== "0");
@@ -46,14 +64,49 @@ export function KitchenScreen({ kiosk = false }: { kiosk?: boolean }) {
   const stationValid = station && data.stationById.has(station) ? station : null;
   const stationOrder = useMemo(() => data.stations.map((s) => s.id), [data.stations]);
 
-  const tickets = useMemo(() => buildTickets(data.orders, data.items, { stationId: stationValid, stationOrder, now }), [data.orders, data.items, stationValid, stationOrder, now]);
-  const expo = useMemo(() => buildTickets(data.orders, data.items, { includeReady: true, stationOrder, now }), [data.orders, data.items, stationOrder, now]);
-  const allCount = useMemo(() => buildTickets(data.orders, data.items, { now }).length, [data.orders, data.items, now]);
+  // ترتيب الأصناف حسب الفئة من اعدادات التشغيل > شاشة المطبخ (Saqr 2026-11-26)
+  const { branchId: kBranch, staff } = useSession();
+  const kLists = listsOf(useLive("mfgSettings").data[0]);
+  const kSetup = printOf(kLists, kBranch);
+  const hallStaff = hallOf(kLists, kBranch).system !== "self";
+  const byCat = kSetup.kitchenSort === "category" || kSetup.kitchenSort === "custom";
+  // نظام الطابعات: the kitchen screen is for viewing only, orders become ready by themselves (Saqr 2026-11-26)
+  // أجهزة المطبخ (Saqr 2026-12-04 19:03): لما فيه جهاز مطبخ تفاعلي في الفرع، التعامل من عليه بس ولمستخدم عنده صلاحية
+  // «التعامل مع شاشة المطبخ»؛ باقي الأجهزة اللي بتفتح المطبخ للعرض بس
+  const thisDev = useThisDevice();
+  const kDevices = useDevices();
+  const hasInteractive = kDevices.some((r) => r.status === "active" && (!r.branchId || r.branchId === kBranch) && deviceOf(r).deviceKind === "kitchen" && !!deviceOf(r).interactive);
+  const deviceView = hasInteractive && !(thisDev.active && thisDev.data?.deviceKind === "kitchen" && !!thisDev.data.interactive && memberCan(staff, kLists, "kitchen.interact"));
+  const displayOnly = !!kSetup.kitchenPrint || deviceView;
+  useEffect(() => {
+    if (deviceView && (view === "review" || view === "86")) setViewState("line");
+  }, [deviceView, view]);
+  const printIssues = useKitchenPrintIssues();
+  const kMenu = useLive("menuItems", undefined, { enabled: byCat }).data;
+  const kCats = useLive("menuCategories", undefined, { enabled: byCat }).data;
+  const itemRank = useMemo(() => (byCat ? categoryRank(kMenu, kCats, kSetup.kitchenSort === "custom" ? kSetup.kitchenCatOrder : null) : null), [byCat, kMenu, kCats, kSetup.kitchenSort, kSetup.kitchenCatOrder]);
+  // مراجعة (Saqr 2026-11-27): lines waiting for review leave the tickets, all-day and الباس
+  const reviewOn = reviewMinOf(kSetup) > 0;
+  const kItems = useMemo(() => data.items.filter((i) => !inReview(i)), [data.items]);
+  const branchOrderIds = useMemo(() => new Set(data.orders.map((o) => o.id)), [data.orders]);
+  const reviewCount = useMemo(() => new Set(data.items.filter((i) => inReview(i) && branchOrderIds.has(i.orderId)).map((i) => i.orderId)).size, [data.items, branchOrderIds]);
+  // الشيف المشرف: the member signed in on this kitchen screen is stamped on the lines that arrive
+  const stamped = useRef(new Set<string>());
+  useEffect(() => {
+    if (displayOnly || !staff || data.loading) return;
+    const fresh = data.items.filter((i) => (i.status === "sent" || i.status === "preparing") && !i.chefId && !i.reviewAt && branchOrderIds.has(i.orderId) && !stamped.current.has(i.id));
+    if (!fresh.length) return;
+    for (const i of fresh) stamped.current.add(i.id);
+    void stampChef(db, fresh, staff.id).catch(() => fresh.forEach((i) => stamped.current.delete(i.id)));
+  }, [data.items, data.loading, branchOrderIds, displayOnly, staff, db]);
+  const tickets = useMemo(() => buildTickets(data.orders, kItems, { stationId: stationValid, stationOrder, now, itemRank }), [data.orders, kItems, stationValid, stationOrder, now, itemRank]);
+  const expo = useMemo(() => buildTickets(data.orders, kItems, { includeReady: true, stationOrder, now, itemRank }), [data.orders, kItems, stationOrder, now, itemRank]);
+  const allCount = useMemo(() => buildTickets(data.orders, kItems, { now }).length, [data.orders, kItems, now]);
   const perStation = useMemo(() => {
     const m = new Map<string, number>();
-    for (const s of data.stations) m.set(s.id, buildTickets(data.orders, data.items, { stationId: s.id, now }).length);
+    for (const s of data.stations) m.set(s.id, buildTickets(data.orders, kItems, { stationId: s.id, now }).length);
     return m;
-  }, [data.orders, data.items, data.stations, now]);
+  }, [data.orders, kItems, data.stations, now]);
   const itemsLeft = tickets.reduce((a, tk) => a + tk.items.filter((i) => i.status !== "ready").reduce((s, i) => s + i.qty, 0), 0);
   const late = tickets.filter((tk) => ageLevel(ageMinutes(tk.firedAt, now), data.settings) === "red").length;
   const readyCount = expo.filter((tk) => tk.state === "ready").length;
@@ -122,17 +175,22 @@ export function KitchenScreen({ kiosk = false }: { kiosk?: boolean }) {
     },
     [db],
   );
+  const callWaiter = useCallWaiter();
   const ping = useCallback(
     async (tk: Ticket) => {
+      if (hallStaff) {
+        await callWaiter(tk.order);
+        return toast({ title: `اتبعت نداء للويتر: طلب #${tk.order.number}`, tone: "success" });
+      }
       const c = await pingWaiter(db, tk.order);
       toast({ title: c ? k("k.pinged", { t: tk.order.tableIds.map((x) => data.tableLabel.get(x) ?? "?").join("+") }) : k("k.noTable"), tone: c ? "success" : "default" });
     },
-    [db, toast, k, data.tableLabel],
+    [db, toast, k, data.tableLabel, hallStaff, callWaiter],
   );
 
   /* keyboard / bump bar */
   const digits: Record<string, () => void> = {};
-  for (let i = 1; i <= 9; i++) digits[String(i)] = () => (view === "line" ? tickets[i - 1] && void bump(tickets[i - 1]) : view === "expo" ? expoReady(expo)[i - 1] && void serve(expoReady(expo)[i - 1]) : undefined);
+  for (let i = 1; i <= 9; i++) digits[String(i)] = () => (displayOnly ? undefined : view === "line" ? tickets[i - 1] && void bump(tickets[i - 1]) : view === "expo" ? expoReady(expo)[i - 1] && void serve(expoReady(expo)[i - 1]) : undefined);
   useHotkeys(
     { ...digits, r: () => void recall(), l: () => setView("line"), a: () => setView("allday"), e: () => setView("expo"), x: () => setView("86") },
     {
@@ -142,7 +200,7 @@ export function KitchenScreen({ kiosk = false }: { kiosk?: boolean }) {
         l: { ar: "التذاكر", en: "Tickets view" },
         a: { ar: "المطلوب كله", en: "All-day view" },
         e: { ar: "الباس", en: "Expo view" },
-        x: { ar: "قائمة الخلصان (٨٦)", en: "86 list" },
+        x: { ar: "قائمة الخلصان", en: "Sold out" },
       },
     },
   );
@@ -167,12 +225,17 @@ export function KitchenScreen({ kiosk = false }: { kiosk?: boolean }) {
     { value: "line" as const, label: k("k.line"), icon: <LayoutGrid />, badge: tickets.length || undefined },
     { value: "allday" as const, label: k("k.allDay"), icon: <ClipboardList /> },
     { value: "expo" as const, label: k("k.expo"), icon: <CircleCheck />, badge: readyCount || undefined },
-    { value: "86" as const, label: k("k.86"), icon: <Ban />, badge: outCount || undefined },
+    ...(deviceView ? [] : [
+      { value: "review" as const, label: "مراجعة", icon: <ClipboardCheck />, badge: reviewCount || undefined },
+      { value: "86" as const, label: k("k.86"), icon: <Ban />, badge: outCount || undefined },
+    ]),
   ];
 
   return (
     <div className={cn("flex flex-col gap-4", kiosk && "min-h-dvh p-4 lg:p-5")} onPointerDown={unlockAudio}>
       <style>{KDS_CSS}</style>
+      <KitchenPrintAlerts {...printIssues} />
+      {kSetup.kitchenPrint ? <p className="rounded-2xl bg-info-soft px-4 py-2.5 text-[13.5px] font-semibold text-info">نظام الطابعات: الشاشة للعرض بس، وكل أوردر بيبقى جاهز لوحده لما وقته يخلص.</p> : deviceView ? <p className="rounded-2xl bg-info-soft px-4 py-2.5 text-[13.5px] font-semibold text-info">{thisDev.data?.deviceKind === "kitchen" && thisDev.data.interactive ? "الشاشة للعرض بس: التعامل مع المطبخ محتاج صلاحية «التعامل مع شاشة المطبخ» في دورك." : "الشاشة دي للعرض بس: التعامل مع الطلبات من جهاز المطبخ التفاعلي."}</p> : null}
       {/* toolbar */}
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2.5">
         {kiosk ? (
@@ -182,6 +245,7 @@ export function KitchenScreen({ kiosk = false }: { kiosk?: boolean }) {
         ) : null}
         <Segmented label={k("k.title")} value={view} onChange={setView} options={viewOptions} />
         <div className="ms-auto flex flex-wrap items-center gap-2">
+          <PrintStatusChip />
           <Stat label={k("k.openTickets")} value={tickets.length} />
           <Stat label={k("k.itemsLeft")} value={itemsLeft} />
           <Stat label={k("k.avgTicket")} value={data.avgTicket === null ? "—" : k("k.min", { n: data.avgTicket })} />
@@ -254,6 +318,7 @@ export function KitchenScreen({ kiosk = false }: { kiosk?: boolean }) {
                   onStart={start}
                   onBump={bump}
                   onPriority={onPriority}
+                  display={displayOnly}
                 />
               ))}
             </AnimatePresence>
@@ -262,9 +327,11 @@ export function KitchenScreen({ kiosk = false }: { kiosk?: boolean }) {
           <EmptyState icon={<ChefHat />} title={k("k.empty")} body={k("k.emptyBody")} className="rounded-[24px] border border-dashed border-line py-20" />
         )
       ) : view === "allday" ? (
-        <AllDayView items={data.items} stationId={stationValid} stationById={data.stationById} prep={data.prep} now={now} settings={data.settings} />
+        <AllDayView items={kItems} stationId={stationValid} stationById={data.stationById} prep={data.prep} now={now} settings={data.settings} />
       ) : view === "expo" ? (
-        <ExpoView tickets={expo} stationById={data.stationById} tableLabel={data.tableLabel} now={now} settings={data.settings} onServe={serve} onPing={ping} />
+        <ExpoView tickets={expo} stationById={data.stationById} tableLabel={data.tableLabel} now={now} settings={data.settings} onServe={deviceView ? () => undefined : serve} onPing={deviceView ? () => undefined : ping} pingAll={hallStaff} />
+      ) : view === "review" ? (
+        <ReviewView off={!reviewOn ? (kSetup.kitchenPrint ? "print" : "zero") : null} orders={data.orders} items={data.items} staffName={data.staffName} tableLabel={data.tableLabel} now={now} />
       ) : (
         <EightySixView />
       )}
@@ -286,7 +353,8 @@ export function KitchenScreen({ kiosk = false }: { kiosk?: boolean }) {
 
 const expoReady = (ts: Ticket[]) => ts.filter((t) => t.state === "ready");
 function useOutCount() {
-  return useLive("menuItems", { where: { available: false, active: true } }).data.length;
+  const onMenu = useOnWorkingMenu();
+  return useLive("menuItems", { where: { available: false, active: true } }).data.filter(onMenu).length;
 }
 
 function Stat({ label, value, tone }: { label: string; value: React.ReactNode; tone?: "danger" }) {
@@ -318,5 +386,5 @@ function StationChip({ on, onClick, label, color, count }: { on: boolean; onClic
 }
 
 export default function KitchenPage() {
-  return <KitchenScreen />;
+  return <DeviceGate where="kitchen"><KitchenScreen /></DeviceGate>;
 }

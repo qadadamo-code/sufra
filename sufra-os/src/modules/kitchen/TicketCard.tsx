@@ -1,11 +1,13 @@
 import { memo } from "react";
+import { modText } from "@/lib/modCount";
 import { motion } from "motion/react";
-import { Ban, Check, Crown, Flame, MoreVertical, Play, ShoppingBag, Timer, TriangleAlert, Truck, Users, UtensilsCrossed, QrCode, Hourglass } from "lucide-react";
+import { Ban, Check, ChefHat, Crown, Flame, MoreVertical, Play, ShoppingBag, Timer, TriangleAlert, Truck, Users, UtensilsCrossed, QrCode, Hourglass } from "lucide-react";
 import type { KitchenStation, OrderItem, OrderPriority } from "@/data/types";
 import { useT, useDict } from "@/i18n/i18n";
 import { cn } from "@/lib/cn";
 import { Button, Kbd, Popover, useReduced } from "@/ui";
 import { kdict } from "./dict";
+import { useChannelName } from "../pos/channelName";
 import { ageLevel, ageMinutes, fmtTimer, isAllergy, type Age, type KdsSettings, type Ticket } from "./kds";
 
 export const AGE_BORDER: Record<Age, string> = {
@@ -34,9 +36,11 @@ export interface TicketCardProps {
   onStart: (t: Ticket) => void;
   onBump: (t: Ticket) => void;
   onPriority: (t: Ticket, p: OrderPriority) => void;
+  /** نظام الطابعات (Saqr 2026-11-26): the screen is for viewing only; the order counts down to ready by itself */
+  display?: boolean;
 }
 
-export const TicketCard = memo(function TicketCard({ ticket, index, now, settings, stationById, tableLabel, staffName, showStations, highlight, onItem, onStart, onBump, onPriority }: TicketCardProps) {
+export const TicketCard = memo(function TicketCard({ ticket, index, now, settings, stationById, tableLabel, staffName, showStations, highlight, onItem, onStart, onBump, onPriority, display }: TicketCardProps) {
   const { loc, lang } = useT();
   const k = useDict(kdict);
   const reduced = useReduced();
@@ -45,7 +49,12 @@ export const TicketCard = memo(function TicketCard({ ticket, index, now, setting
   const age = ageLevel(mins, settings);
   const tables = o.tableIds.map((t) => tableLabel.get(t) ?? "?").join("+");
   const KindIcon = ticket.kind === "takeaway" ? ShoppingBag : ticket.kind === "delivery" ? Truck : ticket.kind === "qr" ? QrCode : UtensilsCrossed;
-  const kindLabel = ticket.kind === "takeaway" ? k("k.takeaway") : ticket.kind === "delivery" ? k("k.delivery") : ticket.kind === "qr" ? k("k.qr", { t: tables }) : k("k.dineIn", { t: tables || "—" });
+  const baseLabel = ticket.kind === "takeaway" ? k("k.takeaway") : ticket.kind === "delivery" ? k("k.delivery") : ticket.kind === "qr" ? k("k.qr", { t: tables }) : k("k.dineIn", { t: tables || "—" });
+  // اسم قناة البيع (Saqr 2026-11-25) with the table when it has one
+  const chName = useChannelName()(o);
+  const kindLabel0 = chName ? (tables ? `${chName} · ${tables}` : chName) : baseLabel;
+  // رقم البيجر في الخدمة الذاتية (Saqr 2026-11-29)
+  const kindLabel = o.pager ? (ticket.kind === "dine_in" && !tables && !chName ? `صالة · بيجر ${o.pager}` : `${kindLabel0} · بيجر ${o.pager}`) : kindLabel0;
   const prio = o.priority ?? "normal";
   const held = groupBy(ticket.held, (i) => i.course);
 
@@ -72,6 +81,7 @@ export const TicketCard = memo(function TicketCard({ ticket, index, now, setting
         <span className="font-display text-[28px] font-bold leading-none tracking-tight" dir="ltr">
           #{o.number}
         </span>
+        {o.externalRef ? <span className="num rounded-md bg-brass-soft px-1.5 text-[13px] font-bold text-brass-text" dir="ltr">{o.externalRef}</span> : null}
         <span className="flex min-w-0 flex-1 items-center gap-1.5 text-[14.5px] font-bold">
           <KindIcon className="size-4.5 shrink-0" aria-hidden />
           <span className="truncate">{kindLabel}</span>
@@ -100,6 +110,10 @@ export const TicketCard = memo(function TicketCard({ ticket, index, now, setting
           </span>
         ) : null}
         {o.waiterId && staffName.get(o.waiterId) ? <span className="truncate">{k("k.waiter", { name: staffName.get(o.waiterId)!.split(" ")[0] })}</span> : null}
+        {(() => {
+          const chef = ticket.items.find((i) => i.chefId)?.chefId;
+          return chef && staffName.get(chef) ? <span className="inline-flex items-center gap-1 truncate"><ChefHat className="size-3.5" aria-hidden />{staffName.get(chef)!.split(" ")[0]}</span> : null;
+        })()}
         {!showStations && ticket.stations.length > 1 ? <span className="ms-auto text-faint">{k("k.otherStations", { n: ticket.stations.length - 1 })}</span> : null}
       </div>
 
@@ -119,7 +133,7 @@ export const TicketCard = memo(function TicketCard({ ticket, index, now, setting
               ) : null}
               <ul className="flex flex-col gap-1">
                 {g.items.map((i) => (
-                  <ItemRow key={i.id} item={i} lang={lang} onClick={() => onItem(i)} />
+                  <ItemRow key={i.id} item={i} added={ticket.added?.has(i.id)} lang={lang} onClick={() => !display && onItem(i)} />
                 ))}
               </ul>
             </section>
@@ -144,6 +158,7 @@ export const TicketCard = memo(function TicketCard({ ticket, index, now, setting
       </div>
 
       {/* actions */}
+      {display ? <DueBar ticket={ticket} now={now} /> : (
       <footer className="flex items-center gap-2 border-t border-line bg-surface-2 p-2">
         {ticket.state === "new" ? (
           <Button variant="secondary" size="lg" className="px-4" icon={<Play className="size-5" />} onClick={() => onStart(ticket)}>
@@ -173,9 +188,31 @@ export const TicketCard = memo(function TicketCard({ ticket, index, now, setting
           )}
         </Popover>
       </footer>
+      )}
     </motion.article>
   );
 });
+
+/** the order's countdown to ready (نظام الطابعات): the latest due time of its lines */
+function DueBar({ ticket, now }: { ticket: Ticket; now: number }) {
+  const { L } = useT();
+  const dues = ticket.items.map((i) => (i.dueAt ? Date.parse(i.dueAt) : 0)).filter(Boolean);
+  if (!dues.length) return <footer className="border-t border-line bg-surface-2 p-3 text-center text-[13.5px] font-semibold text-muted">{L("بيتحضر", "Preparing")}</footer>;
+  const due = Math.max(...dues);
+  const start = Date.parse(ticket.firedAt);
+  const left = Math.max(0, due - now);
+  const pct = due > start ? Math.min(100, ((now - start) / (due - start)) * 100) : 100;
+  const mm = Math.floor(left / 60_000), ss = Math.floor((left % 60_000) / 1000);
+  return (
+    <footer className="grid gap-1.5 border-t border-line bg-surface-2 p-3">
+      <div className="flex items-center justify-between text-[14px] font-bold">
+        <span>{left ? L("جاهز خلال", "Ready in") : L("جاهز", "Ready")}</span>
+        {left ? <span className="num" dir="ltr">{mm}:{String(ss).padStart(2, "0")}</span> : null}
+      </div>
+      <div className="h-2 overflow-hidden rounded-full bg-surface-3"><div className={cn("h-full rounded-full transition-[width]", pct > 85 ? "bg-warn" : "bg-ok")} style={{ width: `${pct}%` }} /></div>
+    </footer>
+  );
+}
 
 function MenuBtn({ icon, label, onClick }: { icon: React.ReactNode; label: string; onClick: () => void }) {
   return (
@@ -186,7 +223,7 @@ function MenuBtn({ icon, label, onClick }: { icon: React.ReactNode; label: strin
   );
 }
 
-function ItemRow({ item: i, lang, onClick }: { item: OrderItem; lang: "ar" | "en"; onClick: () => void }) {
+function ItemRow({ item: i, added, lang, onClick }: { item: OrderItem; added?: boolean; lang: "ar" | "en"; onClick: () => void }) {
   const k = useDict(kdict);
   const name = i.name[lang] || i.name.ar;
   const allergy = isAllergy(i.notes);
@@ -201,23 +238,25 @@ function ItemRow({ item: i, lang, onClick }: { item: OrderItem; lang: "ar" | "en
         className={cn(
           "flex w-full items-start gap-2.5 rounded-xl px-2 py-1.5 text-start transition-colors hover:bg-surface-2 active:bg-surface-3",
           preparing && "bg-primary-soft/60",
+          added && "border border-info/50 bg-info-soft",
           ready && "opacity-55",
         )}
       >
-        <span className={cn("mt-0.5 grid h-8 min-w-8 shrink-0 place-items-center rounded-lg px-1 font-mono text-[17px] font-bold", i.qty > 1 ? "bg-ink text-bg" : "bg-surface-3 text-ink")} dir="ltr">
+        <span className={cn("mt-0.5 grid h-8 min-w-8 shrink-0 place-items-center rounded-lg px-1 font-mono text-[17px] font-bold", added ? "bg-info text-white" : i.qty > 1 ? "bg-ink text-bg" : "bg-surface-3 text-ink")} dir="ltr">
           {i.qty}
         </span>
         <span className="min-w-0 flex-1">
-          <span className={cn("block text-[17px] font-bold leading-snug", ready && "line-through decoration-2")}>{name}</span>
+          <span className={cn("block text-[17px] font-bold leading-snug", ready && "line-through decoration-2")}>{name}{added ? <span className="ms-2 inline-flex rounded-md bg-info px-1.5 py-0.5 align-middle text-[12.5px] font-bold text-white no-underline">ملحق</span> : null}</span>
           {i.modifiers.length ? (
             <span className="mt-0.5 flex flex-wrap gap-1">
-              {i.modifiers.map((m) => (
-                <span key={m.modifierId} className="rounded-md bg-brass-soft px-1.5 text-[13.5px] font-semibold text-brass-text">
-                  {m.name[lang] || m.name.ar}
+              {modText(i.modifiers, i.qty, (m) => m.name[lang] || m.name.ar).map((t) => (
+                <span key={t} className="rounded-md bg-brass-soft px-1.5 text-[13.5px] font-semibold text-brass-text">
+                  {t}
                 </span>
               ))}
             </span>
           ) : null}
+          {i.toGo ? <span className="mt-1 inline-flex w-fit rounded-md bg-info px-1.5 py-0.5 text-[13.5px] font-bold text-white" dir="ltr">T.W</span> : null}
           {i.notes ? (
             <span className={cn("mt-1 flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[14px] font-semibold", allergy ? "bg-danger text-white" : "bg-warn-soft text-warn")}>
               {allergy ? <TriangleAlert className="size-4 shrink-0" aria-label={k("k.allergy")} /> : null}

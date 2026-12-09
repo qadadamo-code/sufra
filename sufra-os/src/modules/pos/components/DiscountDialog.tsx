@@ -9,7 +9,7 @@ import { AnimatedMoney, Button, Dialog, Segmented } from "@/ui";
 import { discountPct } from "../math";
 import { DISCOUNT_REASONS, ReasonPicker } from "./LineSheet";
 
-export function DiscountDialog({ open, onClose, base, current, currentReason, limitPct, preview, onApply }: {
+export function DiscountDialog({ open, onClose, base, current, currentReason, limitPct, preview, onApply, onReward }: {
   open: boolean;
   onClose: () => void;
   base: Units;
@@ -18,13 +18,20 @@ export function DiscountDialog({ open, onClose, base, current, currentReason, li
   limitPct: number;
   preview: (d: Discount | null) => Units;
   onApply: (d: Discount | null, reason: string) => void;
+  /** كود مكافأة الاستطلاع (Saqr 2026-11-29): returns an error message, or null when applied */
+  onReward?: (code: string) => Promise<string | null>;
 }) {
   const { L, lang } = useT();
   const [kind, setKind] = useState<"percent" | "amount">("percent");
   const [val, setVal] = useState("10");
   const [reason, setReason] = useState("");
+  const [code, setCode] = useState("");
+  const [codeErr, setCodeErr] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
   useEffect(() => {
     if (!open) return;
+    setCode("");
+    setCodeErr(null);
     setKind(current?.kind ?? "percent");
     setVal(current ? (current.kind === "percent" ? String(current.rate / 100) : String(current.value / 100_000)) : "10");
     setReason(currentReason ?? "");
@@ -68,6 +75,17 @@ export function DiscountDialog({ open, onClose, base, current, currentReason, li
           <input value={val} onChange={(e) => setVal(e.target.value.replace(/[^\d.]/g, ""))} inputMode="decimal" aria-label={L("القيمة", "Value")} className="num h-10 w-24 rounded-xl border border-line bg-surface px-3 text-center outline-none focus:border-primary" />
         </div>
         <ReasonPicker reasons={DISCOUNT_REASONS} value={reason} onChange={setReason} />
+        {onReward ? (
+          <div className="grid gap-1.5 rounded-2xl border border-dashed border-line p-3">
+            <span className="text-[13px] font-semibold">{L("كود مكافأة من الزبون", "Customer reward code")}</span>
+            <div className="flex gap-2">
+              <input value={code} onChange={(e) => (setCode(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 12)), setCodeErr(null))} dir="ltr" aria-label={L("كود المكافأة", "Reward code")} placeholder="AB12CD"
+                className="num h-10 min-w-0 flex-1 rounded-xl border border-line bg-surface px-3 text-center tracking-widest outline-none focus:border-primary" />
+              <Button variant="outline" disabled={code.length < 4 || busy} onClick={async () => { setBusy(true); const err = await onReward(code).finally(() => setBusy(false)); setCodeErr(err); }}>{L("استخدم", "Use")}</Button>
+            </div>
+            {codeErr ? <span className="text-[12.5px] text-danger">{codeErr}</span> : null}
+          </div>
+        ) : null}
         <div className="flex items-center justify-between rounded-2xl bg-surface-2 px-4 py-3">
           <span className="text-[13.5px] text-muted">
             {L("قبل", "Before")} <span className="num">{formatMoney(preview(null), { lang })}</span>

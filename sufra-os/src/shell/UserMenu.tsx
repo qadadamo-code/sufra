@@ -1,7 +1,9 @@
 import { useState } from "react";
-import { Keyboard, Languages, Lock, LogOut, Monitor, Moon, RotateCcw, Sun, Users } from "lucide-react";
+import { Feather, KeyRound, Keyboard, Languages, Lock, LogOut, Monitor, Moon, RotateCcw, Sparkles, Sun, Timer, Users } from "lucide-react";
+import { ChangePinDialog, LockTimeDialog } from "./AccountDialogs";
+import { liteChoice, setLiteChoice } from "@/lib/device";
 import { useSession } from "@/auth/session";
-import { ROLE_LABEL } from "@/auth/roles";
+import { useRoleTitle } from "@/auth/roleTitle";
 import { useRepo } from "@/data/hooks";
 import { useT } from "@/i18n/i18n";
 import { useTheme } from "@/theme/theme";
@@ -12,10 +14,13 @@ import { ShortcutsDialog } from "./ShortcutsDialog";
 export function UserMenu({ side = "bottom", align = "end", full }: { side?: "top" | "bottom"; align?: "start" | "end"; full?: boolean }) {
   const s = useSession();
   const repo = useRepo();
-  const { t, lang, loc, toggleLang } = useT();
+  const { t, lang, toggleLang } = useT();
+  const roleTitle = useRoleTitle();
   const theme = useTheme();
   const { toast } = useToast();
   const [shortcuts, setShortcuts] = useState(false);
+  const [dialog, setDialog] = useState<"pin" | "lockTime" | null>(null);
+  const [lite, setLite] = useState<"auto" | "lite" | "full">(() => { const c = liteChoice(); return c === null ? "auto" : c ? "lite" : "full"; });
   if (!s.staff) return null;
   const staff = s.staff;
   return (
@@ -35,7 +40,7 @@ export function UserMenu({ side = "bottom", align = "end", full }: { side?: "top
             {full ? (
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-[14px] font-semibold leading-tight">{staff.name}</span>
-                <span className="block truncate text-[12px] text-muted">{loc(ROLE_LABEL[staff.role])}</span>
+                <span className="block truncate text-[12px] text-muted">{roleTitle(staff)}</span>
               </span>
             ) : null}
           </button>
@@ -49,7 +54,7 @@ export function UserMenu({ side = "bottom", align = "end", full }: { side?: "top
                 <p className="truncate text-[15.5px] font-bold">{staff.name}</p>
                 <div className="mt-1 flex flex-wrap gap-1.5">
                   <Badge tone="primary" size="sm">
-                    {loc(ROLE_LABEL[staff.role])}
+                    {roleTitle(staff)}
                   </Badge>
                   <Badge size="sm">{s.method === "pin" ? t("shell.viaPin") : t("shell.viaEmail")}</Badge>
                 </div>
@@ -70,6 +75,21 @@ export function UserMenu({ side = "bottom", align = "end", full }: { side?: "top
                 ]}
               />
             </div>
+            {/* light mode (src/lib/device.ts): the heavy glass effects off on modest devices, chosen per device */}
+            <div className="px-2 pb-2">
+              <Segmented
+                block
+                size="sm"
+                label={lang === "ar" ? "شكل العرض" : "Display"}
+                value={lite}
+                onChange={(v: "auto" | "lite" | "full") => { setLite(v); setLiteChoice(v === "auto" ? null : v === "lite"); }}
+                options={[
+                  { value: "auto", label: lang === "ar" ? "تلقائي" : "Auto", icon: <Monitor /> },
+                  { value: "lite", label: lang === "ar" ? "خفيف" : "Light", icon: <Feather /> },
+                  { value: "full", label: lang === "ar" ? "كامل" : "Full", icon: <Sparkles /> },
+                ]}
+              />
+            </div>
             <MenuItem icon={<Languages />} onClick={toggleLang} end={<span className="text-[12px] text-muted">{lang === "ar" ? "EN" : "ع"}</span>}>
               {t("shell.langSwitch")}
             </MenuItem>
@@ -77,9 +97,24 @@ export function UserMenu({ side = "bottom", align = "end", full }: { side?: "top
               {t("shell.shortcuts")}
             </MenuItem>
             <MenuSeparator />
+            {s.deviceRestaurantId && s.method === "pin" ? (
+              <MenuItem icon={<Lock />} onClick={() => (close(), s.rest())}>
+                {t("shell.lock")}
+              </MenuItem>
+            ) : null}
+            {staff.hasPin && repo.auth.changeMyPin ? (
+              <MenuItem icon={<KeyRound />} onClick={() => (close(), setDialog("pin"))}>
+                {lang === "ar" ? "تغيير الـPIN" : "Change PIN"}
+              </MenuItem>
+            ) : null}
             {s.deviceRestaurantId ? (
-              <MenuItem icon={s.method === "pin" ? <Lock /> : <Users />} onClick={() => (close(), s.lock())}>
-                {s.method === "pin" ? t("shell.lock") : t("shell.switchUser")}
+              <MenuItem icon={<Timer />} onClick={() => (close(), setDialog("lockTime"))}>
+                {lang === "ar" ? "وقت قفل الشاشة" : "Auto-lock time"}
+              </MenuItem>
+            ) : null}
+            {s.deviceRestaurantId ? (
+              <MenuItem icon={<Users />} onClick={() => (close(), s.lock())}>
+                {t("shell.switchUser")}
               </MenuItem>
             ) : null}
             {repo.reset ? (
@@ -94,15 +129,23 @@ export function UserMenu({ side = "bottom", align = "end", full }: { side?: "top
                 {t("shell.resetDemo")}
               </MenuItem>
             ) : null}
-            {s.user ? (
-              <MenuItem icon={<LogOut />} danger onClick={() => (close(), void s.signOut())}>
+            {s.deviceRestaurantId ? (
+              // signing out ends this person's session completely; the device stays linked so the names screen works
+              <MenuItem icon={<LogOut />} danger onClick={() => (close(), s.lock())}>
                 {t("shell.signOut")}
+              </MenuItem>
+            ) : null}
+            {s.user && (s.method === "password" || !s.deviceRestaurantId) ? (
+              <MenuItem icon={<LogOut />} danger onClick={() => (close(), void s.signOut())}>
+                {t("shell.signOutDevice")}
               </MenuItem>
             ) : null}
           </div>
         )}
       </Popover>
       <ShortcutsDialog open={shortcuts} onClose={() => setShortcuts(false)} />
+      {dialog === "pin" ? <ChangePinDialog onClose={() => setDialog(null)} /> : null}
+      {dialog === "lockTime" ? <LockTimeDialog onClose={() => setDialog(null)} /> : null}
     </>
   );
 }

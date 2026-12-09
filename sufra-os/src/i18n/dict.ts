@@ -3,8 +3,8 @@
  * Every key must have both languages — src/i18n/i18n.test.ts enforces it, including {placeholders}.
  */
 export const dict = {
-  "app.name": { ar: "سُفرة", en: "Sufra" },
-  "app.os": { ar: "نظام المطعم", en: "Restaurant OS" },
+  "app.name": { ar: "وستروس", en: "Westeros" },
+  "app.os": { ar: "نظام التشغيل", en: "OS" },
 
   "common.save": { ar: "احفظ", en: "Save" },
   "common.cancel": { ar: "إلغاء", en: "Cancel" },
@@ -36,6 +36,7 @@ export const dict = {
   "shell.themeSystem": { ar: "زي الجهاز", en: "System" },
   "shell.lock": { ar: "اقفل الشاشة", en: "Lock screen" },
   "shell.signOut": { ar: "اخرج", en: "Sign out" },
+  "shell.signOutDevice": { ar: "اخرج من الجهاز خالص", en: "Sign this device out" },
   "shell.switchUser": { ar: "غيّر المستخدم", en: "Switch user" },
   "shell.resetDemo": { ar: "رجّع البيانات التجريبية", en: "Reset demo data" },
   "shell.restaurant": { ar: "المطعم", en: "Restaurant" },
@@ -65,7 +66,7 @@ export const dict = {
   "sync.localHint": { ar: "البيانات محفوظة في المتصفح ده. افتح تاب تاني (كاشير هنا ومطبخ هناك) وهتلاقيهم بيحدّثوا بعض لحظة بلحظة.", en: "Data lives in this browser. Open another tab (POS here, kitchen there) and they update each other instantly." },
   "sync.cloudHint": { ar: "متصل بقاعدة بيانات المطعم. لو النت قطع هنكمّل شغل ونبعت التغييرات أول ما يرجع.", en: "Connected to the restaurant database. If the internet drops we keep working and send changes when it's back." },
 
-  "login.title": { ar: "أهلاً بيك في سُفرة", en: "Welcome to Sufra" },
+  "login.title": { ar: "أهلاً بيك في وستروس", en: "Welcome to Westeros" },
   "login.subtitle": { ar: "ادخل بحسابك عشان تدير المطعم", en: "Sign in to run your restaurant" },
   "login.email": { ar: "الإيميل", en: "Email" },
   "login.password": { ar: "الباسورد", en: "Password" },
@@ -84,20 +85,27 @@ export const dict = {
   "login.feature.offline": { ar: "بيكمّل شغل من غير نت", en: "Keeps working offline" },
   "login.feature.roles": { ar: "صلاحية لكل دور، والخصم الكبير بـ PIN المدير", en: "Permissions per role; big discounts need a manager PIN" },
 
-  "pin.title": { ar: "مين معانا؟", en: "Who's on shift?" },
-  "pin.subtitle": { ar: "اختار اسمك وادخل الـ PIN بتاعك", en: "Pick your name and enter your PIN" },
+  "pin.title": { ar: "أهلاً بيك", en: "Welcome" },
+  "pin.subtitle": { ar: "ادخل الـ PIN بتاعك", en: "Enter your PIN" },
   "pin.enter": { ar: "ادخل الـ PIN", en: "Enter your PIN" },
   "pin.hello": { ar: "أهلاً يا {name}", en: "Hi {name}" },
   "pin.wrong": { ar: "الـ PIN غلط، جرّب تاني", en: "Wrong PIN, try again" },
   "pin.cooldown": { ar: "محاولات كتير — استنى {s} ثانية", en: "Too many tries — wait {s}s" },
   "pin.back": { ar: "رجوع للأسماء", en: "Back to names" },
   "pin.emailInstead": { ar: "ادخل بالإيميل", en: "Sign in with email" },
+  "pin.bio": { ar: "ادخل بالبصمة أو الوجه", en: "Sign in with face or fingerprint" },
+  "pin.bioStale": { ar: "البصمة محتاجة تتفعل تاني. ادخل بالـPIN مرة واحدة.", en: "Face/fingerprint needs turning on again. Sign in with your PIN once." },
   "pin.clear": { ar: "امسح الكل", en: "Clear" },
   "pin.delete": { ar: "امسح رقم", en: "Delete digit" },
   "pin.findName": { ar: "دوّر على اسمك", en: "Find your name" },
   "pin.demoHint": { ar: "PIN التجربة: {pin}", en: "Demo PIN: {pin}" },
   "pin.needsDevice": { ar: "الجهاز ده محتاج مدير يسجّل دخول مرة واحدة الأول", en: "A manager needs to sign this device in once first" },
+  "pin.submitShort": { ar: "دخول (PIN قديم أقل من 6 أرقام)", en: "Enter (older PIN under 6 digits)" },
   "pin.noStaff": { ar: "مفيش حد ليه PIN لسه", en: "Nobody has a PIN yet" },
+  "pin.offline": { ar: "مفيش اتصال بالنت دلوقتي", en: "No connection right now" },
+  "pin.offlineHint": { ar: "الجهاز لسه داخل، أول ما النت يرجع تقدر تدخل بالـPIN", en: "This device is still signed in; names come back as soon as the connection does" },
+  "pin.deviceOut": { ar: "الجهاز خرج من الحساب، فالدخول بالـPIN واقف", en: "This device is signed out, so names are hidden" },
+  "pin.deviceOutHint": { ar: "ادخل بإيميل المالك مرة واحدة، وبعدها الدخول بالـPIN هيشتغل", en: "Sign in once with the owner's email, then everyone with a PIN shows here" },
   "pin.digit": { ar: "رقم {n}", en: "Digit {n}" },
 
   "approval.title": { ar: "محتاجين موافقة المدير", en: "Manager approval needed" },
@@ -229,7 +237,7 @@ export const dict = {
   "guest.orderingSoon": { ar: "الطلب من الموبايل جاي قريب — دلوقتي تقدر تتفرج على المنيو وتنادي الجرسون.", en: "Ordering from your phone is coming soon — for now browse the menu and call a waiter." },
   "guest.onlineSoon": { ar: "الطلب أونلاين جاي قريب. اتفرج على المنيو لحد ما يجهز.", en: "Online ordering is coming soon. Browse the menu meanwhile." },
   "guest.soldOut": { ar: "خلص", en: "Sold out" },
-  "guest.poweredBy": { ar: "بنظام سُفرة", en: "Powered by Sufra" },
+  "guest.poweredBy": { ar: "بنظام وستروس", en: "Powered by Westeros" },
   "guest.pricesExcl": { ar: "الأسعار من غير {service}٪ خدمة و{vat}٪ ضريبة", en: "Prices exclude {service}% service and {vat}% VAT" },
   "guest.pricesIncl": { ar: "الأسعار شاملة الخدمة والضريبة", en: "Prices include service and VAT" },
 } as const satisfies Record<string, { ar: string; en: string }>;

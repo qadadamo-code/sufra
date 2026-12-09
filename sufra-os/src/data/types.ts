@@ -1,5 +1,5 @@
 /**
- * Sufra OS data model (TypeScript side). camelCase here, snake_case in Postgres
+ * Westeros OS data model (TypeScript side). camelCase here, snake_case in Postgres
  * (supabase/migrations/0001_init.sql) — the Supabase adapter converts keys both ways.
  *
  * Conventions
@@ -20,10 +20,13 @@ import type {
   Advance, AttendanceDevice, AttendancePunch, LeaveBalance, LeaveRequest, PayrollAdjustment, PayrollRun, Payslip, RotaShift, ShiftSwap, ShiftTemplate, StaffProfile,
 } from "./hrTypes";
 import type {
-  AvailabilityWindow, ComboComponent, GoodsReceipt, InventorySettings, PurchaseOrder, Recipe, SalesChannel, StockBatch, StockCount, StockItem, StockLevel, StockMove, StockTransfer,
+  AvailabilityWindow, ComboComponent, GoodsReceipt, InventorySettings, PurchaseOrder, Recipe, SalesChannel, StockBatch, StockCount, StockItem, StockLevel, StockMove, StockRequest, StockTransfer,
   StorageLocation, Supplier, SupplierInvoice, SupplierItem, SupplierPayment,
 } from "./inventoryTypes";
 import type { Camera, PeopleCount, RadioClip, SupportTicket, OpsSettings, OpsAck } from "@/modules/ops/types";
+import type { FinAccount, FinCentre, FinDoc, FinEntry, FinSettings } from "./financeTypes";
+import type { HrDoc } from "./hrDocTypes";
+import type { ChecklistRun, ChecklistTemplate, MfgBatch, MfgProduct, MfgSettings } from "./productionTypes";
 import type { AccountingSettings, BankStatementLine, CashAccount, CashTransfer, CostCentre, Expense, GlAccount, JournalDraft, RecurringExpense } from "./accountingTypes";
 
 export type { Units, Currency, Role };
@@ -33,6 +36,7 @@ export type { ZatcaEgsUnit, ZatcaInvoiceRow, ZatcaSettings } from "@/lib/zatca/m
 export * from "./hrTypes";
 export * from "./inventoryTypes";
 export * from "./accountingTypes";
+export * from "./productionTypes";
 
 export interface Localized {
   ar: string;
@@ -72,7 +76,17 @@ export interface Branch extends TenantRow {
   isDefault: boolean;
   /** ETA branch code used on e-receipts (`0` for the main branch) */
   etaBranchCode: string;
-  openingHours: { open: string; close: string } | null;
+  /** مواعيد العمل (Saqr 2026-12-05): open/close = the general hours; days = per weekday (0 = Sunday) from/to, or closed */
+  openingHours: { open: string; close: string; days?: Record<string, { open: string; close: string; closed?: boolean }> } | null;
+  /* المخازن والفروع (Cost Control) — optional so older rows stay valid */
+  /** مطبخ مركزي: manufactured batches are stored in the warehouses of this branch */
+  isCentral?: boolean;
+  /** كود الفرع, numbered automatically */
+  code?: number | null;
+  /** موقع الفرع: a map link */
+  mapUrl?: string;
+  /** مدير الفرع: membership id */
+  managerId?: string | null;
 }
 
 /**
@@ -218,6 +232,16 @@ export interface MenuCategory extends TenantRow {
   icon: string;
   stationId: string | null;
   active: boolean;
+  /* المنيو (0043_menu_options.sql) */
+  imageUrl?: string | null;
+  /** id in Bonbell, for the import */
+  externalRef?: string | null;
+  /** 0045: first number of the category's block of codes (1, 1000, 2000…); its items are numbered inside it */
+  code?: number | null;
+  /** 0067 (Saqr 2026-11-28): how many codes the category holds from `code`; missing = the old block of 1000 */
+  codeCount?: number | null;
+  /** 0054: the branch whose menu this is (منيو منفصل لكل فرع); missing = the main branch's menu */
+  branchId?: string | null;
 }
 
 export type MenuTag = "spicy" | "veg" | "new" | "popular" | "chef" | "kids" | "gluten_free";
@@ -243,6 +267,9 @@ export interface MenuItem extends TenantRow {
   /* menu manager (0012_inventory.sql) — optional so older rows stay valid */
   /** price per sales channel (missing = `price`) */
   channelPrices?: Partial<Record<SalesChannel, Units>>;
+  /** السعر التاني والتالت (قنوات البيع بتختار سعر 1 أو 2 أو 3); empty = the first price. 0046 */
+  price2?: Units | null;
+  price3?: Units | null;
   /** price per branch (missing = `price`); a channel price wins over a branch price */
   branchPrices?: Record<string, Units>;
   /** only sold inside these windows (breakfast 07:00–12:00); empty/missing = whenever open */
@@ -253,6 +280,18 @@ export interface MenuItem extends TenantRow {
   comboOf?: ComboComponent[];
   /** hidden from these channels (e.g. not on aggregators) */
   hiddenOn?: SalesChannel[];
+  /** قنوات البيع (ids) اللي الصنف مش مفعل فيها: بيختفي من الكاشير لما الطلب عليها. 0049 */
+  offChannels?: string[];
+  /** الفروع (ids) اللي الصنف مش متاح فيها: كل فرع له منيو خاص بيه (Saqr 2026-11-24). 0053 */
+  offBranches?: string[];
+  /* المنيو (0043_menu_options.sql) */
+  /** taken off the price at the till */
+  discount?: Units;
+  recommended?: boolean;
+  /** id in Bonbell, for the import */
+  externalRef?: string | null;
+  /** 0054: the branch whose menu this is (منيو منفصل لكل فرع); missing = the main branch's menu */
+  branchId?: string | null;
 }
 
 export interface ModifierGroup extends TenantRow {
@@ -262,6 +301,13 @@ export interface ModifierGroup extends TenantRow {
   /** 1 = pick one (radio) */
   max: number;
   sort: number;
+  /* المنيو (0043_menu_options.sql) */
+  required?: boolean;
+  /** false = خيار واحد, true = أكتر من خيار */
+  multi?: boolean;
+  externalRef?: string | null;
+  /** 0054: the branch whose menu this is (منيو منفصل لكل فرع); missing = the main branch's menu */
+  branchId?: string | null;
 }
 
 export interface Modifier extends TenantRow {
@@ -271,6 +317,14 @@ export interface Modifier extends TenantRow {
   isDefault: boolean;
   available: boolean;
   sort: number;
+  /* المنيو (0043_menu_options.sql): how many times the option may be picked (max 0 = no limit) */
+  minQty?: number;
+  maxQty?: number;
+  discount?: Units;
+  /* 0045_menu_links.sql: the side option it comes from (name, price, available are kept in step with it),
+     and the menu item it stands for (a burger chosen inside a box), counted in that item's sales */
+  sideOptionId?: string | null;
+  menuItemId?: string | null;
 }
 
 /* ───────────── Orders ───────────── */
@@ -286,6 +340,12 @@ export interface DeliveryInfo {
   notes: string;
   lat: number | null;
   lng: number | null;
+  /** مقدم خدمة التوصيل chosen at the till (fin_settings.data.delivery.methods[].id) */
+  providerId?: string | null;
+  /** the delivery area of the address (delivery_zones.id) its fee came from */
+  zoneId?: string | null;
+  /** the last delivery fee paid for this address: the cashier sees it first next time (Saqr 2026-12-02) */
+  fee?: Units | null;
 }
 
 export interface Order extends TenantRow {
@@ -294,6 +354,10 @@ export interface Order extends TenantRow {
   number: number;
   mode: OrderMode;
   source: OrderSource;
+  /** the sales channel (الحسابات > المبيعات) the order was taken on: its price level, tax and service. 0046 */
+  channelId?: string | null;
+  /** كود الطلب في تطبيق التوصيل (طلبات، كيتا…). 0049 */
+  externalRef?: string | null;
   status: OrderStatus;
   tableIds: string[];
   checkId: string | null;
@@ -314,6 +378,13 @@ export interface Order extends TenantRow {
   priority?: OrderPriority;
   /** delivery/online-order workflow: accept, prep ETA, driver hand-off, proof, aggregator. Optional: 0006_delivery.sql */
   dispatch?: DispatchInfo | null;
+  /** رقم جهاز الاستدعاء (بيجر) في الخدمة الذاتية (Saqr 2026-11-29). 0071 */
+  pager?: string | null;
+  /** اسم جهاز الكاشير أو الكول سنتر اللي الطلب اتسجل عليه (Saqr 2026-12-04). 0084 */
+  device?: string | null;
+  /** مكافأة استطلاع الرأي من شاشة الزبون: كود خصم للطلب الجاي، مرة واحدة. 0071 */
+  rewardCode?: string | null;
+  reward?: { code: string; kind: "pct" | "amount"; value: number; expiresAt: string; usedAt?: string | null; usedCheckId?: string | null } | null;
 }
 export type OrderPriority = "normal" | "rush" | "vip";
 
@@ -324,6 +395,8 @@ export interface OrderItemModifier {
   modifierId: string;
   name: Localized;
   price: Units;
+  /** a menu item sold inside this line (an option that is a menu item, or a part of a box): counted in its sales */
+  itemId?: string | null;
 }
 
 export interface OrderItem extends TenantRow {
@@ -347,6 +420,18 @@ export interface OrderItem extends TenantRow {
   servedAt: string | null;
   voidReason: string | null;
   voidedBy: string | null;
+  /** "سفري": a line of a dine-in order packed to go (printed on the receipt and the kitchen ticket). 0046 */
+  toGo?: boolean;
+  /** نظام طابعات المطبخ: when the line is marked ready by itself (0064, Saqr 2026-11-26) */
+  dueAt?: string | null;
+  /** مراجعة شاشة المطبخ (0065, Saqr 2026-11-27): a line not made ready within the set minutes after send goes to «مراجعة» */
+  reviewAt?: string | null;
+  /** الشيف المشرف: the member signed in on the kitchen screen when the line arrived */
+  chefId?: string | null;
+  /** what the reviewer decided: جاهز / هدر / خرج */
+  reviewResult?: "ready" | "waste" | "out" | null;
+  reviewedBy?: string | null;
+  reviewedAt?: string | null;
   createdBy: string | null;
 }
 
@@ -382,7 +467,8 @@ export interface Check extends TenantRow {
   closedAt: string | null;
 }
 
-export type PaymentMethod = "cash" | "card" | "wallet" | "instapay" | "online" | "gift_card";
+/** employee: على حساب موظف، بيتخصم من مرتبه (Saqr 2026-12-04, 0083) */
+export type PaymentMethod = "cash" | "card" | "wallet" | "instapay" | "online" | "gift_card" | "employee" | "customer";
 export type PaymentStatus = "captured" | "refunded" | "void";
 
 export interface Payment extends TenantRow {
@@ -400,6 +486,8 @@ export interface Payment extends TenantRow {
   status: PaymentStatus;
   takenBy: string | null;
   refundOf: string | null;
+  /** طريقة الدفع المعرفة في الحسابات > المبيعات > طرق الدفع. 0049 */
+  payMethodId?: string | null;
 }
 
 /* ───────────── Service ───────────── */
@@ -480,6 +568,10 @@ export interface Customer extends TenantRow {
   mergedInto?: string | null;
   allergies?: string;
   noShows?: number;
+  /** الزبون يقبل حساب آجل (Saqr 12-09, 0106): has an account under العملاء, sells on account at the cashier with approval */
+  creditOn?: boolean;
+  /** حد الآجل: the most he may owe; null = no limit */
+  creditLimit?: Units | null;
 }
 
 /* ───────────── Settings & audit ───────────── */
@@ -540,7 +632,21 @@ export interface InvoiceDesign {
     serviceVatLines: boolean;
     payments: boolean;
     etaUuid: boolean;
+    /** Saqr 2026-11-25: optional, older designs have none (shown) */
+    receiptNo?: boolean;
+    discounts?: boolean;
+    appOrderCode?: boolean;
+    driver?: boolean;
+    customerAddress?: boolean;
+    /** Saqr 2026-11-26: lines priced 0 (free items) on the receipt; older designs show them */
+    freeItems?: boolean;
   };
+  /** ترتيب الحقول ومكانها (Saqr 2026-11-25): meta row keys in print order; keys in `bottom` print under the totals */
+  layout?: { order: string[]; bottom: string[] };
+  /** اسم الفاتورة (Saqr 2026-11-25): replaces "إيصال ضريبي إلكتروني" on sales receipts; empty = default */
+  receiptTitle?: Localized;
+  /** عنوان خانة الخصومات والعروض تحت الفاتورة */
+  discountTitle?: string;
 }
 
 /** Egyptian Tax Authority e-receipt settings. Client id/secret are NOT here: they are server-side secrets (see README → ETA). */
@@ -588,6 +694,8 @@ export interface Settings extends TenantRow {
   hr?: import("@/modules/hr/lib/settings").HrSettings;
   /** inventory & purchasing. Optional: 0012_inventory.sql (defaults in src/modules/inventory/settings.ts) */
   inventory?: InventorySettings;
+  /** قنوات البيع (الحسابات > المبيعات). 0046; empty = the defaults in src/data/channels.ts */
+  salesChannels?: import("./channels").SalesChannelDef[];
 }
 
 export interface AuditEntry extends TenantRow {
@@ -685,7 +793,8 @@ export interface Receipt extends TenantRow {
   issuedAt: string;
   issuedBy: string | null;
   bill: ReceiptBill;
-  payments: { method: PaymentMethod; amount: Units; tip: Units }[];
+  /** payMethodId + label: the sales pay method of الحسابات (Saqr 2026-12-04): the posting goes to its account, the bill shows its name */
+  payments: { method: PaymentMethod; amount: Units; tip: Units; payMethodId?: string | null; label?: string | null }[];
   /** RC: the original sale */
   refundOf: string | null;
   etaUuid: string | null;
@@ -1079,6 +1188,12 @@ export interface Collections {
   cameras: Camera;
   peopleCounts: PeopleCount;
   radioClips: RadioClip;
+  printJobs: PrintJob;
+  pickupPush: PickupPush;
+  hallCalls: HallCall;
+  staffTaskLog: StaffTaskLog;
+  staffPush: StaffPush;
+  staffRequests: StaffRequest;
   supportTickets: SupportTicket;
   opsSettings: OpsSettings;
   opsAcks: OpsAck;
@@ -1092,6 +1207,23 @@ export interface Collections {
   expenses: Expense;
   recurringExpenses: RecurringExpense;
   bankLines: BankStatementLine;
+  /* Central-kitchen manufacturing (0015_production.sql) */
+  mfgProducts: MfgProduct;
+  mfgBatches: MfgBatch;
+  mfgSettings: MfgSettings;
+  /* Shift checklists (0016_checklists.sql) */
+  checklistTemplates: ChecklistTemplate;
+  checklistRuns: ChecklistRun;
+  /* Cost Control requests (0022_cost_control.sql) */
+  stockRequests: StockRequest;
+  /* الحسابات: Cost Control finance (financeTypes.ts) */
+  finAccounts: FinAccount;
+  finEntries: FinEntry;
+  finCentres: FinCentre;
+  finSettings: FinSettings;
+  finDocs: FinDoc;
+  /* الموارد البشرية: Cost Control HR (0043_hr_docs.sql) */
+  hrDocs: HrDoc;
 }
 export type CollectionName = keyof Collections;
 export type RowOf<C extends CollectionName> = Collections[C];
@@ -1182,6 +1314,12 @@ export const TABLE_NAMES: { [C in CollectionName]: string } = {
   cameras: "cameras",
   peopleCounts: "people_counts",
   radioClips: "radio_clips",
+  printJobs: "print_jobs",
+  pickupPush: "pickup_push",
+  hallCalls: "hall_calls",
+  staffTaskLog: "staff_task_log",
+  staffPush: "staff_push",
+  staffRequests: "staff_requests",
   supportTickets: "support_tickets",
   opsSettings: "ops_settings",
   opsAcks: "ops_acks",
@@ -1194,5 +1332,103 @@ export const TABLE_NAMES: { [C in CollectionName]: string } = {
   expenses: "expenses",
   recurringExpenses: "recurring_expenses",
   bankLines: "bank_statement_lines",
+  mfgProducts: "mfg_products",
+  mfgBatches: "mfg_batches",
+  mfgSettings: "mfg_settings",
+  checklistTemplates: "checklist_templates",
+  checklistRuns: "checklist_runs",
+  stockRequests: "stock_requests",
+  finAccounts: "fin_accounts",
+  finEntries: "fin_entries",
+  finCentres: "fin_cost_centres",
+  finSettings: "fin_settings",
+  finDocs: "fin_docs",
+  hrDocs: "hr_docs",
 };
 export const COLLECTIONS = Object.keys(TABLE_NAMES) as CollectionName[];
+
+/** محطة الطباعة (0060): a print asked by any device, printed by the restaurant's print-station PC */
+/** a customer's Web Push subscription for one self-service order (0072, Saqr 2026-11-29) */
+export interface PickupPush extends TenantRow {
+  branchId: string | null;
+  orderId: string;
+  endpoint: string;
+  sub: { endpoint: string; keys: { p256dh: string; auth: string } };
+  readyAt: string | null;
+  notifiedAt: string | null;
+  error: string | null;
+}
+/** نداءات الصالة (0073): الباس ← الويتر (waiter)، الويتر ← الخدمات (service) */
+export interface HallCall extends TenantRow {
+  branchId: string | null;
+  kind: "waiter" | "service";
+  orderId: string | null;
+  tableId: string | null;
+  place: string;
+  note: string;
+  status: "open" | "ack" | "done" | "cancelled";
+  createdBy: string | null;
+  ackBy: string | null;
+  ackAt: string | null;
+  doneBy: string | null;
+  doneAt: string | null;
+}
+/** مهمة دورية اتعملت (0073) */
+export interface StaffTaskLog extends TenantRow {
+  branchId: string | null;
+  taskId: string;
+  title: string;
+  place: string;
+  dueAt: string | null;
+  doneBy: string | null;
+  doneAt: string;
+  /** صورة النتيجة (0075): مسار في task-photos أو data URL في نسخة التجربة */
+  photo?: string;
+}
+/** موبايل موظف مشترك في إشعارات شاشة (0073) */
+export interface StaffPush extends TenantRow {
+  branchId: string | null;
+  memberId: string | null;
+  kind: "waiter" | "service" | "host";
+  endpoint: string;
+  sub: { endpoint: string; keys: { p256dh: string; auth: string } };
+}
+
+/**
+ * 0083 (Saqr 2026-12-04). profile: شروط شراء الموظف من المطعم، منسوخة من ملفه علشان الكاشير يقراها.
+ * request: فاتورة على حساب موظف مستنية موافقته بالرقم السري من جهازه. approval: موافقة مدير من جهازه.
+ */
+export interface StaffRequest extends TenantRow {
+  branchId: string | null;
+  kind: "profile" | "request" | "approval" | "device" | "dayclose" | "safemove";
+  memberId: string | null;
+  checkId: string | null;
+  status: "active" | "off" | "pending" | "approved" | "declined" | "cancelled" | "used";
+  amount: Units;
+  data: Record<string, unknown>;
+  createdBy: string | null;
+}
+
+export interface PrintJob extends TenantRow {
+  printerId: string;
+  kind: "receipt" | "kitchen" | "sticker" | "test";
+  payload: Record<string, unknown>;
+  copies: number;
+  status: "queued" | "rendering" | "printing" | "done" | "failed";
+  error: string | null;
+  createdBy: string | null;
+  /** the branch whose station prints it (0062) */
+  branchId?: string | null;
+  /** the printer bytes, already drawn: [{ ip, port, gz | b64 }] (0062); the station drops them once printed */
+  data?: PrintChunk[] | null;
+  /** one kitchen ticket is drawn by one screen only (0062) */
+  dedupe?: string | null;
+}
+export interface PrintChunk {
+  ip: string;
+  port: number;
+  /** gzip, base64 */
+  gz?: string;
+  /** raw, base64 (a browser without gzip) */
+  b64?: string;
+}

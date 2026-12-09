@@ -13,6 +13,7 @@
 import type { Repo, Unsubscribe } from "@/data/repo";
 import type { RadioChannelId, RadioClip } from "../types";
 import { extFor } from "./ptt";
+import type { LivePacket } from "./live";
 
 export interface OnAir {
   who: string;
@@ -27,6 +28,9 @@ export interface RadioTransport {
   getAudio(clip: Pick<RadioClip, "id" | "storagePath" | "mime">): Promise<Blob | null>;
   announce(a: OnAir | { who: string; off: true }): void;
   onPresence(cb: (a: OnAir | { who: string; off: true }) => void): Unsubscribe;
+  /** صوت مباشر: one piece of a voice being spoken now */
+  sendLive(p: LivePacket): void;
+  onLive(cb: (p: LivePacket) => void): Unsubscribe;
   /** drop audio older than this (local only; cloud uses a Storage lifecycle) */
   prune?(olderThanMs: number): Promise<void>;
   close(): void;
@@ -59,11 +63,12 @@ export class LocalRadioTransport implements RadioTransport {
   private mem = new Map<string, { buf: ArrayBuffer; mime: string; at: number }>();
   private bc: BroadcastChannel | null = null;
   private listeners = new Set<(a: OnAir | { who: string; off: true }) => void>();
+  private liveL = new Set<(p: LivePacket) => void>();
 
   constructor(name = "sufra-os") {
     if (typeof BroadcastChannel !== "undefined") {
       this.bc = new BroadcastChannel(`${name}:radio`);
-      this.bc.onmessage = (e) => this.listeners.forEach((l) => l(e.data));
+      this.bc.onmessage = (e) => (e.data?.live ? this.liveL.forEach((l) => l(e.data.live)) : this.listeners.forEach((l) => l(e.data)));
     }
   }
 
@@ -118,6 +123,17 @@ export class LocalRadioTransport implements RadioTransport {
     this.listeners.add(cb);
     return () => this.listeners.delete(cb);
   }
+  sendLive(p: LivePacket) {
+    try {
+      this.bc?.postMessage({ live: p });
+    } catch {
+      /* closed */
+    }
+  }
+  onLive(cb: (p: LivePacket) => void): Unsubscribe {
+    this.liveL.add(cb);
+    return () => this.liveL.delete(cb);
+  }
 
   async prune(olderThanMs: number) {
     const cutoff = Date.now() - olderThanMs;
@@ -158,11 +174,15 @@ export class SupabaseRadioTransport implements RadioTransport {
   readonly kind = "cloud" as const;
   private ch: RealtimeChannel;
   private listeners = new Set<(a: OnAir | { who: string; off: true }) => void>();
+  private liveL = new Set<(p: LivePacket) => void>();
   constructor(
     private client: SbClient,
     restaurantId: string,
   ) {
-    this.ch = client.channel(`radio:${restaurantId}`).on("broadcast", { event: "air" }, (p) => this.listeners.forEach((l) => l(p.payload as OnAir)));
+    this.ch = client
+      .channel(`radio:${restaurantId}`)
+      .on("broadcast", { event: "air" }, (p) => this.listeners.forEach((l) => l(p.payload as OnAir)))
+      .on("broadcast", { event: "pcm" }, (p) => this.liveL.forEach((l) => l(p.payload as LivePacket)));
     this.ch.subscribe();
   }
   async putAudio(clip: Pick<RadioClip, "id" | "restaurantId" | "mime">, blob: Blob): Promise<string> {
@@ -182,9 +202,17 @@ export class SupabaseRadioTransport implements RadioTransport {
     this.listeners.add(cb);
     return () => this.listeners.delete(cb);
   }
+  sendLive(p: LivePacket) {
+    void this.ch.send({ type: "broadcast", event: "pcm", payload: p });
+  }
+  onLive(cb: (p: LivePacket) => void): Unsubscribe {
+    this.liveL.add(cb);
+    return () => this.liveL.delete(cb);
+  }
   close() {
     this.client.removeChannel(this.ch);
     this.listeners.clear();
+    this.liveL.clear();
   }
 }
 

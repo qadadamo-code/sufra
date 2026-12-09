@@ -1,7 +1,7 @@
 /** Tenders: cash (quick notes, change), card, wallet, InstaPay, pay link; split tender and shares; tips on non-cash. */
 import { useEffect, useMemo, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { Banknote, Check as CheckIcon, CreditCard, Gift, Link2, QrCode, Smartphone, X } from "lucide-react";
+import { Banknote, Check as CheckIcon, CreditCard, Gift, Link2, QrCode, Smartphone, UserRound, X } from "lucide-react";
 import type { Check, Payment, PaymentMethod } from "@/data/types";
 import { useT } from "@/i18n/i18n";
 import { cn } from "@/lib/cn";
@@ -12,9 +12,12 @@ import { changeDue, quickTenders, remaining, toPiastre, TENDERS } from "../math"
 import { MoneyKeypad } from "./bits";
 import { PayLinkPanel } from "@/modules/payments/PayLinkPanel";
 import { useLive } from "@/data/hooks";
+import { activePayMethods, onChannel, tenderOf } from "@/modules/cc/finance/payMethods";
+import { useSession } from "@/auth/session";
+import { onInBranch } from "@/data/channels";
 import { normalizeGiftCode, usable } from "@/lib/promo/giftcards";
 
-const ICON: Record<PaymentMethod, typeof Banknote> = { cash: Banknote, card: CreditCard, wallet: Smartphone, instapay: QrCode, online: Link2, gift_card: Gift };
+const ICON: Record<PaymentMethod, typeof Banknote> = { cash: Banknote, card: CreditCard, wallet: Smartphone, instapay: QrCode, online: Link2, gift_card: Gift, employee: UserRound, customer: UserRound };
 
 export interface TenderInput {
   method: PaymentMethod;
@@ -23,9 +26,40 @@ export interface TenderInput {
   tendered: Units | null;
   reference: string | null;
   splitLabel: string | null;
+  /** طريقة الدفع المعرفة في الحسابات > المبيعات > طرق الدفع */
+  payMethodId?: string | null;
 }
 
-export function PaymentDialog({ open, onClose, check, payments, shares, tipsEnabled, busy, onTender, onVoid, onComplete, onLinkPaid }: {
+/** a tender on the dialog: a payment method defined in الحسابات (each with its till / bank), else the plain ones */
+interface TenderOpt { key: string; label: string; method: PaymentMethod; payMethodId: string | null; isDefault?: boolean }
+function useTenderOpts(plain: PaymentMethod[], channelId: string | null): TenderOpt[] {
+  const { lang } = useT();
+  const fs = useLive("finSettings").data[0];
+  const { branchId } = useSession();
+  return useMemo(() => {
+    // كل فرع له طرق دفع خاصة بيه (Saqr 2026-11-24)
+    // وكل قناة بيع ليها طرق الدفع بتاعتها والطريقة الافتراضية (Saqr 2026-12-04, طلبات)
+    // a channel some methods are set for (طلبات) shows only those methods
+    const here = activePayMethods(fs?.data, "sales").filter((m) => onInBranch(m, branchId));
+    const own = channelId ? here.filter((m) => m.channelIds?.includes(channelId)) : [];
+    const defined = own.length ? own : here.filter((m) => onChannel(m, channelId));
+    return defined.length ? defined.map((m) => ({ key: m.id, label: m.name, method: tenderOf(m), payMethodId: m.id, isDefault: !!channelId && !!m.defaultFor?.includes(channelId) })) : plain.map((m) => ({ key: m, label: METHOD_LABEL[m][lang], method: m, payMethodId: null }));
+  }, [fs, lang, plain, branchId, channelId]);
+}
+
+/** رسوم التوصيل على الفاتورة ولصالح مين (Saqr 2026-12-02) */
+export interface PayDelivery { fee: Units; party: Units; pct: number; to: "restaurant" | "driver" | "company" | "employees"; who: string; provider: string; mode: "daily" | "monthly" | "outside" }
+
+export function PaymentDialog({ open, onClose, check, payments, shares, tipsEnabled, delivery, busy, onTender, onVoid, onComplete, onLinkPaid, staff, credit, staffOff, channelId = null }: {
+  /** قناة البيع: طرق الدفع بتاعتها بس، والافتراضية متحددة */
+  channelId?: string | null;
+  delivery?: PayDelivery | null;
+  /** الزبون موظف: «على حساب موظف» بيبعت للموظف يوافق من جهازه (Saqr 2026-12-04) */
+  staff?: { name: string; onAsk: (amount: Units) => void } | null;
+  /** الزبون يقبل حساب آجل: «آجل على حساب الزبون» بموافقة المدير (Saqr 2026-12-09) */
+  credit?: { name: string; onAsk: (amount: Units) => void } | null;
+  /** خصم الموظف على الدفع بأي طريقة (Saqr 2026-12-09): on = متطبق على الفاتورة */
+  staffOff?: { name: string; pct: number; meal: Units; amount: Units; on: boolean; onToggle: () => void } | null;
   open: boolean;
   onClose: () => void;
   check: Check | null;
@@ -46,11 +80,18 @@ export function PaymentDialog({ open, onClose, check, payments, shares, tipsEnab
   const due = remaining(total, captured);
   const shareIdx = shares ? Math.min(captured.filter((p) => p.splitLabel).length, shares.amounts.length - 1) : -1;
   const shareDue = shares && shareIdx >= 0 ? Math.min(due, shares.amounts[shareIdx]) : due;
-  const [method, setMethod] = useState<PaymentMethod>("cash");
+  const tenderOpts = useTenderOpts(TENDERS, channelId);
+  const opts = useMemo(() => [...tenderOpts, ...(staff ? [{ key: "employee", label: `على حساب ${staff.name}`, method: "employee" as PaymentMethod, payMethodId: null }] : []), ...(credit ? [{ key: "customer", label: `آجل على ${credit.name}`, method: "customer" as PaymentMethod, payMethodId: null }] : [])], [tenderOpts, staff, credit]);
+  const [sel, setSel] = useState<string>("cash");
+  const opt = opts.find((o) => o.key === sel) ?? opts[0];
+  const method: PaymentMethod = opt?.method ?? "cash";
   const [amount, setAmount] = useState<Units>(0);
   const [tip, setTip] = useState<Units>(0);
   const [ref, setRef] = useState("");
 
+  useEffect(() => {
+    if (open) setSel(tenderOpts.find((o) => o.isDefault)?.key ?? tenderOpts[0]?.key ?? "cash");
+  }, [open, tenderOpts]);
   useEffect(() => {
     if (!open) return;
     setAmount(shareDue);
@@ -69,9 +110,10 @@ export function PaymentDialog({ open, onClose, check, payments, shares, tipsEnab
   const quick = useMemo(() => quickTenders(shareDue), [shareDue]);
   const canTake = !busy && due > 0 && amount > 0 && (isCash || amount <= due) && method !== "online" && (method !== "gift_card" || (gcUsable > 0 && amount <= gcUsable));
 
+  const driverNet = isCash && delivery && delivery.mode === "daily" && delivery.party > 0 && apply >= due ? (Math.max(0, apply - delivery.party) as Units) : null;
   const take = async () => {
     if (!canTake) return;
-    await onTender({ method, amount: apply, tip: isCash ? 0 : tip, tendered: isCash ? toPiastre(amount) : null, reference: ref.trim() || null, splitLabel: shares ? shares.labels[shareIdx] : null });
+    await onTender({ method, amount: apply, tip: isCash ? 0 : tip, tendered: isCash ? toPiastre(amount) : null, reference: ref.trim() || null, splitLabel: shares ? shares.labels[shareIdx] : null, payMethodId: opt?.payMethodId ?? null });
   };
   useHotkeys({ "mod+enter": take }, { enabled: open, inInputs: true });
 
@@ -99,6 +141,17 @@ export function PaymentDialog({ open, onClose, check, payments, shares, tipsEnab
             <div className="mt-3 text-[13px] font-semibold opacity-80">{due ? L("الباقي", "Remaining") : L("اتدفع بالكامل", "Fully paid")}</div>
             <AnimatedMoney value={due} className="text-[40px] font-semibold leading-tight tracking-tight" />
           </div>
+
+          {staffOff ? (
+            <div className={`flex items-center justify-between gap-2 rounded-xl px-3 py-2 text-[13.5px] font-semibold ${staffOff.on ? "bg-ok-soft text-ok" : "bg-surface-2 text-muted"}`}>
+              <span>{staffOff.on ? `خصم الموظف ${staffOff.pct}%${staffOff.meal ? " + وجبة الوردية" : ""} متطبق (− ${formatMoney(staffOff.amount, { lang })})` : `خصم الموظف ${staffOff.pct}% مش متطبق`} · {staffOff.name}</span>
+              <Button size="sm" variant="secondary" disabled={busy} onClick={staffOff.onToggle}>{staffOff.on ? "شيل الخصم" : "طبّق الخصم"}</Button>
+            </div>
+          ) : null}
+
+          {delivery ? <DeliveryShare d={delivery} cash={isCash} due={due} /> : null}
+
+          {due > 0 && !shares ? <SplitTender due={due} busy={busy} onTender={onTender} channelId={channelId} account={staff ? { label: `على حساب ${staff.name}`, onAsk: staff.onAsk } : credit ? { label: `آجل على ${credit.name}`, onAsk: credit.onAsk } : null} /> : null}
 
           {shares ? (
             <ol className="grid grid-cols-2 gap-2 sm:grid-cols-3">
@@ -151,19 +204,19 @@ export function PaymentDialog({ open, onClose, check, payments, shares, tipsEnab
 
         <div className="grid content-start gap-4">
           <div className="grid grid-cols-3 gap-2 sm:grid-cols-6" role="radiogroup" aria-label={L("طريقة الدفع", "Tender")}>
-            {TENDERS.map((m) => {
-              const Icon = ICON[m];
-              const on = m === method;
+            {opts.map((o) => {
+              const Icon = ICON[o.method];
+              const on = o.key === opt?.key;
               return (
-                <button key={m} type="button" role="radio" aria-checked={on} onClick={() => setMethod(m)} className={cn("flex min-h-[68px] flex-col items-center justify-center gap-1 rounded-2xl border-2 px-1 text-[12.5px] font-semibold transition-colors", on ? "border-primary bg-primary-soft text-primary" : "border-line bg-surface text-ink-2 hover:border-line-strong")}>
+                <button key={o.key} type="button" role="radio" aria-checked={on} onClick={() => setSel(o.key)} className={cn("flex min-h-[68px] flex-col items-center justify-center gap-1 rounded-2xl border-2 px-1 text-[12.5px] font-semibold transition-colors", on ? "border-primary bg-primary-soft text-primary" : "border-line bg-surface text-ink-2 hover:border-line-strong")}>
                   <Icon className="size-6" />
-                  {METHOD_LABEL[m][lang]}
+                  <span className="line-clamp-2 text-center">{o.label}</span>
                 </button>
               );
             })}
           </div>
 
-          <div className="flex items-end justify-between gap-3 rounded-2xl border border-line bg-surface-2 px-4 py-3">
+          <div className={cn("flex items-end justify-between gap-3 rounded-2xl border border-line bg-surface-2 px-4 py-3", (method === "employee" || method === "customer") && "hidden")}>
             <div>
               <div className="text-[12.5px] font-semibold text-muted">{isCash ? L("العميل دفع", "Tendered") : L("المبلغ", "Amount")}</div>
               <div className="num text-[30px] font-semibold leading-tight" dir="ltr">
@@ -188,7 +241,7 @@ export function PaymentDialog({ open, onClose, check, payments, shares, tipsEnab
                 </button>
               ))}
             </div>
-          ) : (
+          ) : method === "employee" || method === "customer" ? null : (
             <>
               {tipsEnabled && !isLink && method !== "gift_card" ? (
                 <div className="flex flex-wrap items-center gap-2">
@@ -224,16 +277,40 @@ export function PaymentDialog({ open, onClose, check, payments, shares, tipsEnab
             </>
           )}
 
+          {method === "customer" && credit ? (
+            <div className="grid gap-3">
+              {/* جزء على الحساب والباقي بطريقة تانية (Saqr 2026-12-09) */}
+              <p className="rounded-xl bg-primary-soft px-3 py-2 text-[13.5px] font-semibold text-primary">المبلغ ده بيتسجل آجل على حساب {credit.name} في الحسابات بعد موافقة المدير، والباقي (لو فيه) تدفعه بطريقة تانية.</p>
+              <MoneyKeypad value={amount} onChange={setAmount} />
+              <Button size="xl" variant="brass" block icon={<UserRound />} disabled={!due || busy || apply <= 0 || amount > due} onClick={() => credit.onAsk(apply as Units)}>آجل {formatMoney(apply, { lang })} · اطلب موافقة المدير</Button>
+            </div>
+          ) : method === "employee" && staff ? (
+            <div className="grid gap-3">
+              <p className="rounded-xl bg-primary-soft px-3 py-2 text-[13.5px] font-semibold text-primary">المبلغ ده بيروح على حساب {staff.name} ويتخصم من مرتبه بعد موافقته، والباقي (لو فيه) تدفعه بطريقة تانية.</p>
+              <MoneyKeypad value={amount} onChange={setAmount} />
+              <Button size="xl" variant="brass" block icon={<UserRound />} disabled={!due || busy || apply <= 0 || amount > due} onClick={() => staff.onAsk(apply as Units)}>على حسابه {formatMoney(apply, { lang })} · اطلب موافقة {staff.name}</Button>
+            </div>
+          ) : (
+          <>
           <MoneyKeypad value={amount} onChange={setAmount} />
           <Button size="xl" variant="brass" block disabled={!canTake || isLink} loading={busy} onClick={take} className={isLink ? "hidden" : undefined}>
             {due ? (
-              <>
-                {L("خد", "Take")} {formatMoney(apply + (isCash ? 0 : tip), { lang })}
-              </>
+              driverNet != null ? (
+                <>
+                  {/* تحصيل يومي كاش (Saqr 2026-12-03): الصافي اللي بيتحصل من المندوب بعد خدمته؛ الفاتورة بتتسجل كاملة والخدمة بتتخصم من كاش الوردية */}
+                  {L("خد من المندوب", "Take from the driver")} {formatMoney(driverNet, { lang })}
+                </>
+              ) : (
+                <>
+                  {L("خد", "Take")} {formatMoney(apply + (isCash ? 0 : tip), { lang })}
+                </>
+              )
             ) : (
               L("اتدفع", "Paid")
             )}
           </Button>
+          </>
+          )}
           {!due && check && check.status !== "paid" ? (
             <Button size="lg" variant="primary" block onClick={onComplete} loading={busy}>
               {L("اقفل الشيك واطبع", "Close & print")}
@@ -242,5 +319,116 @@ export function PaymentDialog({ open, onClose, check, payments, shares, tipsEnab
         </div>
       </div>
     </Dialog>
+  );
+}
+
+/**
+ * توزيع الدفع (Mohammed 2026-11-23): the guest pays the bill with more than one method at once, e.g. 790 = 500 cash + 290 card.
+ * Each part is taken as its own payment, so the receipt lists every method and its amount.
+ */
+const SPLIT_METHODS: PaymentMethod[] = ["cash", "card", "wallet", "instapay"];
+function SplitTender({ due, busy, onTender, channelId, account = null }: { due: Units; busy: boolean; onTender: (t: TenderInput) => Promise<void>; channelId: string | null; /** على حساب الموظف / آجل الزبون: takes what the other methods leave (Saqr 2026-12-09) */ account?: { label: string; onAsk: (amount: Units) => void } | null }) {
+  const { L, lang } = useT();
+  const opts = useTenderOpts(SPLIT_METHODS, channelId);
+  const [open, setOpen] = useState(false);
+  const [v, setV] = useState<Record<string, string>>({});
+  const amt = (x: Record<string, string>, k: string) => toPiastre(major(Number(x[k] || 0)));
+  const parts = opts.map((o) => ({ o, amount: amt(v, o.key) })).filter((p) => p.amount > 0);
+  const sum = parts.reduce((a, p) => a + p.amount, 0);
+  const onAccount = account ? Math.max(0, due - sum) : 0;
+  const left = due - sum - onAccount;
+  const exact = Math.abs(left) < major(0.01);
+  const fill = (k: string) => setV((x) => ({ ...x, [k]: String(Math.max(0, due - opts.filter((o) => o.key !== k).reduce((a, o) => a + amt(x, o.key), 0)) / major(1)) }));
+  const go = async () => {
+    // a fraction of a piastre left over goes on the last part
+    if (parts.length && !onAccount) parts[parts.length - 1].amount += left;
+    for (const p of parts) await onTender({ method: p.o.method, amount: p.amount, tip: 0, tendered: p.o.method === "cash" ? p.amount : null, reference: null, splitLabel: null, payMethodId: p.o.payMethodId });
+    setV({});
+    setOpen(false);
+    // the rest on the account, after its approval
+    if (account && onAccount > 0) account.onAsk(onAccount as Units);
+  };
+  if (!open)
+    return (
+      <Button variant="soft" block onClick={() => setOpen(true)}>
+        {L("توزيع الدفع (كاش + فيزا + محفظة…)", "Split the payment across methods")}
+      </Button>
+    );
+  return (
+    <div className="grid gap-2 rounded-2xl border border-primary/40 bg-surface p-3">
+      <p className="text-[13.5px] font-semibold">{L("توزيع الدفع", "Split payment")}</p>
+      {opts.map((o) => {
+        const Icon = ICON[o.method];
+        return (
+          <div key={o.key} className="flex items-center gap-2">
+            <Icon className="size-5 shrink-0 text-muted" />
+            <span className="w-24 shrink-0 truncate text-[14px] font-semibold">{o.label}</span>
+            <input value={v[o.key] ?? ""} onChange={(e) => setV((x) => ({ ...x, [o.key]: e.target.value.replace(/[^\d.]/g, "") }))} inputMode="decimal" dir="ltr" aria-label={o.label} placeholder="0" className="num h-10 min-w-0 flex-1 rounded-xl border border-line bg-surface px-3 outline-none focus:border-primary" />
+            <button type="button" onClick={() => fill(o.key)} className="h-10 shrink-0 rounded-xl border border-line px-2.5 text-[12.5px] font-semibold text-muted hover:bg-surface-2">{L("الباقي", "Rest")}</button>
+          </div>
+        );
+      })}
+      {account ? (
+        <div className="flex items-center gap-2 rounded-xl bg-primary-soft px-2 py-2">
+          <UserRound className="size-5 shrink-0 text-primary" />
+          <span className="flex-1 truncate text-[14px] font-semibold text-primary">{account.label} (الباقي)</span>
+          <span className="num text-[15px] font-bold text-primary">{formatMoney(onAccount, { lang })}</span>
+        </div>
+      ) : null}
+      <p className={cn("text-[13px] font-semibold", exact ? "text-ok" : left < 0 ? "text-danger" : "text-muted")}>
+        {exact ? L("المبلغ متوزع بالظبط", "Fully split") : left > 0 ? `${L("فاضل", "Left")} ${formatMoney(left, { lang })}` : `${L("زيادة", "Over by")} ${formatMoney(-left, { lang })}`}
+      </p>
+      <div className="flex gap-2">
+        <Button variant="ghost" onClick={() => setOpen(false)}>{L("إلغاء", "Cancel")}</Button>
+        <Button variant="brass" className="flex-1" disabled={busy || !exact || (parts.length < 1 && !onAccount)} loading={busy} onClick={() => void go()}>
+          {L("خد الدفع الموزع", "Take split payment")} {formatMoney(sum, { lang })}{onAccount ? ` + ${formatMoney(onAccount, { lang })} على الحساب` : ""}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+/** رسوم التوصيل لصالح مين، والمندوب بيحاسب على كام حسب طريقة التحصيل (Saqr 2026-12-02، 8:56 و 8:59 و 9:25) */
+function DeliveryShare({ d, cash, due }: { d: PayDelivery; cash: boolean; due: Units }) {
+  const { L, lang } = useT();
+  const f = (u: number) => formatMoney(u as Units, { lang });
+  const driver = d.to === "driver" || d.to === "employees";
+  const who = driver ? `${L("المندوب", "the driver")}${d.who ? ` ${d.who}` : ""}` : d.to === "company" ? d.who : L("المطعم", "the restaurant");
+  const note = (t: string) => <p className="mt-1 rounded-xl bg-surface px-3 py-2 font-semibold text-ink">{t}</p>;
+  if (d.mode === "outside")
+    return (
+      <div className="grid gap-1.5 rounded-2xl border border-brass/50 bg-brass-soft px-4 py-3 text-[13.5px]">
+        <div className="font-semibold">{L("رسوم التوصيل", "Delivery fee")} · {d.provider}</div>
+        {note(L(`الرسوم خارج الفاتورة: مش متسجلة ولا مطبوعة. المندوب بيحاسب على الفاتورة بس ${f(due)}`, `Fee outside the bill: the driver settles ${f(due)}`))}
+      </div>
+    );
+  return (
+    <div className="grid gap-1.5 rounded-2xl border border-brass/50 bg-brass-soft px-4 py-3 text-[13.5px]">
+      <div className="flex items-center justify-between font-semibold">
+        <span>{L("رسوم التوصيل", "Delivery fee")} · {d.provider}</span>
+        <span className="num">{f(d.fee)}</span>
+      </div>
+      {d.party ? (
+        <>
+          <div className="flex items-center justify-between text-ink-2">
+            <span>{L(`لصالح ${who} (${d.pct}%)`, `To ${who} (${d.pct}%)`)}</span>
+            <span className="num">{f(d.party)}</span>
+          </div>
+          {d.fee - d.party ? (
+            <div className="flex items-center justify-between text-ink-2">
+              <span>{L("للمطعم", "Restaurant")}</span>
+              <span className="num">{f(d.fee - d.party)}</span>
+            </div>
+          ) : null}
+          {d.mode === "monthly"
+            ? note(L(`رسوم شهرية: المندوب بيحاسب على الفاتورة كاملة ${f(due)} من غير ما ياخد رسوم. نصيب ${who} بيتجمع في «رسوم التوصيل الشهرية» في المبيعات ويتصرف آخر الشهر`, `Monthly: the driver settles the whole bill ${f(due)}`))
+            : cash
+              ? note(L(`تحصيل يومي: المندوب بيحاسب بالصافي ${f(Math.max(0, due - d.party))} وبياخد رسوم الخدمة ${f(d.party)}`, `Daily: the driver settles ${f(Math.max(0, due - d.party))} and keeps ${f(d.party)}`))
+              : note(L(`تحصيل يومي والدفع مش كاش: الزبون دفع الفاتورة كلها، فالمندوب بياخد رسوم الخدمة ${f(d.party)} من الدرج دلوقتي، وبتتخصم من الكاش المتوقع في الوردية`, `Daily, not cash: give the driver ${f(d.party)} from the drawer now`))}
+        </>
+      ) : (
+        <p className="text-ink-2">{L("الرسوم كلها للمطعم", "The whole fee is the restaurant's")}</p>
+      )}
+    </div>
   );
 }

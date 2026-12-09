@@ -70,8 +70,26 @@ export interface AuthApi {
   myMemberships(): Promise<{ membership: Membership; restaurant: Restaurant }[]>;
   /** checks a staff PIN on a shared device; returns the membership when correct */
   verifyPin(restaurantId: string, membershipId: string, pin: string): Promise<Membership | null>;
-  /** sets/changes a PIN (manager+ or the person themselves) */
+  /** emails a link to set a new password (forgot password); the link opens `redirectTo` */
+  sendPasswordReset?(email: string, redirectTo: string): Promise<void>;
+  /** sets a new password for the signed-in email account (after opening the reset link) */
+  updatePassword?(password: string): Promise<void>;
+  /** the app was opened from a password-reset link */
+  onRecovery?(cb: () => void): Unsubscribe;
+  /** PIN-only sign-in: finds the one active person with this PIN (throws code "pin_locked" after repeated misses) */
+  verifyAnyPin(restaurantId: string, pin: string): Promise<Membership | null>;
+  /** the PIN of one of these people (the ones allowed to approve), first match in order (Saqr 2026-12-08) */
+  verifyApproverPin?(restaurantId: string, pin: string, ids: string[]): Promise<Membership | null>;
+  /** top management sets the password of a member who signs in by email */
+  setMemberPassword?(restaurantId: string, membershipId: string, password: string): Promise<void>;
+  /** top management changes the sign-in email of a member who signs in by email */
+  setMemberEmail?(restaurantId: string, membershipId: string, email: string): Promise<void>;
+  /** sets/changes a PIN (top management only, Mohammed 2026-11-24) */
   setPin(restaurantId: string, membershipId: string, pin: string): Promise<void>;
+  /** a new device joins with the person's mobile number + PIN (no email); returns a one-time sign-in */
+  linkDevice?(phone: string, pin: string): Promise<{ ok: boolean; reason?: "email"; email?: string; password?: string; restaurant_id?: string; membership_id?: string; name?: string }>;
+  /** anyone changes their own PIN by typing the current one */
+  changeMyPin?(restaurantId: string, membershipId: string, oldPin: string, newPin: string): Promise<void>;
   /** staff that can sign in on this device with a PIN (no secrets) */
   pinRoster(restaurantId: string): Promise<Membership[]>;
 }
@@ -111,6 +129,33 @@ export interface GuestApi {
   orderStatus(slug: string, orderId: string): Promise<GuestOrderStatus | null>;
 }
 
+/* ───────── History: undo and restore (0017_history.sql) ───────── */
+
+/** One journalled change to a row. */
+export interface ChangeRow {
+  id: number;
+  table: string;
+  rowId: string;
+  op: "I" | "U" | "D";
+  before: Record<string, unknown> | null;
+  after: Record<string, unknown> | null;
+  source: "app" | "undo" | "restore";
+  undoneAt: string | null;
+  createdAt: string;
+}
+
+export interface HistoryApi {
+  list(restaurantId: string, limit?: number): Promise<ChangeRow[]>;
+  /** how many journalled changes happened after this moment */
+  countSince(restaurantId: string, iso: string): Promise<number>;
+  undo(id: number): Promise<void>;
+  /** reverses the given changes in one go, newest first: all of them or none; resolves with how many */
+  undoMany(ids: number[]): Promise<number>;
+  /** reverses every change after this moment; resolves with how many were reversed */
+  restoreTo(restaurantId: string, iso: string): Promise<number>;
+  prune(restaurantId: string): Promise<void>;
+}
+
 /* ───────── The repository ───────── */
 
 export interface Repo {
@@ -133,6 +178,8 @@ export interface Repo {
 
   auth: AuthApi;
   guest: GuestApi;
+  /** change journal with undo and restore (cloud database only) */
+  history?: HistoryApi;
 
   /** demo only (local): wipe and re-seed */
   reset?(): Promise<void>;

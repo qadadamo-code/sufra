@@ -128,6 +128,19 @@ describe("recipe cost", () => {
     expect(explodeLine({ itemId: "meal", qty: 1, modifiers: [] }, ctx2).get("lemon")).toBe(240);
     expect(explodeLine({ itemId: "juice", qty: 1, modifiers: [mod("no-lemon")] }, ctx2).has("lemon")).toBe(false);
   });
+  it("explodes an option made of menu items by each part × its qty, with the packaging of the order's kind", () => {
+    const menu = [{ id: "box" }, { id: "burger" }, { id: "fries" }] as never[];
+    const recipes = [
+      recipe({ ownerType: "menu_item", ownerId: "burger", lines: [{ itemId: "lemon", qty: 100 }, { itemId: "cheese", qty: 1, use: "pickup" }], id: "b" }),
+      recipe({ ownerType: "menu_item", ownerId: "fries", lines: [{ itemId: "lemon", qty: 10 }], id: "f" }),
+    ];
+    const ctx3 = explodeContext(menu, [...items.values()], recipes, [{ id: "opt", sideOptionId: "side" }], new Map([["opt", [{ itemId: "burger", qty: 2 }, { itemId: "fries", qty: 1 }]]]));
+    const opt = { groupId: "g", modifierId: "opt", name: { ar: "o", en: "o" }, price: 0, itemId: "burger" };
+    const dine = explodeLine({ itemId: "box", qty: 3, modifiers: [opt] }, ctx3, "dine_in");
+    expect(dine.get("lemon")).toBe(630);
+    expect(dine.has("cheese")).toBe(false);
+    expect(explodeLine({ itemId: "box", qty: 1, modifiers: [opt] }, ctx3, "takeaway").get("cheese")).toBeGreaterThan(0);
+  });
 });
 
 describe("suggested orders", () => {

@@ -7,7 +7,7 @@ import type { Payment as FinPayment, PaymentMethod as FinMethod } from "@finance
 import { fromAmount, toAmount, type Units } from "@/lib/money";
 import type { OrderItem, PaymentMethod, ReceiptBill, ReceiptBillLine } from "@/data/types";
 
-export function freezeBill(bill: Bill, items: (Pick<OrderItem, "id" | "name" | "modifiers" | "notes"> & { itemId: string | null })[]): ReceiptBill {
+export function freezeBill(bill: Bill, items: (Pick<OrderItem, "id" | "name" | "modifiers" | "notes" | "toGo"> & { itemId: string | null })[]): ReceiptBill {
   const byId = new Map(items.map((i) => [i.id, i]));
   return {
     mode: bill.mode,
@@ -18,7 +18,8 @@ export function freezeBill(bill: Bill, items: (Pick<OrderItem, "id" | "name" | "
         itemId: it?.itemId ?? null,
         name: it?.name ?? { ar: l.id, en: l.id },
         modifiers: it?.modifiers.map((m) => m.name) ?? [],
-        notes: it?.notes ?? "",
+        // "سفري" on a dine-in bill prints with the line
+        notes: [it?.toGo ? "T.W" : "", it?.notes ?? ""].filter(Boolean).join(" · "),
         qty: l.qty,
         unitPrice: fromAmount(l.unitPrice),
         category: l.category,
@@ -76,10 +77,10 @@ export function toFinanceBill(b: ReceiptBill): Bill {
   };
 }
 
-/** Sufra tender → sufra-finance tender. "online" (pay link) settles through the card/gateway clearing account. */
+/** Westeros tender → sufra-finance tender. "online" (pay link) settles through the card/gateway clearing account. */
 // gift cards settle against the house account; the gift-card op reclasses it to the 2204 liability (marketing/DESIGN.md)
-export const finMethod = (m: PaymentMethod): FinMethod => (m === "online" ? "card" : m === "gift_card" ? "house" : m);
+export const finMethod = (m: PaymentMethod): FinMethod => (m === "online" ? "card" : m === "gift_card" || m === "employee" || m === "customer" ? "house" : m);
 
-/** Sufra payments keep the tip outside `amount`; finance counts it inside. */
+/** Westeros payments keep the tip outside `amount`; finance counts it inside. */
 export const toFinancePayments = (ps: { method: PaymentMethod; amount: Units; tip: Units }[]): FinPayment[] =>
   ps.map((p) => ({ method: finMethod(p.method), amount: toAmount(p.amount + p.tip), ...(p.tip ? { tip: toAmount(p.tip) } : {}) }));

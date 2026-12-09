@@ -1,8 +1,8 @@
 {
   "id": "/app/",
-  "name": "سُفرة — نظام المطعم",
-  "short_name": "سُفرة",
-  "description": "كاشير، صالة، مطبخ، جرسون، حجوزات ودليفري — كله في مكان واحد.",
+  "name": "وستروس OS",
+  "short_name": "وستروس",
+  "description": "نظام تشغيل مطعم وستروس: كاشير، تصنيع، مخزن، موارد بشرية ومالية.",
   "lang": "ar",
   "dir": "rtl",
   "start_url": "/app/",
@@ -10,8 +10,8 @@
   "display": "standalone",
   "display_override": ["standalone", "minimal-ui"],
   "orientation": "any",
-  "background_color": "#0d5a53",
-  "theme_color": "#0d5a53",
+  "background_color": "#0D0D0D",
+  "theme_color": "#0D0D0D",
   "categories": ["business", "food", "productivity"],
   "icons": [
     { "src": "/app/icons/icon-96.png", "sizes": "96x96", "type": "image/png" },

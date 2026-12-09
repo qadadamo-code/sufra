@@ -2,29 +2,39 @@
  * Orders: everything today (business day) from every channel — POS, waiter, QR, online, phone, delivery —
  * with filters, search, a detail drawer (items trail, payments, receipts + ETA), reprint and manager-approved refunds.
  */
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { addDay, workDayOf, workDayRange } from "@/lib/workDay";
+import { closePaidOrders } from "../kitchen/ops";
 import { useNavigate } from "react-router-dom";
 import { motion } from "motion/react";
-import { Bike, ClipboardList, Globe, Printer, QrCode, ReceiptText, RotateCcw, Search, ShoppingBag, Store, Utensils, Wallet } from "lucide-react";
+import { Bike, ClipboardList, FileSpreadsheet, Printer, ReceiptText, RotateCcw, Search, ShoppingBag, Store, Trash2, Utensils, Wallet } from "lucide-react";
 import { useApproval } from "@/auth/approval";
 import { useSession } from "@/auth/session";
+import { useViewBranch } from "@/auth/viewBranch";
+import { ViewBranchPicker } from "@/shell/ViewBranchPicker";
 import { useDb, useLive } from "@/data/hooks";
+import { memberCan } from "@/modules/cc/perms";
+import { listsOf } from "@/modules/cc/lib";
+import { printOf } from "@/modules/cc/print/setup";
 import type { Order, OrderStatus, Payment, PaymentMethod, Receipt } from "@/data/types";
 import { useT } from "@/i18n/i18n";
 import { matches } from "@/lib/arabic";
 import { cn } from "@/lib/cn";
-import { formatMoney } from "@/lib/money";
+import { formatMoney, UNITS_PER_MAJOR } from "@/lib/money";
 import { clock, startOfDay } from "@/lib/time";
 import { METHOD_LABEL, type ReceiptModel } from "@/lib/receipt/model";
 import { PageHeader } from "@/shell/PageHeader";
-import { AnimatedMoney, Badge, Button, Card, Dialog, EmptyState, Segmented, Sheet, StatTile, Table, useToast, type Tone } from "@/ui";
+import { AnimatedMoney, Badge, Button, Card, Dialog, EmptyState, Segmented, Select, Sheet, StatTile, Table, useToast, type Tone } from "@/ui";
 import { ReceiptDialog } from "../pos/components/ReceiptDialog";
+import { useChannelName } from "../pos/channelName";
 import { STATUS_LABEL } from "../pos/components/TicketPanel";
 import { ETA_LABEL } from "../pos/EtaQueue";
 import { refundSale, returnable } from "../pos/sale";
+import { EditPayDialog, useMethodOpts } from "../pos/components/ClosedBillActions";
+import { channelsOf } from "@/data/channels";
+import { downloadXlsx } from "@/modules/cc/xlsx";
 import { useReceiptSourceBuilder, useShift, useStaffNames } from "../pos/usePos";
 
-type Channel = "all" | "pos" | "qr" | "online" | "delivery";
 type Kind = "all" | "dine_in" | "takeaway" | "pickup" | "delivery";
 type StatusF = "all" | "active" | "closed" | "void";
 
@@ -47,33 +57,111 @@ const SOURCE_LABEL: Record<Order["source"], { ar: string; en: string }> = {
 };
 const kindOf = (o: Order): Exclude<Kind, "all"> => (o.pickupAt ? "pickup" : o.mode);
 const KIND_ICON = { dine_in: Utensils, takeaway: ShoppingBag, pickup: Store, delivery: Bike };
-const channelOf = (o: Order): Exclude<Channel, "all"> => (o.mode === "delivery" ? "delivery" : o.source === "qr" ? "qr" : o.source === "online" ? "online" : "pos");
+type Period = "today" | "yesterday" | "last30" | "month" | "lastMonth" | "last3" | "day" | "range";
+const PERIODS: { value: Period; ar: string; en: string }[] = [
+  { value: "today", ar: "اليوم", en: "Today" },
+  { value: "yesterday", ar: "أمس", en: "Yesterday" },
+  { value: "last30", ar: "آخر 30 يوم", en: "Last 30 days" },
+  { value: "month", ar: "الشهر الحالي", en: "This month" },
+  { value: "lastMonth", ar: "الشهر السابق", en: "Last month" },
+  { value: "last3", ar: "آخر 3 شهور", en: "Last 3 months" },
+  { value: "day", ar: "يوم معين", en: "A specific day" },
+  { value: "range", ar: "من تاريخ إلى تاريخ", en: "From date to date" },
+];
+const ONE_DAY: Period[] = ["today", "yesterday"];
+const isoDay = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+/** the business day starts at midnight, but before 5 AM "today" is still yesterday's shift */
+function periodRange(p: Period, day: string, until = day): { from: string; to: string } {
+  const today = startOfDay();
+  if (new Date().getHours() < 5) today.setDate(today.getDate() - 1);
+  const at = (y: number, m: number, d: number) => new Date(y, m, d);
+  const end = new Date(today); end.setDate(end.getDate() + 1); end.setHours(5, 0, 0, 0);
+  const span = (a: Date, b: Date) => ({ from: a.toISOString(), to: new Date(b.getTime() - 1).toISOString() });
+  const y = today.getFullYear(), m = today.getMonth(), d = today.getDate();
+  // اليوم وامبارح ويوم بعينه = يوم الشغل من إقفال اليوم (Saqr 2026-12-05)
+  const wd = (k: string) => { const r = workDayRange(k); return { from: r.from, to: new Date(Date.parse(r.to) - 1).toISOString() }; };
+  const todayKey = workDayOf();
+  switch (p) {
+    case "today": return wd(todayKey);
+    case "yesterday": return wd(addDay(todayKey, -1));
+    case "last30": return span(at(y, m, d - 29), end);
+    case "month": return span(at(y, m, 1), end);
+    case "lastMonth": return span(at(y, m - 1, 1), at(y, m, 1));
+    case "last3": return span(at(y, m - 2, 1), end);
+    case "day": return /^\d{4}-\d{2}-\d{2}$/.test(day) ? wd(day) : wd(todayKey);
+    case "range": {
+      // من تاريخ إلى تاريخ: both days included, whichever order they were picked in
+      const [a, b] = [day, until || day].sort();
+      const [y1, m1, d1] = a.split("-").map(Number), [y2, m2, d2] = b.split("-").map(Number);
+      return y1 && y2 ? span(at(y1, m1 - 1, d1), at(y2, m2 - 1, d2 + 1)) : span(today, end);
+    }
+    default: return span(today, end);
+  }
+}
 
 export default function OrdersPage() {
   const { L, lang } = useT();
-  const since = useMemo(() => {
-    const d = startOfDay();
-    if (new Date().getHours() < 5) d.setDate(d.getDate() - 1);
-    return d.toISOString();
-  }, []);
-  const orders = useLive("orders", { gte: { openedAt: since }, orderBy: [{ field: "openedAt", dir: "desc" }] }).data;
+  const db = useDb();
+  const { can, staff, branchId } = useSession();
+  // الطلبات ليوم واحد بس، وأكتر من يوم بصلاحية من الأدوار (Saqr 2026-12-03)
+  const multiDay = memberCan(staff, listsOf(useLive("mfgSettings").data[0] ?? null), "pos.ordersRange");
+  // فلتر التاريخ (Saqr 2026-11-24): اليوم، أمس، آخر 30 يوم، الشهر الحالي، الشهر السابق، آخر 3 شهور، أو يوم معين، أو من تاريخ إلى تاريخ
+  const [period, setPeriod] = useState<Period>("today");
+  const [day, setDay] = useState(() => isoDay(new Date()));
+  const [until, setUntil] = useState(() => isoDay(new Date()));
+  const range = useMemo(() => periodRange(multiDay || ONE_DAY.includes(period) ? period : "today", day, until), [period, day, until, multiDay]);
+  // التشغيل (Saqr 2026-11-24): the orders of the branch picked at the top; كل الفروع for a user of every branch
+  const view = useViewBranch();
+  const bq = view.ids ? { branchId: view.ids } : {};
+  const orders = useLive("orders", { where: bq, gte: { openedAt: range.from }, lte: { openedAt: range.to }, orderBy: [{ field: "openedAt", dir: "desc" }] }).data;
+  const oneDay = period === "today" || period === "yesterday" || period === "day" || (period === "range" && day === until);
   const checkIds = useMemo(() => [...new Set(orders.map((o) => o.checkId).filter((x): x is string => !!x))], [orders]);
-  const checks = useLive("checks", { where: { id: checkIds } }, { enabled: checkIds.length > 0 }).data;
-  const items = useLive("orderItems", { where: { orderId: orders.map((o) => o.id) } }, { enabled: orders.length > 0 }).data;
+  // a long period can hold thousands of orders: checks come by the same dates (no id list in the request), and the
+  // item counts only for the latest 200 orders, so the request stays small
+  const periodChecks = useLive("checks", { where: bq, gte: { openedAt: range.from }, lte: { openedAt: range.to } }, { enabled: !oneDay }).data;
+  const dayChecks = useLive("checks", { where: { id: checkIds } }, { enabled: oneDay && checkIds.length > 0 }).data;
+  const checks = oneDay ? dayChecks : periodChecks;
+  const itemOrderIds = useMemo(() => orders.slice(0, 200).map((o) => o.id), [orders]);
+  const items = useLive("orderItems", { where: { orderId: itemOrderIds } }, { enabled: itemOrderIds.length > 0 }).data;
   const tables = useLive("tables").data;
   const customers = useLive("customers").data;
   const [q, setQ] = useState("");
-  const [kind, setKind] = useState<Kind>("all");
-  const [channel, setChannel] = useState<Channel>("all");
+  // نوع الطلب بأسامي أنواع الطلبات المعرفة، وفلتر طريقة الدفع (Saqr 2026-12-06)
+  const [kind, setKind] = useState<string>("all");
+  const [payF, setPayF] = useState<string>("all");
   const [status, setStatus] = useState<StatusF>("all");
   const [openId, setOpenId] = useState<string | null>(null);
 
   const checkById = useMemo(() => new Map(checks.map((c) => [c.id, c])), [checks]);
   const tableLabel = (ids: string[]) => ids.map((id) => tables.find((t) => t.id === id)?.label ?? "?").join("+");
+  const chName = useChannelName();
+  const settingsRow = useLive("settings").data[0] ?? null;
+  const KIND_AR: Record<Exclude<Kind, "all">, string> = { dine_in: L("صالة", "Dine-in"), takeaway: L("تيك أواي", "Takeaway"), pickup: L("استلام", "Pickup"), delivery: L("دليفري", "Delivery") };
+  const typeOf = (o: Order) => chName(o) || KIND_AR[kindOf(o)];
+  const typeNames = [...new Set([...channelsOf(settingsRow).map((c) => c.name), ...orders.map(typeOf)].filter(Boolean))];
+  // الدفع: طرق الدفع والمرتجعات لكل فاتورة
+  const dayPays = useLive("payments", { where: { checkId: checkIds } }, { enabled: oneDay && checkIds.length > 0 }).data;
+  const periodPays = useLive("payments", { where: bq, gte: { createdAt: range.from } }, { enabled: !oneDay }).data;
+  const pays = oneDay ? dayPays : periodPays;
+  const opts = useMethodOpts();
+  const payName = (p: Pick<Payment, "method" | "payMethodId">) => opts.find((o) => o.payMethodId && o.payMethodId === p.payMethodId)?.label ?? opts.find((o) => o.method === p.method)?.label ?? METHOD_LABEL[p.method]?.[lang] ?? p.method;
+  const payInfo = useMemo(() => {
+    const m = new Map<string, { paid: string[]; refund: string[] }>();
+    for (const p of pays) {
+      if (p.status === "void") continue;
+      const x = m.get(p.checkId) ?? { paid: [], refund: [] };
+      const n = payName(p);
+      const into = p.status === "refunded" || p.amount < 0 ? x.refund : x.paid;
+      if (!into.includes(n)) into.push(n);
+      m.set(p.checkId, x);
+    }
+    return m;
+  }, [pays, opts, lang]); // eslint-disable-line react-hooks/exhaustive-deps
+  const payNames = [...new Set([...opts.map((o) => o.label), ...[...payInfo.values()].flatMap((x) => x.paid)])];
   const custOf = (o: Order) => customers.find((c) => c.id === o.customerId);
   const rows = orders.filter((o) => {
-    if (kind !== "all" && kindOf(o) !== kind) return false;
-    if (channel !== "all" && channelOf(o) !== channel) return false;
+    if (kind !== "all" && typeOf(o) !== kind) return false;
+    if (payF !== "all" && !(o.checkId && payInfo.get(o.checkId)?.paid.includes(payF))) return false;
     if (status === "active" && (o.status === "closed" || o.status === "void")) return false;
     if (status === "closed" && o.status !== "closed") return false;
     if (status === "void" && o.status !== "void") return false;
@@ -87,15 +175,46 @@ export default function OrdersPage() {
   const paid = checks.filter((c) => c.status === "paid");
   const sales = paid.reduce((a, c) => a + c.total, 0);
   const active = orders.filter((o) => o.status !== "closed" && o.status !== "void").length;
+  // the number on الطلبات in the menu counts every active order, from any day: the ones this view hides get a banner (Saqr 2026-11-24)
+  const allActive = useLive("orders", { where: { status: ["open", "sent", "ready", "served"], ...bq } }).data;
+  // paid orders left active close themselves (Saqr 2026-11-24)
+  const activeKey = allActive.map((o) => `${o.id}:${o.status}:${o.checkId}`).join(",");
+  const printMode = printOf(listsOf(useLive("mfgSettings").data[0]), branchId).kitchenPrint;
+  useEffect(() => { if (allActive.length && can("pos.use")) void closePaidOrders(db, allActive, { printMode }).catch(() => undefined); }, [activeKey, printMode]); // eslint-disable-line react-hooks/exhaustive-deps
+  const shownIds = new Set(rows.map((o) => o.id));
+  const hidden = allActive.filter((o) => !shownIds.has(o.id));
+  const showActive = () => {
+    const days = allActive.map((o) => isoDay(new Date(o.openedAt))).sort();
+    setPeriod("range"); setDay(days[0] ?? isoDay(new Date())); setUntil(isoDay(new Date()));
+    setStatus("active"); setKind("all"); setPayF("all"); setQ("");
+  };
 
+  // تصدير الطلبات الظاهرة لإكسل (Saqr 2026-12-06)
+  const exportRows = () => {
+    const head = ["#", "التاريخ", "الوقت", "النوع", "ترابيزة / عميل", "الحالة", "الدفع", "مرتجع", "الإيصال", "الإجمالي"];
+    downloadXlsx("الطلبات", head, rows.map((o) => {
+      const c = o.checkId ? checkById.get(o.checkId) : null;
+      const pi = c ? payInfo.get(c.id) : null;
+      return [
+        o.number, new Date(o.openedAt).toLocaleDateString("en-GB"), clock(o.openedAt, "ar"), typeOf(o), o.tableIds.length ? `ترابيزة ${tableLabel(o.tableIds)}` : custOf(o)?.name ?? "",
+        ORDER_LABEL[o.status].ar, pi?.paid.join(" + ") ?? "", pi?.refund.length ? `مرتجع · ${pi.refund.join(" + ")}` : "", c?.receiptNo ?? "", c ? c.total / UNITS_PER_MAJOR : "",
+      ];
+    }));
+  };
   return (
     <div className="grid gap-6">
-      <PageHeader icon={<ClipboardList />} title={L("الطلبات", "Orders")} subtitle={L("كل طلبات النهارده من كل القنوات — مباشر", "Every order today from every channel — live")} />
+      <PageHeader icon={<ClipboardList />} title={L("الطلبات", "Orders")} subtitle={L("كل الطلبات من كل القنوات — اختار الفترة من فلتر التاريخ", "Every order from every channel — pick the period in the date filter")} actions={<ViewBranchPicker noCentral />} />
+      {hidden.length && multiDay ? (
+        <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-brass/40 bg-brass/10 px-4 py-3 text-[14px]">
+          <span className="flex-1 font-semibold">{L(`فيه ${hidden.length} طلبات شغالة مش ظاهرة في الفلتر الحالي (من أيام سابقة أو فلتر تاني)`, `${hidden.length} active orders are outside the current filter`)}</span>
+          <Button size="sm" variant="brass" onClick={showActive}>{L("اعرضهم", "Show them")}</Button>
+        </div>
+      ) : null}
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <StatTile index={0} icon={<ClipboardList />} label={L("طلبات النهارده", "Orders today")} value={orders.length} sub={`${active} ${L("شغالين", "active")}`} />
+        <StatTile index={0} icon={<ClipboardList />} label={L("عدد الطلبات", "Orders")} value={orders.length} sub={`${active} ${L("شغالين", "active")}`} />
         <StatTile index={1} icon={<Wallet />} tone="brass" label={L("مبيعات مقفولة", "Closed sales")} value={<AnimatedMoney value={sales} whole />} sub={`${paid.length} ${L("شيك", "checks")}`} />
         <StatTile index={2} icon={<ReceiptText />} tone="info" label={L("متوسط الشيك", "Average check")} value={<AnimatedMoney value={paid.length ? Math.round(sales / paid.length) : 0} whole />} />
-        <StatTile index={3} icon={<QrCode />} tone="ok" label={L("من QR وأونلاين", "From QR & online")} value={orders.filter((o) => o.source === "qr" || o.source === "online").length} />
+        <StatTile index={3} icon={<RotateCcw />} tone="danger" label={L("فيها مرتجع", "With refunds")} value={[...payInfo.values()].filter((x) => x.refund.length).length} />
       </div>
 
       <Card className="overflow-hidden">
@@ -104,11 +223,23 @@ export default function OrdersPage() {
             <Search className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted" />
             <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={L("رقم، ترابيزة، عميل، إيصال…", "Number, table, customer, receipt…")} aria-label={L("بحث", "Search")} className="h-11 w-full rounded-xl border border-line bg-surface ps-9 pe-3 outline-none focus:border-primary focus:shadow-[var(--sf-glow)]" />
           </label>
+          <div className="w-full sm:w-44"><Select aria-label={L("التاريخ", "Date")} value={period} onChange={(e) => setPeriod(e.target.value as Period)} options={PERIODS.filter((x) => multiDay || ONE_DAY.includes(x.value)).map((x) => ({ value: x.value, label: L(x.ar, x.en) }))} /></div>
+          {period === "day" ? <input type="date" value={day} max={isoDay(new Date())} onChange={(e) => setDay(e.target.value)} aria-label={L("اليوم", "Day")} className="num h-11 rounded-xl border border-line bg-surface px-3 outline-none focus:border-primary" dir="ltr" /> : null}
+          {period === "range" ? (
+            <div className="flex items-center gap-2">
+              <span className="text-[13px] text-muted">{L("من", "From")}</span>
+              <input type="date" value={day} max={isoDay(new Date())} onChange={(e) => setDay(e.target.value)} aria-label={L("من تاريخ", "From date")} className="num h-11 rounded-xl border border-line bg-surface px-3 outline-none focus:border-primary" dir="ltr" />
+              <span className="text-[13px] text-muted">{L("إلى", "To")}</span>
+              <input type="date" value={until} max={isoDay(new Date())} onChange={(e) => setUntil(e.target.value)} aria-label={L("إلى تاريخ", "To date")} className="num h-11 rounded-xl border border-line bg-surface px-3 outline-none focus:border-primary" dir="ltr" />
+            </div>
+          ) : null}
           <Segmented size="sm" label={L("الحالة", "Status")} value={status} onChange={setStatus} options={[{ value: "all", label: L("الكل", "All") }, { value: "active", label: L("شغال", "Active") }, { value: "closed", label: L("مقفول", "Closed") }, { value: "void", label: L("ملغي", "Void") }]} />
         </div>
         <div className="flex flex-wrap items-center gap-2 border-b border-line px-3 py-2.5">
-          <Segmented size="sm" label={L("النوع", "Type")} value={kind} onChange={setKind} options={[{ value: "all", label: L("كل الأنواع", "All types") }, { value: "dine_in", label: L("صالة", "Dine-in"), icon: <Utensils /> }, { value: "takeaway", label: L("تيك أواي", "Takeaway"), icon: <ShoppingBag /> }, { value: "pickup", label: L("استلام", "Pickup"), icon: <Store /> }, { value: "delivery", label: L("دليفري", "Delivery"), icon: <Bike /> }]} />
-          <Segmented size="sm" label={L("القناة", "Channel")} value={channel} onChange={setChannel} options={[{ value: "all", label: L("كل القنوات", "All channels") }, { value: "pos", label: L("كاشير/جرسون", "POS") }, { value: "qr", label: "QR", icon: <QrCode /> }, { value: "online", label: L("أونلاين", "Online"), icon: <Globe /> }, { value: "delivery", label: L("دليفري", "Delivery"), icon: <Bike /> }]} />
+          <Segmented size="sm" label={L("النوع", "Type")} value={kind} onChange={setKind} options={[{ value: "all", label: L("كل الأنواع", "All types") }, ...typeNames.map((t) => ({ value: t, label: t }))]} />
+          <div className="w-full sm:w-48"><Select aria-label={L("طريقة الدفع", "Payment method")} value={payF} onChange={(e) => setPayF(e.target.value)} options={[{ value: "all", label: L("كل طرق الدفع", "All payment methods") }, ...payNames.map((t) => ({ value: t, label: t }))]} /></div>
+          <div className="flex-1" />
+          <Button size="sm" variant="outline" icon={<FileSpreadsheet className="size-4" />} disabled={!rows.length} onClick={exportRows}>{L("تصدير إكسل", "Export to Excel")}</Button>
         </div>
         {rows.length ? (
           <Table
@@ -116,8 +247,10 @@ export default function OrdersPage() {
             rowKey={(o) => o.id}
             onRowClick={(o) => setOpenId(o.id)}
             selectedKey={openId}
+            rowClassName={(o) => o.status === "void" && "bg-danger-soft text-danger [&_td]:text-danger"}
             columns={[
               { key: "n", header: "#", width: "64px", cell: (o) => <span className="num font-bold">{o.number}</span> },
+              { key: "d", header: L("التاريخ", "Date"), cell: (o) => <span className="num text-[13px] text-muted" dir="ltr">{new Date(o.openedAt).toLocaleDateString("en-GB", { day: "2-digit", month: "2-digit", year: "numeric" })}</span>, hideOnMobile: true },
               { key: "t", header: L("الوقت", "Time"), cell: (o) => <span className="num text-[13px] text-muted">{clock(o.openedAt, lang)}</span>, hideOnMobile: true },
               {
                 key: "k",
@@ -125,16 +258,16 @@ export default function OrdersPage() {
                 cell: (o) => {
                   const k = kindOf(o);
                   const Icon = KIND_ICON[k];
+                  const sub = o.tableIds.length ? `${L("ترابيزة", "T")} ${tableLabel(o.tableIds)}` : custOf(o)?.name || "";
                   return (
                     <span className="flex items-center gap-2">
                       <Icon className="size-4 text-muted" />
-                      <span className="font-semibold">{o.tableIds.length ? `${L("ترابيزة", "T")} ${tableLabel(o.tableIds)}` : (custOf(o)?.name || { dine_in: L("صالة", "Dine-in"), takeaway: L("تيك أواي", "Takeaway"), pickup: L("استلام", "Pickup"), delivery: L("دليفري", "Delivery") }[k])}</span>
+                      <span className="font-semibold">{typeOf(o)}{sub ? <span className="block text-[12px] font-medium text-muted">{sub}</span> : null}</span>
                     </span>
                   );
                 },
               },
-              { key: "c", header: L("القناة", "Channel"), cell: (o) => <Badge size="sm" tone={o.source === "qr" ? "info" : o.source === "online" ? "brass" : "neutral"}>{SOURCE_LABEL[o.source][lang]}</Badge>, hideOnMobile: true },
-              { key: "i", header: L("أصناف", "Items"), align: "center", hideOnMobile: true, cell: (o) => <span className="num">{items.filter((i) => i.orderId === o.id && i.status !== "void").reduce((a, i) => a + i.qty, 0)}</span> },
+              { key: "i", header: L("أصناف", "Items"), align: "center", hideOnMobile: true, cell: (o) => <span className="num">{itemOrderIds.includes(o.id) ? items.filter((i) => i.orderId === o.id && i.status !== "void").reduce((a, i) => a + i.qty, 0) : "—"}</span> },
               { key: "s", header: L("الحالة", "Status"), cell: (o) => <Badge size="sm" dot tone={ORDER_TONE[o.status]}>{ORDER_LABEL[o.status][lang]}</Badge> },
               {
                 key: "p",
@@ -143,7 +276,14 @@ export default function OrdersPage() {
                 cell: (o) => {
                   const c = o.checkId ? checkById.get(o.checkId) : null;
                   if (!c) return "—";
-                  return c.status === "paid" ? <Badge size="sm" tone="ok">{L("مدفوع", "Paid")}</Badge> : c.paid ? <Badge size="sm" tone="brass">{L("جزئي", "Partial")}</Badge> : c.status === "void" ? <Badge size="sm">—</Badge> : <Badge size="sm" tone="warn">{L("لسه", "Unpaid")}</Badge>;
+                  const pi = payInfo.get(c.id);
+                  const st = c.status === "paid" ? <Badge size="sm" tone="ok">{pi?.paid.length ? pi.paid.join(" + ") : L("مدفوع", "Paid")}</Badge> : c.paid ? <Badge size="sm" tone="brass">{L("جزئي", "Partial")}{pi?.paid.length ? ` · ${pi.paid.join(" + ")}` : ""}</Badge> : c.status === "void" ? <Badge size="sm">—</Badge> : <Badge size="sm" tone="warn">{L("لسه", "Unpaid")}</Badge>;
+                  return (
+                    <span className="flex flex-wrap items-center gap-1">
+                      {st}
+                      {pi?.refund.length ? <Badge size="sm" tone="danger" icon={<RotateCcw className="size-3" />}>{L("مرتجع", "Refund")} · {pi.refund.join(" + ")}</Badge> : null}
+                    </span>
+                  );
                 },
               },
               { key: "r", header: L("إيصال", "Receipt"), hideOnMobile: true, cell: (o) => <span className="num text-[12.5px] text-muted">{(o.checkId && checkById.get(o.checkId)?.receiptNo) || "—"}</span> },
@@ -165,7 +305,8 @@ function OrderDrawer({ orderId, onClose }: { orderId: string | null; onClose: ()
   const db = useDb();
   const approve = useApproval();
   const { toast } = useToast();
-  const { can } = useSession();
+  const { can, role, staff } = useSession();
+  const mfg = useLive("mfgSettings").data[0] ?? null;
   const names = useStaffNames();
   const { device, shift } = useShift();
   const builder = useReceiptSourceBuilder();
@@ -179,10 +320,44 @@ function OrderDrawer({ orderId, onClose }: { orderId: string | null; onClose: ()
   const tables = useLive("tables").data;
   const [view, setView] = useState<{ model: ReceiptModel; title: string } | null>(null);
   const [refund, setRefund] = useState(false);
+  // تعديل طريقة الدفع لطلب مقفول من قائمة الطلبات (Saqr 2026-12-06): بصلاحية الدور، وإلا بالرقم السري للمدير
+  const [editPay, setEditPay] = useState(false);
+  const startEditPay = async () => {
+    if (!memberCan(staff, listsOf(mfg), "pos.closedPay") && !(await approve({ kind: "refund" }, L("تعديل طريقة الدفع لفاتورة مقفولة", "Change a closed bill's payment method")))) return;
+    setEditPay(true);
+  };
   const sale = receipts.find((r) => r.kind === "SC") ?? null;
   const returns = receipts.filter((r) => r.kind === "RC");
   const open = !!orderId && !!order;
   const mine = items.filter((i) => order && i.orderId === order.id);
+  // A cancelled order (voided, or every item voided) that never took money can be removed by a manager.
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const cancelled = !!order && (order.status === "void" || mine.every((i) => i.status === "void"));
+  const untouchedMoney = payments.length === 0 && receipts.length === 0;
+  const canDelete = cancelled && untouchedMoney && (role === "owner" || role === "admin" || role === "manager");
+  const deleteOrder = async () => {
+    if (!order || !canDelete) return;
+    setDeleting(true);
+    try {
+      await db.audit("order.delete", "orders", order.id, { number: order.number, items: mine.map((i) => ({ name: i.name, qty: i.qty, reason: i.voidReason ?? null })) });
+      for (const i of mine) await db.remove("orderItems", i.id);
+      await db.remove("orders", order.id);
+      // the bill goes too when this was its only order (owners and admins), otherwise it is closed as void
+      if (check && orders.every((o) => o.id === order.id)) {
+        // the order is already gone: a bill that cannot be removed is closed as void instead
+        const removed = role === "owner" || role === "admin" ? await db.remove("checks", check.id).then(() => true, () => false) : false;
+        if (!removed) await db.update("checks", check.id, { status: "void" }).catch(() => undefined);
+      }
+      toast({ title: L(`اتحذف طلب #${order.number}`, `Order #${order.number} deleted`), tone: "success" });
+      setConfirmDelete(false);
+      onClose();
+    } catch {
+      toast({ title: L("ماقدرناش نحذف الطلب، جرّب تاني", "Could not delete the order, try again"), tone: "error" });
+    } finally {
+      setDeleting(false);
+    }
+  };
 
   const reprint = (r: Receipt | null) => {
     if (!builder || !check) return;
@@ -204,7 +379,17 @@ function OrderDrawer({ orderId, onClose }: { orderId: string | null; onClose: ()
                   {L("افتح في الكاشير", "Open in POS")}
                 </Button>
               ) : null}
+              {canDelete ? (
+                <Button variant="danger-soft" icon={<Trash2 className="size-4" />} onClick={() => setConfirmDelete(true)}>
+                  {L("حذف الطلب", "Delete order")}
+                </Button>
+              ) : null}
               <div className="flex-1" />
+              {sale && check?.status === "paid" ? (
+                <Button variant="outline" icon={<Wallet className="size-4" />} onClick={() => void startEditPay()}>
+                  {L("تعديل طريقة الدفع", "Change payment method")}
+                </Button>
+              ) : null}
               {sale && can("payments.take") ? (
                 <Button variant="danger-soft" icon={<RotateCcw className="size-4" />} onClick={() => setRefund(true)}>
                   {L("مرتجع", "Refund")}
@@ -308,7 +493,25 @@ function OrderDrawer({ orderId, onClose }: { orderId: string | null; onClose: ()
           </div>
         ) : null}
       </Sheet>
+      <Dialog
+        open={confirmDelete}
+        onClose={() => setConfirmDelete(false)}
+        size="sm"
+        title={L(`حذف طلب #${order?.number ?? ""}؟`, `Delete order #${order?.number ?? ""}?`)}
+        description={L("الطلب الملغي هيتشال من القائمة نهائيًا ومش هيرجع. الحذف بيتسجل باسمك في سجل المراجعة.", "The cancelled order is removed for good. The deletion is recorded under your name in the audit log.")}
+        footer={
+          <div className="flex w-full justify-end gap-2">
+            <Button variant="soft" onClick={() => setConfirmDelete(false)}>
+              {L("رجوع", "Back")}
+            </Button>
+            <Button variant="danger" loading={deleting} icon={<Trash2 className="size-4" />} onClick={() => void deleteOrder()}>
+              {L("احذف", "Delete")}
+            </Button>
+          </div>
+        }
+      />
       <ReceiptDialog open={!!view} onClose={() => setView(null)} model={view?.model ?? null} title={view?.title} />
+      {sale ? <EditPayDialog open={editPay} onClose={() => setEditPay(false)} sale={sale} payments={payments} onDone={() => setEditPay(false)} /> : null}
       {sale && check ? (
         <RefundDialog
           open={refund}

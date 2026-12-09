@@ -8,6 +8,9 @@ export interface SegmentOption<T extends string> {
   label: ReactNode;
   icon?: ReactNode;
   badge?: ReactNode;
+  /** greyed out and not pickable; title says why */
+  disabled?: boolean;
+  title?: string;
 }
 
 /** Radio group with a sliding thumb. Touch-friendly (44px) by default. */
@@ -24,12 +27,15 @@ export function Segmented<T extends string>({ value, onChange, options, label, s
             type="button"
             role="radio"
             aria-checked={on}
-            onClick={() => onChange(o.value)}
+            disabled={o.disabled}
+            title={o.title}
+            onClick={() => !o.disabled && onChange(o.value)}
             className={cn(
               "relative inline-flex shrink-0 items-center justify-center gap-1.5 rounded-[10px] font-semibold transition-colors",
               size === "sm" ? "h-8 px-3 text-[13px]" : "h-10 px-4 text-[14.5px]",
               block && "flex-1",
               on ? "text-ink" : "text-muted hover:text-ink",
+              o.disabled && "cursor-not-allowed opacity-40 hover:text-muted",
             )}
           >
             {on ? <motion.span layoutId={`seg-${id}`} className="absolute inset-0 rounded-[10px] bg-surface shadow-sf-sm ring-1 ring-line" transition={tr} /> : null}

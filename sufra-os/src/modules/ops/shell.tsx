@@ -2,6 +2,10 @@
  * Mounted once by the app shell (AppShell.tsx): diagnostics capture, the walkie-talkie runtime for the signed-in member,
  * the floating push-to-talk button (manager, waiter, kitchen/chef, delivery) and toasts for incoming radio clips + alerts.
  */
+import { PushRelay } from "@/modules/cc/hall/PushRelay";
+import { PrintRenderer } from "@/modules/cc/print/renderer";
+import { AutoReady } from "@/modules/kitchen/AutoReady";
+import { COST_CONTROL_ONLY } from "@/costControl";
 import { useEffect, useMemo, useRef } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useDb } from "@/data/hooks";
@@ -17,6 +21,11 @@ import { useOpsSettings } from "./settings";
 import type { RadioChannelId } from "./types";
 import { useAlertToasts } from "./alerts/useAlerts";
 import { recorderSupported } from "./radio/recorder";
+import { CcRadio } from "@/modules/cc/talk/runtime";
+import { KitchenPrinter } from "@/modules/cc/print/KitchenPrinter";
+import { KioskGuard } from "@/modules/cc/kiosk/KioskGuard";
+import { StaffBuyPrompt } from "@/modules/cc/staffbuy/StaffBuyPrompt";
+import { ApprovalInbox } from "@/modules/cc/approvals/ApprovalInbox";
 
 installDiagnostics();
 
@@ -81,6 +90,9 @@ function PttFab() {
 
 /** md+ : a hold-to-talk pill in the top bar instead of a floating button over the content. */
 export function OpsTopBarPtt() {
+  return COST_CONTROL_ONLY ? null : <TopBarPtt />;
+}
+function TopBarPtt() {
   const { role, staff, can } = useSession();
   const { loc } = useT();
   if (!role || !staff || !FAB_ROLES.includes(role) || !can("radio.use") || !recorderSupported()) return null;
@@ -97,9 +109,17 @@ export function OpsShellExtras() {
   if (!staff || !restaurant || role === "platform_admin") return null;
   return (
     <>
-      <RadioRuntime />
+      {/* the Cost Control version: اللاسلكي only for employees allowed in الإعدادات ← اللاسلكي (Saqr 2026-11-25) */}
+      {COST_CONTROL_ONLY ? <CcRadio /> : <RadioRuntime />}
+      {COST_CONTROL_ONLY ? <KitchenPrinter /> : null}
+      <PrintRenderer />
+      <AutoReady />
+      {COST_CONTROL_ONLY ? <PushRelay /> : null}
+      {COST_CONTROL_ONLY ? <KioskGuard /> : null}
+      {COST_CONTROL_ONLY ? <StaffBuyPrompt /> : null}
+      {COST_CONTROL_ONLY ? <ApprovalInbox /> : null}
       <AlertToasts />
-      <PttFab />
+      {COST_CONTROL_ONLY ? null : <PttFab />}
     </>
   );
 }

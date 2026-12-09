@@ -43,12 +43,19 @@ export const PERMISSIONS = [
   // CRM & marketing (Wave 2)
   "marketing.view",
   "marketing.manage",
-  "ads.buy", // buy Sufra sponsored placements (spends money)
+  "ads.buy", // buy Westeros sponsored placements (spends money)
   // inventory & purchasing (Wave 3)
   "inventory.view", // stock, recipes, reports
   "inventory.count", // stock counts, waste, receiving deliveries
   "inventory.manage", // items, recipes, transfers, production, approve counts
   "purchasing.manage", // suppliers, purchase orders, supplier invoices & payments
+  // central-kitchen manufacturing (Westeros Cost Control)
+  "production.view", // batches, last production prices, labels
+  "production.run", // make a batch (signed by the chef who is signed in)
+  "production.manage", // products, recipes, constants, void a batch
+  // shift opening / closing checklists
+  "checklists.do", // tick the tasks of your department: every restaurant role
+  "checklists.manage", // edit the lists, see who did what
   // management
   "dashboard.view",
   "reports.view",
@@ -69,9 +76,9 @@ export const PERMISSIONS = [
   "cameras.view", // live wall, POS ↔ video exceptions, occupancy (owner/admin/manager)
   "radio.use", // walkie-talkie: every restaurant role
   "tickets.handle", // guest complaints inbox (owner/admin/manager)
-  "help.view", // help center + "request Sufra support": every restaurant role
+  "help.view", // help center + "request Westeros support": every restaurant role
   "alerts.view", // alerts center (owner/admin/manager)
-  // Sufra platform (super-admin) — Sufra staff only, never a restaurant role
+  // Westeros platform (super-admin) — Westeros staff only, never a restaurant role
   "platform.admin",
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number];
@@ -80,7 +87,7 @@ const without = (...xs: Permission[]) => new Set<Permission>(PERMISSIONS.filter(
 const only = (...xs: Permission[]) => new Set<Permission>(xs);
 
 /** ops permissions every restaurant role has (walkie-talkie, help center). */
-const OPS_ALL_STAFF: Permission[] = ["radio.use", "help.view"];
+const OPS_ALL_STAFF: Permission[] = ["radio.use", "help.view", "checklists.do"];
 const SERVICE_BASE: Permission[] = ["floor.view", "service_calls.handle", "reservations.view", "customers.view", "kitchen.view"];
 
 export const MATRIX: Record<Role, ReadonlySet<Permission>> = {
@@ -107,10 +114,10 @@ export const MATRIX: Record<Role, ReadonlySet<Permission>> = {
     "messages.use",
   ),
   waiter: only(...OPS_ALL_STAFF, "hr.self", ...SERVICE_BASE, "waiter.use", "orders.create", "orders.edit", "orders.transfer", "checks.split", "floor.manage", "reservations.manage", "customers.edit"),
-  chef: only(...OPS_ALL_STAFF, "hr.self", "kitchen.view", "kitchen.bump", "menu.availability", "menu.edit", "reports.view", "staff.view", "inventory.view", "inventory.count", "inventory.manage"),
-  kitchen: only(...OPS_ALL_STAFF, "hr.self", "kitchen.view", "kitchen.bump", "menu.availability", "inventory.view", "inventory.count"),
+  chef: only(...OPS_ALL_STAFF, "hr.self", "kitchen.view", "kitchen.bump", "menu.availability", "menu.edit", "reports.view", "staff.view", "inventory.view", "inventory.count", "inventory.manage", "production.view", "production.run", "production.manage"),
+  kitchen: only(...OPS_ALL_STAFF, "hr.self", "kitchen.view", "kitchen.bump", "menu.availability", "inventory.view", "inventory.count", "production.view", "production.run"),
   delivery: only(...OPS_ALL_STAFF, "hr.self", "delivery.view", "delivery.run", "customers.view"),
-  accountant: only(...OPS_ALL_STAFF, "hr.self", "dashboard.view", "reports.view", "reports.financial", "accounting.view", "accounting.post", "audit.view", "staff.view", "staff.payroll", "settings.view", "customers.view", "marketing.view", "inventory.view", "purchasing.manage"),
+  accountant: only(...OPS_ALL_STAFF, "hr.self", "dashboard.view", "reports.view", "reports.financial", "accounting.view", "accounting.post", "audit.view", "staff.view", "staff.payroll", "settings.view", "customers.view", "marketing.view", "inventory.view", "purchasing.manage", "production.view"),
   platform_admin: only("platform.admin"),
 };
 
@@ -120,13 +127,21 @@ export function can(role: Role | null | undefined, p: Permission): boolean {
 
 /** Sensitive actions: some roles may do them outright, others only with an approver's PIN. */
 export type Action =
-  | { kind: "discount"; pct: number }
+  /** force: the role has no discount permission (Saqr 2026-12-04), so another person approves with their PIN */
+  | { kind: "discount"; pct: number; force?: boolean }
   | { kind: "void"; afterSend: boolean }
   | { kind: "refund" }
   | { kind: "comp" }
   | { kind: "drawer.open"; noSale: boolean }
   | { kind: "check.reopen" }
-  | { kind: "price.override" };
+  | { kind: "price.override" }
+  /** الدفع أو حركة درج أو قفل عهدة مش بتاعتك (Saqr 2026-12-03): بموافقة مدير */
+  | { kind: "shift.other" }
+  /** صناديق الكاشير والخزينة (Saqr 2026-12-08): ترحيل للخزينة / استلام منها، واستلام الترحيل في الخزينة */
+  | { kind: "safe.move" }
+  | { kind: "safe.receive" }
+  /** آجل على حساب زبون (Saqr 2026-12-09): بموافقة مدير عنده «البيع الآجل للزبائن» */
+  | { kind: "customer.credit" };
 
 export type Decision = { ok: true } | { ok: false; needs: "approval"; approvers: Role[] } | { ok: false; needs: "denied" };
 
@@ -151,6 +166,7 @@ export function authorize(role: Role, a: Action, policy: Policy = DEFAULT_POLICY
   switch (a.kind) {
     case "discount":
       if (!can(role, "orders.discount") && !can(role, "orders.create")) return { ok: false, needs: "denied" };
+      if (a.force) return need();
       if (isManager) return { ok: true };
       if (can(role, "orders.discount") && a.pct <= policy.discountApprovalPct) return { ok: true };
       return need();
@@ -174,6 +190,13 @@ export function authorize(role: Role, a: Action, policy: Policy = DEFAULT_POLICY
       return can(role, "payments.take") ? need() : { ok: false, needs: "denied" };
     case "price.override":
       return isManager ? { ok: true } : can(role, "orders.edit") ? need() : { ok: false, needs: "denied" };
+    case "shift.other":
+      return isManager ? { ok: true } : need();
+    case "safe.move":
+    case "safe.receive":
+    case "customer.credit":
+      // the users-list permission decides (src/auth/approval.tsx); the owner always may
+      return role === "owner" ? { ok: true } : need();
   }
 }
 

@@ -141,6 +141,16 @@ export interface Ticket {
   pending: number;
   /** stations involved in the whole order (for "other stations" hints) */
   stations: (string | null)[];
+  /** ملحق (Saqr 2026-12-03): items sent after the order's first send (added while it was in the kitchen or ready) */
+  added: Set<string>;
+}
+
+/** items of an order fired later than its first send (a later send, not the same one) */
+export function addedItems(all: Pick<OrderItem, "id" | "status" | "firedAt">[]): Set<string> {
+  const fired = all.filter((i) => i.status !== "void" && i.status !== "new" && i.firedAt);
+  if (!fired.length) return new Set();
+  const first = Math.min(...fired.map((i) => Date.parse(i.firedAt as string)));
+  return new Set(fired.filter((i) => Date.parse(i.firedAt as string) - first > 5000).map((i) => i.id));
 }
 
 export const ticketKind = (o: Pick<Order, "mode" | "source">): TicketKind => (o.source === "qr" ? "qr" : o.mode);
@@ -154,6 +164,8 @@ export interface TicketOpts {
   includeReady?: boolean;
   /** station sort order */
   stationOrder?: string[];
+  /** ترتيب حسب فئة الصنف: rank of a menu item (lower first), applied before course/seat */
+  itemRank?: Map<string, number> | null;
   /** a void older than this many ms is no longer shown (default 15 min) */
   voidTtlMs?: number;
   now?: number;
@@ -180,7 +192,9 @@ export function buildTickets(orders: Order[], items: OrderItem[], opts: TicketOp
     const voided = mine.filter((i) => i.status === "void" && i.firedAt && now - Date.parse(i.updatedAt) < voidTtl);
     const firedAt = active.reduce((m, i) => (i.firedAt && i.firedAt < m ? i.firedAt : m), active[0].firedAt ?? o.openedAt);
     const groupsMap = new Map<string | null, OrderItem[]>();
-    for (const i of [...active].sort((a, b) => a.course - b.course || (a.seat ?? 0) - (b.seat ?? 0) || a.createdAt.localeCompare(b.createdAt))) {
+    const ir = opts.itemRank;
+    const byRank = (a: OrderItem, b: OrderItem) => (ir ? (ir.get(a.itemId) ?? 9999) - (ir.get(b.itemId) ?? 9999) : 0);
+    for (const i of [...active].sort((a, b) => byRank(a, b) || a.course - b.course || (a.seat ?? 0) - (b.seat ?? 0) || a.createdAt.localeCompare(b.createdAt))) {
       groupsMap.set(i.stationId, [...(groupsMap.get(i.stationId) ?? []), i]);
     }
     const groups = [...groupsMap.entries()].map(([stationId, its]) => ({ stationId, items: its })).sort((a, b) => rank(a.stationId) - rank(b.stationId));
@@ -197,6 +211,7 @@ export function buildTickets(orders: Order[], items: OrderItem[], opts: TicketOp
       state,
       pending,
       stations: [...new Set(all.filter((i) => i.status !== "void").map((i) => i.stationId))],
+      added: addedItems(all),
     });
   }
   return sortTickets(out);

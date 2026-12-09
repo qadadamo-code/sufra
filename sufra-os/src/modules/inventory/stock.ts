@@ -42,6 +42,11 @@ export interface MoveInput {
   at?: string;
 }
 
+/** warehouse moves that may not take a location below zero */
+export const STRICT_OUT = new Set<MoveKind>(["waste", "staff_meal", "transfer_out", "production_out", "supplier_return"]);
+const UNIT_AR: Record<string, string> = { g: "جم", kg: "كجم", ml: "مل", l: "لتر", pc: "قطعة", piece: "قطعة" };
+export class StockShortError extends Error {}
+
 /** Applies moves in order, keeping one cached position per (item, location). Returns the written move rows. */
 export async function applyMoves(db: Db, moves: MoveInput[], cache?: { items?: Map<string, StockItem> }): Promise<StockMove[]> {
   const items = cache?.items ?? new Map((await db.list("stockItems")).map((i) => [i.id, i]));
@@ -49,6 +54,25 @@ export async function applyMoves(db: Db, moves: MoveInput[], cache?: { items?: M
   const touched = new Set<string>();
   const out: StockMove[] = [];
   const at0 = nowIso();
+  // المخازن لا تمشي عكس طبيعتها (Saqr 12-09): a warehouse move (waste, transfer, production use, return to supplier)
+  // can't take more than the location holds. Checked for the whole batch before anything is written; sales stay
+  // free (the cashier has its own pos.sellOut permission) and counts set what was counted.
+  const left = new Map<string, number>();
+  for (const m of moves) {
+    const lid = levelId(db.restaurantId, m.locationId, m.itemId);
+    if (!levels.has(lid)) {
+      const got = await db.get("stockLevels", lid);
+      levels.set(lid, got ?? { id: lid, restaurantId: db.restaurantId, branchId: m.branchId, locationId: m.locationId, itemId: m.itemId, qty: 0, value: 0, lastCountAt: null, lastMoveAt: null });
+    }
+    const have = left.get(lid) ?? levels.get(lid)!.qty;
+    if (m.kind === "count_adjust") { left.set(lid, m.counted ?? have); continue; }
+    const after = q3(have + m.qty);
+    if (m.qty < 0 && STRICT_OUT.has(m.kind) && after < -0.0005) {
+      const item = items.get(m.itemId);
+      throw new StockShortError(`الكمية مش موجودة في المخزن: «${item?.name.ar ?? "صنف"}» المتاح ${q3(Math.max(0, have))} ${UNIT_AR[item?.baseUnit ?? ""] ?? item?.baseUnit ?? ""} والمطلوب ${q3(-m.qty)}. رصيد المخزن ما ينفعش يبقى بالسالب.`);
+    }
+    left.set(lid, after);
+  }
   for (const m of moves) {
     const lid = levelId(db.restaurantId, m.locationId, m.itemId);
     let lv = levels.get(lid);

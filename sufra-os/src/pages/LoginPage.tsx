@@ -5,9 +5,10 @@ import { ArrowLeft, ArrowRight, Eye, EyeOff, Grid3x3, Mail, Lock as LockIcon, Pe
 import { useSession } from "@/auth/session";
 import { ROLE_LABEL } from "@/auth/roles";
 import { useRepo } from "@/data/hooks";
-import { DEMO_PASSWORD, DEMO_STAFF } from "@/data/seed";
+import { WESTEROS_PASSWORD as DEMO_PASSWORD, WESTEROS_STAFF as DEMO_STAFF } from "@/data/westeros/staff";
 import { useT } from "@/i18n/i18n";
 import { homeFor } from "@/modules/registry";
+import { lastScreenOf } from "@/auth/lastScreen";
 import { cn } from "@/lib/cn";
 import { Avatar, Button, IconButton, Input, useReduced } from "@/ui";
 import { Logo, Mark } from "@/shell/Logo";
@@ -25,12 +26,29 @@ export function LoginPage() {
   const [show, setShow] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [resetNote, setResetNote] = useState<{ ok: boolean; text: string } | null>(null);
+  const [resetBusy, setResetBusy] = useState(false);
+  // forgot password: Supabase emails a link that opens /login/reset, where the new password is set
+  const forgot = async () => {
+    setResetNote(null);
+    if (!/^\S+@\S+\.\S+$/.test(email.trim())) return setResetNote({ ok: false, text: "اكتب إيميلك فوق الأول، وبعدين اضغط نسيت كلمة السر" });
+    if (!repo.auth.sendPasswordReset) return setResetNote({ ok: false, text: "استرجاع كلمة السر مش متاح في النسخة التجريبية" });
+    setResetBusy(true);
+    try {
+      await repo.auth.sendPasswordReset(email.trim(), `${window.location.origin}${import.meta.env.BASE_URL}login/reset`);
+      setResetNote({ ok: true, text: "بعتنالك رابط على الإيميل ده. افتحه واكتب كلمة سر جديدة." });
+    } catch {
+      setResetNote({ ok: false, text: "معرفناش نبعت الرابط دلوقتي. استنى شوية وجرّب تاني." });
+    } finally {
+      setResetBusy(false);
+    }
+  };
   const Arrow = dir === "rtl" ? ArrowLeft : ArrowRight;
 
   useEffect(() => {
     if (s.status === "ready" && s.staff) {
       const from = (location.state as { from?: string } | null)?.from;
-      nav(from && from !== "/" ? from : homeFor(s.role), { replace: true });
+      nav(from && from !== "/" ? from : lastScreenOf(s.staff.id) ?? homeFor(s.role), { replace: true });
     }
   }, [s.status, s.staff, s.role, nav, location.state]);
 
@@ -122,6 +140,12 @@ export function LoginPage() {
                   </IconButton>
                 }
               />
+              <div className="-mt-1 flex flex-col items-end gap-1">
+                <button type="button" onClick={forgot} disabled={resetBusy} className="text-[13.5px] font-semibold text-primary underline-offset-4 hover:underline disabled:opacity-50">
+                  {resetBusy ? "بنبعت الرابط..." : "نسيت كلمة السر؟"}
+                </button>
+                {resetNote ? <p role="status" className={cn("w-full text-[13px]", resetNote.ok ? "text-ok" : "text-danger")}>{resetNote.text}</p> : null}
+              </div>
               <Button type="submit" size="lg" block loading={busy} iconEnd={busy ? null : <Arrow className="size-5" />} className="mt-2">
                 {busy ? t("login.submitting") : t("login.submit")}
               </Button>
@@ -172,9 +196,9 @@ function TicketPreview() {
   const { L } = useT();
   const reduced = useReduced();
   const lines = [
-    [L("٢× كفتة مشوية", "2× Grilled kofta"), L("جاهز", "Ready"), "ok"],
-    [L("١× ملوخية بالفراخ", "1× Molokhia"), L("بيتعمل", "Preparing"), "warn"],
-    [L("٣× ليمون نعناع", "3× Lemon mint"), L("اتقدّم", "Served"), "muted"],
+    [L("٢× ستارك بيف برجر", "2× Stark beef burger"), L("جاهز", "Ready"), "ok"],
+    [L("١× ساندويش كولونيل", "1× Colonel sandwich"), L("بيتعمل", "Preparing"), "warn"],
+    [L("٣× تشيز فرايز", "3× Cheese fries"), L("اتقدّم", "Served"), "muted"],
   ] as const;
   return (
     <motion.div

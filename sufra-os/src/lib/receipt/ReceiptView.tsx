@@ -19,13 +19,14 @@ const CSS = `
 .sfr .en{display:block;font-size:.82em;color:#222;direction:ltr}
 .sfr[dir=rtl] .en{text-align:right}
 .sfr .c .en{text-align:center}
+.sfr .title .en{text-align:center}
 .sfr .hr{border:0;border-top:1px dashed #000;margin:2.2mm 0}
 .sfr .hr2{border:0;border-top:2px solid #000;margin:2mm 0}
 .sfr .row{display:flex;justify-content:space-between;align-items:baseline;gap:2mm}
 .sfr .row>:first-child{min-width:0}
 .sfr .brand{font-weight:700;font-size:1.32em;line-height:1.2}
 .sfr .title{margin:2mm 0 1mm;padding:1mm 0;border-top:1px solid #000;border-bottom:1px solid #000;font-weight:700;text-align:center}
-.sfr .logo{display:block;margin:0 auto 1.5mm;max-height:18mm;max-width:70%;object-fit:contain;filter:grayscale(1) contrast(1.2)}
+.sfr .logo{display:block;margin:0 auto 2mm;height:24mm;max-width:70%;object-fit:contain;filter:grayscale(1) contrast(1.2)}
 .sfr .item{margin:0 0 1.4mm}
 .sfr .item .nm{font-weight:600}
 .sfr .item .sub{padding-inline-start:3mm;font-size:.88em;color:#222}
@@ -80,7 +81,8 @@ export function ReceiptView({ model, className, style }: { model: ReceiptModel; 
   const a4 = design.paper === "a4";
   const width = PAPER_MM[design.paper];
   const fs = a4 ? Math.round(design.fontSize * 1.05) : design.fontSize;
-  const pad = design.paper === "58" ? "2.5mm 2mm" : "3.5mm 4mm";
+  // blank strip above the logo, so the cutter and the tear bar never touch the header
+  const pad = design.paper === "58" ? "10mm 2mm 2.5mm" : "12mm 4mm 3.5mm";
 
   const brand = (
     <div className={a4 ? "" : "c"}>
@@ -177,7 +179,14 @@ export function ReceiptView({ model, className, style }: { model: ReceiptModel; 
     </div>
   ) : null;
 
-  const promo: ReactNode = model.promo ? (
+  const pickup: ReactNode = model.pickup ? (
+    <div data-pickup-qr style={{ border: "1.5px solid currentColor", borderRadius: "2mm", padding: "2mm", margin: "2mm 0", textAlign: "center" }}>
+      <div style={{ fontWeight: 800 }}>{model.pickup.title}</div>
+      {model.pickup.body ? <div style={{ fontSize: ".9em" }}>{model.pickup.body}</div> : null}
+      <Qr text={model.pickup.qr} mm={a4 ? 26 : 30} label="QR" />
+    </div>
+  ) : null;
+  const promo0: ReactNode = model.promo ? (
     <div className="promo" style={{ border: "1px dashed currentColor", borderRadius: "2mm", padding: "2mm", margin: "2mm 0", textAlign: "center" }}>
       <div style={{ fontWeight: 700 }}>
         <Bi v={model.promo.title} lang={lang} />
@@ -193,6 +202,31 @@ export function ReceiptView({ model, className, style }: { model: ReceiptModel; 
       {model.promo.qr ? <Qr text={model.promo.qr} mm={a4 ? 22 : 24} /> : null}
     </div>
   ) : null;
+  const promo: ReactNode = pickup || promo0 ? <>{pickup}{promo0}</> : null;
+
+  // الخصومات والعروض and the data rows the design moved under the totals
+  const below: ReactNode = (
+    <>
+      {model.discounts ? (
+        <>
+          <div className="hr" />
+          <div className="title" style={{ fontSize: "1em" }}>{model.discounts.title}</div>
+          {model.discounts.rows.map((r, i) => (
+            <div className="row" key={i}>
+              <span><Bi v={r.label} lang={lang} inline /></span>
+              {M(r.amount, { bare: true })}
+            </div>
+          ))}
+        </>
+      ) : null}
+      {model.metaBottom?.length ? (
+        <>
+          <div className="hr" />
+          {rows(model.metaBottom)}
+        </>
+      ) : null}
+    </>
+  );
 
   const footer: ReactNode = model.footer.ar || model.footer.en ? (
     <div className="c" style={{ marginTop: "2mm", fontWeight: 600 }}>
@@ -259,13 +293,14 @@ export function ReceiptView({ model, className, style }: { model: ReceiptModel; 
             </tbody>
           </table>
           {totals}
+          {below}
           <div className="foot">
             {eta}
             <div style={{ flex: 1 }}>
               {promo}
               {footer}
               <div className="tiny" style={{ textAlign: "start" }}>
-                Sufra OS · {model.issuedAt.slice(0, 10)}
+                Westeros OS · {model.issuedAt.slice(0, 10)}
               </div>
             </div>
           </div>
@@ -305,11 +340,12 @@ export function ReceiptView({ model, className, style }: { model: ReceiptModel; 
           ))}
           <div className="hr" />
           {totals}
+          {below}
           {eta ? <div className="hr" /> : null}
           {eta}
           {promo}
           {footer}
-          <div className="tiny">Sufra OS</div>
+          <div className="tiny">Westeros OS</div>
         </>
       )}
     </div>

@@ -28,7 +28,10 @@ function useFocusTrap(open: boolean, ref: React.RefObject<HTMLElement | null>) {
     const prev = document.activeElement as HTMLElement | null;
     const el = ref.current;
     const t = setTimeout(() => {
-      const first = el?.querySelector<HTMLElement>("[data-autofocus]") ?? el?.querySelector<HTMLElement>(FOCUSABLE);
+      let first = el?.querySelector<HTMLElement>("[data-autofocus]") ?? el?.querySelector<HTMLElement>(FOCUSABLE);
+      // a touch screen (the cashier tablet): focusing a text box pops the keyboard up, and the first tap on the list
+      // only closes it again (Saqr 2026-11-28: an open check needed two taps). There the dialog itself takes the focus.
+      if (first && /^(INPUT|TEXTAREA)$/.test(first.tagName) && window.matchMedia?.("(pointer: coarse)").matches) first = null;
       (first ?? el)?.focus({ preventScroll: true });
     }, 30);
     const onKey = (e: KeyboardEvent) => {

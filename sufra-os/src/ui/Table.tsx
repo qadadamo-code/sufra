@@ -13,7 +13,7 @@ export interface Column<T> {
   className?: string;
 }
 
-export function Table<T>({ columns, rows, rowKey, onRowClick, empty, loading, dense, className, caption, selectedKey }: {
+export function Table<T>({ columns, rows, rowKey, onRowClick, empty, loading, dense, className, caption, selectedKey, rowClassName }: {
   columns: Column<T>[];
   rows: T[];
   rowKey: (r: T) => string;
@@ -24,6 +24,8 @@ export function Table<T>({ columns, rows, rowKey, onRowClick, empty, loading, de
   className?: string;
   caption?: string;
   selectedKey?: string | null;
+  /** extra classes for a row (e.g. a cancelled order in red) */
+  rowClassName?: (r: T) => string | false | null | undefined;
 }) {
   const al = (a?: Column<T>["align"]) => (a === "end" ? "text-end" : a === "center" ? "text-center" : "text-start");
   return (
@@ -64,7 +66,7 @@ export function Table<T>({ columns, rows, rowKey, onRowClick, empty, loading, de
                     onKeyDown={onRowClick ? (e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), onRowClick(r)) : undefined}
                     tabIndex={onRowClick ? 0 : undefined}
                     aria-selected={selectedKey ? selectedKey === k : undefined}
-                    className={cn("group transition-colors", onRowClick && "cursor-pointer hover:bg-surface-2 focus-visible:bg-surface-2 focus-visible:outline-none", selectedKey === k && "bg-primary-soft/60")}
+                    className={cn("group transition-colors", onRowClick && "cursor-pointer hover:bg-surface-2 focus-visible:bg-surface-2 focus-visible:outline-none", selectedKey === k && "bg-primary-soft/60", rowClassName?.(r))}
                   >
                     {columns.map((c) => (
                       <td key={c.key} className={cn("border-b border-line px-4", dense ? "py-2" : "py-3", al(c.align), c.hideOnMobile && "max-md:hidden", c.className)}>

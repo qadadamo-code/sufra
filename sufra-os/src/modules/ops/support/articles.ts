@@ -52,9 +52,9 @@ export const ARTICLES: Article[] = [
     "الألوان: فاضية، قاعدين، طلبوا، طالبين الحساب، محتاجة تنضيف. دوس على طاولة علشان تقعّد ضيوف أو تفتح الشيك أو تنقل أو تدمج طاولات. تعديل التصميم من زر التصميم (صلاحية المدير).",
     "Colours: free, seated, ordered, bill requested, dirty. Tap a table to seat guests, open the check, move or merge tables. Edit the layout with the Design button (manager).",
   ]),
-  A("kitchen", "kitchen", "/kitchen", ["مطبخ", "kds", "تيكت", "86", "خلص"], ["شاشة المطبخ والـ 86", "Kitchen display and 86"], [
-    "كل محطة بتشوف أصنافها لايف. دوس علشان «جاهز»، والتيكت بيغيّر لونه مع التأخير. صنف خلص؟ اعمله 86 من شاشة المطبخ — بيختفي من المنيو والـ QR، وبيتسجل كحدث في الكاميرات.",
-    "Each station sees its items live. Tap to mark ready; tickets change colour as they age. Out of something? 86 it from the kitchen screen — it disappears from the menu and QR and is logged as a camera event.",
+  A("kitchen", "kitchen", "/kitchen", ["مطبخ", "kds", "تيكت", "86", "خلص"], ["شاشة المطبخ والخلصان", "Kitchen display and sold out"], [
+    "كل محطة بتشوف أصنافها لايف. دوس علشان «جاهز»، والتيكت بيغيّر لونه مع التأخير. صنف خلص؟ اعمله «خلصان» من شاشة المطبخ — بيختفي من المنيو والـ QR، وبيتسجل كحدث في الكاميرات.",
+    "Each station sees its items live. Tap to mark ready; tickets change colour as they age. Out of something? Mark it sold out from the kitchen screen — it disappears from the menu and QR and is logged as a camera event.",
   ]),
   A("waiter-calls", "waiter", "/waiter", ["جرسون", "نداء", "call", "waiter", "QR"], ["نداءات الضيوف من الـ QR", "Guest calls from the QR menu"], [
     "الضيف بيدوس «نادي الجرسون» من الـ QR. النداء بيظهر عندك بصوت. لو محدش ردّ في الوقت المحدد بيتصعّد للمدير وبيظهر في مركز التنبيهات. دوس «رايح» علشان الضيف يعرف إنك جاي.",
@@ -69,8 +69,8 @@ export const ARTICLES: Article[] = [
     "New orders ring in the inbox. Accept with a prep time (items fire to the kitchen and the customer gets the ETA) or reject with a reason. Auto-accept per channel and an auto-reject countdown are in Settings.",
   ]),
   A("dispatch", "delivery", "/delivery/dispatch", ["توزيع", "طيار", "خريطة", "dispatch", "متأخر"], ["توزيع الطلبات على الطيارين", "Dispatching to riders"], [
-    "اللوحة: بيتحضر ← جاهز ← متوزع ← خرج ← وصل. سُفرة بيقترح الطيار الأنسب وبيجمع الطلبات القريبة. الطلب المتأخر بيحمر وبيظهر في مركز التنبيهات. كلّم الطيارين على قناة الدليفري في اللاسلكي.",
-    "Board: preparing → ready → assigned → out → delivered. Sufra suggests the best rider and batches nearby orders. Late orders turn red and appear in the alerts center. Talk to riders on the Delivery radio channel.",
+    "اللوحة: بيتحضر ← جاهز ← متوزع ← خرج ← وصل. وستروس بيقترح الطيار الأنسب وبيجمع الطلبات القريبة. الطلب المتأخر بيحمر وبيظهر في مركز التنبيهات. كلّم الطيارين على قناة الدليفري في اللاسلكي.",
+    "Board: preparing → ready → assigned → out → delivered. Westeros suggests the best rider and batches nearby orders. Late orders turn red and appear in the alerts center. Talk to riders on the Delivery radio channel.",
   ]),
   A("rider-app", "delivery", "/driver", ["طيار", "سواق", "rider", "driver", "تسليم"], ["تطبيق الطيار", "The rider app"], [
     "ابدأ الوردية، هتشوف طلباتك. اتصل أو واتساب للعميل، افتح الخريطة، وبعدين: استلمت ← وصلت ← سلّمت (بكود العميل أو صورة). زر اللاسلكي فوق علشان تكلّم الديسباتش وانت سايق — اضغط واتكلم.",
@@ -89,8 +89,8 @@ export const ARTICLES: Article[] = [
     "On the POS, C → coupon / points: type the customer's phone or scan their loyalty QR. Points are earned automatically on payment. Offers and coupons live under Marketing.",
   ]),
   A("eta", "pos", "/pos/eta", ["ضرايب", "eta", "إيصال إلكتروني", "مصلحة"], ["الإيصال الإلكتروني (مصلحة الضرايب)", "ETA e-receipts"], [
-    "كل إيصال بيتعمل له UUID وQR ومتسلسل مع اللي قبله. طابور ETA بيوضح المعلّق والمرفوض. الإرسال الفعلي محتاج بيانات POS من المصلحة على السيرفر — كلّم دعم سُفرة لتفعيله.",
-    "Each receipt gets a UUID, a QR and is chained to the previous one. The ETA queue shows pending and rejected ones. Actual submission needs your POS credentials on the server — ask Sufra support to enable it.",
+    "كل إيصال بيتعمل له UUID وQR ومتسلسل مع اللي قبله. طابور ETA بيوضح المعلّق والمرفوض. الإرسال الفعلي محتاج بيانات POS من المصلحة على السيرفر — كلّم دعم وستروس لتفعيله.",
+    "Each receipt gets a UUID, a QR and is chained to the previous one. The ETA queue shows pending and rejected ones. Actual submission needs your POS credentials on the server — ask Westeros support to enable it.",
   ]),
   A("cameras-wall", "cameras", "/cameras", ["كاميرات", "cctv", "بث", "nvr", "camera"], ["مشاهدة الكاميرات", "Watching the cameras"], [
     "الكاميرات ← العرض المباشر: ١ أو ٤ أو ٩ أو ١٦ شاشة، ودوسة مزدوجة لملء الشاشة. المتصفح ما بيشغّلش RTSP مباشرة — محتاج رابط HLS/WebRTC من الـ NVR Cloud أو جهاز صغير في المطعم (go2rtc). من غير ده الكاميرا بتظهر «غير متاحة في المتصفح».",
@@ -98,7 +98,7 @@ export const ARTICLES: Article[] = [
   ]),
   A("cameras-exceptions", "cameras", "/cameras/events", ["استثناءات", "فيديو", "إلغاء", "مرتجع", "درج"], ["ربط الكاشير بالفيديو (الاستثناءات)", "POS ↔ video exceptions"], [
     "كل إلغاء ومرتجع وخصم فوق الحد وفتح درج من غير بيع وعجز/زيادة في الدرج و86 يدوي بيظهر هنا بالوقت والجهاز والموظف والكاميرا اللي بتشوف الجهاز. «افتح الكليب» بيفتح تسجيل الـ NVR في الوقت ده. اربط كل كاميرا بأجهزتها من الإعداد.",
-    "Every void, refund, discount above the limit, no-sale drawer open, cash over/short and manual 86 lands here with time, device, staff and the camera that sees that device. “Open clip” jumps to the NVR recording at that moment. Link each camera to its devices in Setup.",
+    "Every void, refund, discount above the limit, no-sale drawer open, cash over/short and manual sold-out lands here with time, device, staff and the camera that sees that device. “Open clip” jumps to the NVR recording at that moment. Link each camera to its devices in Setup.",
   ]),
   A("occupancy", "cameras", "/cameras/occupancy", ["إشغال", "عدد", "زحمة", "occupancy", "people"], ["الإشغال التقديري (تجريبي)", "Estimated occupancy (beta)"], [
     "المضيف يكتب عدد الناس في كل منطقة، أو كاميرا عدّاد المدخل بتبعت الداخل والخارج. الرقم «تقديري» — مش بديل عن حالة الطاولات.",
@@ -112,13 +112,13 @@ export const ARTICLES: Article[] = [
     "الضيف يقدر يشتكي من صفحة المطعم أو الـ QR. الشكوى بتبقى تذكرة فيها طلباته وزياراته ومدفوعاته. حدد الأولوية والمسؤول، واكتب ملاحظات داخلية، واقفل بالحل ورسالة متابعة. التذكرة اللي عدّت الـ SLA بتتصعّد.",
     "Guests can complain from the restaurant page or the QR menu. Each complaint becomes a ticket with their orders, visits and payments. Set priority and assignee, add internal notes, then resolve with a follow-up message. Tickets past SLA escalate.",
   ]),
-  A("sufra-support", "support", "/help", ["دعم", "مشكلة", "support", "bug", "مساعدة"], ["اطلب دعم سُفرة", "Requesting Sufra support"], [
-    "من المساعدة ← اطلب دعم: اوصف المشكلة. التذكرة بتتبعت مع بيانات الجهاز (نسخة التطبيق، المتصفح، حالة المزامنة، آخر الأخطاء) علشان فريق سُفرة يحلها أسرع. تقدر تتابع ردّنا من نفس الصفحة، وحالة الخدمة من «حالة النظام».",
-    "Help → Request support: describe the problem. The ticket is sent with diagnostics (app version, browser, sync status, last errors) so the Sufra team can fix it faster. Follow our reply on the same page; service health is under “System status”.",
+  A("sufra-support", "support", "/help", ["دعم", "مشكلة", "support", "bug", "مساعدة"], ["اطلب دعم وستروس", "Requesting Westeros support"], [
+    "من المساعدة ← اطلب دعم: اوصف المشكلة. التذكرة بتتبعت مع بيانات الجهاز (نسخة التطبيق، المتصفح، حالة المزامنة، آخر الأخطاء) علشان فريق وستروس يحلها أسرع. تقدر تتابع ردّنا من نفس الصفحة، وحالة الخدمة من «حالة النظام».",
+    "Help → Request support: describe the problem. The ticket is sent with diagnostics (app version, browser, sync status, last errors) so the Westeros team can fix it faster. Follow our reply on the same page; service health is under “System status”.",
   ]),
   A("offline", "account", undefined, ["أوفلاين", "نت", "مزامنة", "offline", "sync"], ["لما النت يقطع", "When the internet drops"], [
-    "سُفرة بيكمّل يشتغل: الطلبات بتتحفظ على الجهاز وبتتبعت بالترتيب أول ما النت يرجع. أيقونة المزامنة فوق بتوضح عدد العمليات المستنية. ما تقفلش المتصفح لحد ما العدد يبقى صفر.",
-    "Sufra keeps working: writes are kept on the device and replayed in order when the connection returns. The sync icon at the top shows how many are waiting. Don't close the browser until it reads zero.",
+    "وستروس بيكمّل يشتغل: الطلبات بتتحفظ على الجهاز وبتتبعت بالترتيب أول ما النت يرجع. أيقونة المزامنة فوق بتوضح عدد العمليات المستنية. ما تقفلش المتصفح لحد ما العدد يبقى صفر.",
+    "Westeros keeps working: writes are kept on the device and replayed in order when the connection returns. The sync icon at the top shows how many are waiting. Don't close the browser until it reads zero.",
   ]),
   A("alerts", "alerts", "/alerts", ["تنبيهات", "alerts", "إنذار", "مخزون"], ["مركز التنبيهات", "The alerts center"], [
     "كل اللي محتاج مدير في مكان واحد: نداءات متصعّدة، دليفري متأخر، مخزون قليل، عجز/زيادة في الدرج، استثناءات الكاميرات، مدفوعات فشلت، وتذاكر عدّت الـ SLA. من القواعد حدد مين يتبلّغ بإيه.",

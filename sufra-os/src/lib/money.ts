@@ -1,5 +1,5 @@
 /**
- * Money in Sufra OS.
+ * Money in Westeros OS.
  *
  * Every amount is an integer count of **units of 0.00001 of the currency** (EGP: 1 EGP = 100 000 units,
  * 1 piastre = 1 000 units) — the exact unit `sufra-finance` uses for its `bigint` Amount, and the unit of
@@ -61,8 +61,15 @@ let defaultCurrency: Currency = "EGP";
 export const setDefaultCurrency = (c: Currency) => void (defaultCurrency = c);
 export const getDefaultCurrency = () => defaultCurrency;
 
+let hidden = false;
+/** Prices are masked for a signed-in user whose type has no "see prices" permission (set by the shell). */
+export const setMoneyHidden = (h: boolean) => void (hidden = h);
+export const moneyHidden = () => hidden;
+export const MONEY_MASK = "•••";
+
 /** Parts so components can style digits (mono) and currency (text) separately. */
 export function moneyParts(u: Units, f: MoneyFormat): { sign: string; digits: string; currency: string } {
+  if (hidden) return { sign: "", digits: MONEY_MASK, currency: "" };
   const r = f.whole ? Math.round(u / UNITS_PER_MAJOR) * UNITS_PER_MAJOR : roundMinor(u);
   const neg = r < 0;
   const abs = Math.abs(r);

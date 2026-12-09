@@ -13,6 +13,7 @@ import { AGE_BORDER, AGE_HEAD } from "./TicketCard";
 import { setAvailability } from "./ops";
 import { ThresholdsEditor, useCanEditSettings } from "@/lib/service-calls";
 import { kdsSettings } from "./kds";
+import { useOnWorkingMenu } from "@/modules/cc/menu/menuBranch";
 
 /* ───────── all-day ───────── */
 
@@ -89,6 +90,7 @@ export function ExpoView({
   settings,
   onServe,
   onPing,
+  pingAll,
 }: {
   tickets: Ticket[];
   stationById: Map<string, KitchenStation>;
@@ -97,6 +99,8 @@ export function ExpoView({
   settings: KdsSettings;
   onServe: (t: Ticket) => void;
   onPing: (t: Ticket) => void;
+  /** نظام الصالة شبه الذاتي أو الكامل: the pass calls the waiter for any hall order (Saqr 2026-11-29) */
+  pingAll?: boolean;
 }) {
   const k = useDict(kdict);
   const { loc } = useT();
@@ -106,7 +110,9 @@ export function ExpoView({
   const partial = tickets.filter((t) => t.state !== "ready");
   if (!tickets.length) return <EmptyState icon={<CircleCheck />} title={k("k.expoEmpty")} />;
   const kindIcon = (t: Ticket) => (t.kind === "takeaway" ? <ShoppingBag /> : t.kind === "delivery" ? <Truck /> : t.kind === "qr" ? <QrCode /> : <UtensilsCrossed />);
-  const where = (t: Ticket) => (t.kind === "takeaway" ? k("k.takeaway") : t.kind === "delivery" ? k("k.delivery") : k("k.dineIn", { t: t.order.tableIds.map((x) => tableLabel.get(x) ?? "?").join("+") }));
+  const where0 = (t: Ticket) => (t.kind === "takeaway" ? k("k.takeaway") : t.kind === "delivery" ? k("k.delivery") : k("k.dineIn", { t: t.order.tableIds.map((x) => tableLabel.get(x) ?? "?").join("+") }));
+  // a hall order with no table shows its pager only (خدمة ذاتية)
+  const where = (t: Ticket) => (t.order.pager ? (t.kind === "dine_in" && !t.order.tableIds.length ? `صالة · بيجر ${t.order.pager}` : `${where0(t)} · بيجر ${t.order.pager}`) : where0(t));
   return (
     <div className="grid gap-5 xl:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]">
       <section aria-label={k("k.readyPickup")}>
@@ -141,7 +147,7 @@ export function ExpoView({
                   <Button size="lg" className="flex-1" icon={<Check className="size-5" />} onClick={() => onServe(t)}>
                     {k("k.served")}
                   </Button>
-                  {t.order.tableIds.length ? (
+                  {t.order.tableIds.length || (pingAll && t.kind === "dine_in") ? (
                     <Button size="lg" variant="brass" icon={<BellRing className="size-5" />} onClick={() => onPing(t)} aria-label={k("k.ping")}>
                       <span className="max-lg:sr-only">{k("k.ping")}</span>
                     </Button>
@@ -211,8 +217,10 @@ export function EightySixView() {
   const db = useDb();
   const { toast } = useToast();
   const [q, setQ] = useState("");
-  const menu = useLive("menuItems", { where: { active: true }, orderBy: [{ field: "sort" }] }).data;
-  const cats = useLive("menuCategories", { where: { active: true }, orderBy: [{ field: "sort" }] }).data;
+  // the kitchen's own branch menu (منيو منفصل لكل فرع)
+  const onMenu = useOnWorkingMenu();
+  const menu = useLive("menuItems", { where: { active: true }, orderBy: [{ field: "sort" }] }).data.filter(onMenu);
+  const cats = useLive("menuCategories", { where: { active: true }, orderBy: [{ field: "sort" }] }).data.filter(onMenu);
   const out = menu.filter((m) => !m.available);
   const canEdit = useCanEditSettings();
   const settingsRow = useLive("settings").data[0];

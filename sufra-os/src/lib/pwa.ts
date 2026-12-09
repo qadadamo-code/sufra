@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from "react";
 
-/** Install support for Sufra OS as a home-screen app (Android/desktop prompt, iOS Share → Add to Home Screen). */
+/** Install support for Westeros OS as a home-screen app (Android/desktop prompt, iOS Share → Add to Home Screen). */
 interface BeforeInstallPromptEvent extends Event {
   prompt(): Promise<void>;
   userChoice: Promise<{ outcome: "accepted" | "dismissed" }>;
@@ -29,7 +29,7 @@ export function initPwa() {
     deferred = null;
     emit();
   });
-  if ("serviceWorker" in navigator && import.meta.env.PROD) {
+  if ("serviceWorker" in navigator && import.meta.env.PROD && import.meta.env.BASE_URL === "/app/") {
     window.addEventListener("load", () => {
       navigator.serviceWorker.register(`${import.meta.env.BASE_URL}sw.js`, { scope: import.meta.env.BASE_URL }).catch(() => {});
     });

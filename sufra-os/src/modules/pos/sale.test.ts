@@ -132,3 +132,28 @@ describe("one order per check across floor, waiter and POS", () => {
     expect((await db.list("payments", { where: { checkId: a.check.id } })).length).toBe(1);
   });
 });
+
+describe("a takeaway bill is one kitchen order (Saqr 2026-12-08: orders 20 and 21)", () => {
+  it("a stray second order hands its lines to the first at send and is voided", async () => {
+    await repo.ready();
+    const t = await ticket([["KOFTA", 1]]);
+    const items = await db.list("menuItems");
+    const cats = await db.list("menuCategories");
+    const stray = await db.insert("orders", { ...t.orders[0], id: undefined as never, number: 999, channelId: undefined, device: undefined, openedAt: new Date(Date.now() + 1000).toISOString() } as never);
+    await addLine(db, { orderId: stray.id, checkId: t.check.id, items: [], tableId: null }, { item: items.find((i) => i.sku === "TEA")!, modifiers: [], qty: 1, notes: "", seat: null, course: 1 }, cats);
+    const before = (await loadTicket(db, t.check.id))!;
+    expect(before.orders.length).toBe(2);
+    expect(await sendToKitchen(db, before)).toBe(2);
+    const after = (await loadTicket(db, t.check.id))!;
+    expect(new Set(after.items.map((i) => i.orderId))).toEqual(new Set([t.orders[0].id]));
+    expect(after.orders.find((o) => o.id === stray.id)?.status).toBe("void");
+  });
+  it("a new order for a takeaway bill keeps the channel and device", async () => {
+    const t = await ticket([["TEA", 1]]);
+    await db.update("orders", t.orders[0].id, { channelId: "talabat", device: "POS 1", status: "closed" });
+    const like = (await db.get("orders", t.orders[0].id))!;
+    const o = await activeOrderFor(db, t.check, { source: "pos", mode: "takeaway", like });
+    expect(o.channelId).toBe("talabat");
+    expect(o.device).toBe("POS 1");
+  });
+});

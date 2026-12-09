@@ -37,6 +37,14 @@ export interface ModuleNav {
   mobile?: boolean;
   /** live badge count (hook — runs inside the shell, may use useLive) */
   useBadge?: () => number | null;
+  /** قائمة فرعية منسدلة تحت العنصر (hook — runs inside the shell): each item opens `to`, and is lit on any of `paths` */
+  useSub?: () => { to: string; label: string; Icon: LucideIcon; paths: { to: string; end: boolean }[]; module?: ModuleDef }[];
+  /** the phone menu only: the screen's tabs, opened straight from the menu sheet (Saqr 2026-11-24) */
+  useMobileSub?: () => { to: string; label: string; icon: import("react").ReactNode; end?: boolean }[];
+  /** a menu that holds other menus (التشغيل): lit on any of these paths */
+  activePaths?: string[];
+  /** the menus it holds, each still its own module (routes, permissions, badges) */
+  members?: ModuleDef[];
 }
 
 export interface ModuleDef {
@@ -54,6 +62,8 @@ export interface ModuleDef {
   /** palette/keyboard shortcut to open it, e.g. "g p" */
   shortcut?: string;
   status: "ready" | "soon";
+  /** not released yet: left out of the menu and the routes */
+  hidden?: boolean;
   /** placeholder page: what is coming, and which data is already there */
   features?: Localized[];
   data?: CollectionName[];
@@ -61,6 +71,8 @@ export interface ModuleDef {
   tabs?: { path: string; title: Localized }[];
   /** extra search words for ⌘K */
   keywords?: string[];
+  /** نظام الصالة: the nav item shows only when the branch's hall system is one of these (Saqr 2026-11-29) */
+  hall?: ("self" | "semi" | "full")[];
 }
 
 export function defineModule(m: ModuleDef): ModuleDef {

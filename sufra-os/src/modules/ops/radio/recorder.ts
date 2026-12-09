@@ -20,7 +20,9 @@ export class ClipRecorder {
   private analyser: AnalyserNode | null = null;
   private ctx: AudioContext | null = null;
 
-  async start(): Promise<void> {
+  /** `onPcm` (Saqr 2026-12-03): the raw mic samples as they come, for the live voice */
+  private proc: ScriptProcessorNode | null = null;
+  async start(onPcm?: (f: Float32Array, rate: number) => void): Promise<void> {
     if (!recorderSupported()) throw new MicError("unsupported");
     try {
       this.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } });
@@ -42,6 +44,16 @@ export class ClipRecorder {
         this.analyser = this.ctx.createAnalyser();
         this.analyser.fftSize = 256;
         src.connect(this.analyser);
+        if (onPcm) {
+          const ctx = this.ctx;
+          this.proc = ctx.createScriptProcessor(2048, 1, 1);
+          const mute = ctx.createGain();
+          mute.gain.value = 0;
+          this.proc.onaudioprocess = (e) => onPcm(e.inputBuffer.getChannelData(0), ctx.sampleRate);
+          src.connect(this.proc);
+          this.proc.connect(mute).connect(ctx.destination);
+          void ctx.resume().catch(() => undefined);
+        }
       }
     } catch {
       /* meter is optional */
@@ -92,6 +104,8 @@ export class ClipRecorder {
     this.stream = null;
     this.rec = null;
     this.analyser = null;
+    if (this.proc) this.proc.onaudioprocess = null;
+    this.proc = null;
     void this.ctx?.close().catch(() => undefined);
     this.ctx = null;
   }

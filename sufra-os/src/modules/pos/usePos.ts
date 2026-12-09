@@ -1,4 +1,6 @@
 /** Data every POS screen needs, live. */
+import { listsOf } from "@/modules/cc/lib";
+import { channelFor, taxFor } from "@/data/channels";
 import { useMemo } from "react";
 import { useLive } from "@/data/hooks";
 import { useBranch, useSession } from "@/auth/session";
@@ -7,14 +9,31 @@ import { buildReceiptModel, freezeBill, type ReceiptModel, type ReceiptSource } 
 import { priceItems } from "@/data/pricing";
 import type { OrderItem } from "@/data/types";
 import { deviceCode } from "./sale";
+import { mainBranchOf, onMenuOf } from "@/modules/cc/menu/menuBranch";
 import { receiptZatca } from "@/lib/zatca/receipt";
 import type { ZatcaInvoiceRow } from "@/lib/zatca/model";
 
 export function useMenu() {
-  const cats = useLive("menuCategories", { where: { active: true }, orderBy: [{ field: "sort" }] }).data;
-  const items = useLive("menuItems", { where: { active: true }, orderBy: [{ field: "sort" }] }).data;
-  const groups = useLive("modifierGroups", { orderBy: [{ field: "sort" }] }).data;
-  const mods = useLive("modifiers", { orderBy: [{ field: "sort" }] }).data;
+  // منيو منفصل لكل فرع (Saqr 2026-11-24): the cashier sells its own branch's menu
+  const { branchId } = useSession();
+  const branchRows = useLive("branches").data;
+  const main = mainBranchOf(branchRows);
+  const on = onMenuOf(branchId, main);
+  const catsAll = useLive("menuCategories", { where: { active: true }, orderBy: [{ field: "sort" }] }).data;
+  const allRows = useLive("menuItems", { where: { active: true }, orderBy: [{ field: "sort" }] }).data;
+  const cats = useMemo(() => catsAll.filter(on), [catsAll, branchId, main]); // eslint-disable-line react-hooks/exhaustive-deps
+  const all = useMemo(() => allRows.filter(on), [allRows, branchId, main]); // eslint-disable-line react-hooks/exhaustive-deps
+  // a hidden category hides all its items from the cashier, in "الكل" and in search too
+  const items = useMemo(() => {
+    const shown = new Set(cats.map((c) => c.id));
+    return all.filter((i) => shown.has(i.categoryId));
+  }, [all, cats]);
+  const groupsAll = useLive("modifierGroups", { orderBy: [{ field: "sort" }] }).data;
+  const modsAll = useLive("modifiers", { orderBy: [{ field: "sort" }] }).data;
+  // مجموعة خيارات مخفية (Saqr 2026-12-04 21:01): بتختفي من كل الأصناف المربوطة بيها في الكاشير
+  const offGroups = listsOf(useLive("mfgSettings").data[0]).offGroups;
+  const groups = useMemo(() => { const off = new Set(offGroups ?? []); return groupsAll.filter((g) => on(g) && !off.has(g.id)); }, [groupsAll, branchId, main, offGroups]); // eslint-disable-line react-hooks/exhaustive-deps
+  const mods = useMemo(() => { const ids = new Set(groups.map((g) => g.id)); return modsAll.filter((m) => ids.has(m.groupId)); }, [modsAll, groups]);
   return { cats, items, groups, mods };
 }
 
@@ -43,6 +62,7 @@ export function useReceiptSourceBuilder() {
   const tables = useLive("tables").data;
   const customers = useLive("customers").data;
   const zatcaDocs = useLive("zatcaInvoices").data; // KSA only (empty elsewhere)
+  const drivers = useLive("finDocs").data; // الطيارين (المندوبين) live in finDocs
   return useMemo(() => {
     if (!settings || !restaurant) return null;
     const base = (check: Check, orders: Order[]) => {
@@ -54,11 +74,14 @@ export function useReceiptSourceBuilder() {
         restaurant: { name: restaurant.name, phone: restaurant.phone, slug: restaurant.slug },
         branch: branch ? { name: branch.name, address: branch.address, phone: branch.phone } : null,
         orderNumber: order?.number ?? null,
+        externalRef: order?.externalRef ?? null,
         waiter: order?.waiterId ? (staff.get(order.waiterId)?.name ?? null) : null,
         tableLabels: check.tableIds.map((id) => tables.find((t) => t.id === id)?.label ?? "?"),
         guests: check.guests,
         mode: order?.mode ?? "dine_in",
         pickup: !!order?.pickupAt,
+        channelName: channelFor(settings, order)?.name ?? null,
+        driver: order?.driverId ? (drivers.find((d) => d.id === order.driverId)?.name ?? null) : null,
         currency: restaurant.currency,
         customer: cust ? { name: cust.name, phone: cust.phone, address: order?.delivery?.address ?? null } : order?.delivery ? { name: "", phone: "", address: order.delivery.address } : null,
       };
@@ -85,7 +108,7 @@ export function useReceiptSourceBuilder() {
       /** Pre-bill (or a paid check from before receipts existed, e.g. seed data). */
       fromCheck(check: Check, orders: Order[], items: OrderItem[], payments: Payment[], cashierId: string | null): ReceiptModel | null {
         const order = orders[0];
-        const { bill } = priceItems(items, { mode: order?.mode ?? "dine_in", tax: settings.tax, discount: check.discount, deliveryFee: order?.deliveryFee });
+        const { bill } = priceItems(items, { mode: order?.mode ?? "dine_in", tax: taxFor(settings, order), discount: check.discount, deliveryFee: order?.deliveryFee });
         if (!bill) return null;
         const paid = check.status === "paid";
         const caps = payments.filter((p) => p.status === "captured");
@@ -104,5 +127,5 @@ export function useReceiptSourceBuilder() {
         });
       },
     };
-  }, [settings, restaurant, branch, staff, tables, customers, zatcaDocs]);
+  }, [settings, restaurant, branch, staff, tables, customers, zatcaDocs, drivers]);
 }

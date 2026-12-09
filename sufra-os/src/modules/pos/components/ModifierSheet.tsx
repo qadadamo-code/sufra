@@ -1,13 +1,16 @@
-/** Modifiers, notes, seat, course and qty for one item before it goes on the ticket. */
+/** Modifiers, notes and qty for one item before it goes on the ticket. */
 import { useEffect, useMemo, useState } from "react";
 import { motion } from "motion/react";
 import { Check, CircleAlert } from "lucide-react";
-import type { MenuItem, Modifier, ModifierGroup } from "@/data/types";
+import type { MenuItem, Modifier, ModifierGroup, OrderItem } from "@/data/types";
 import { useT } from "@/i18n/i18n";
 import { cn } from "@/lib/cn";
 import { formatMoney } from "@/lib/money";
 import { AnimatedMoney, Badge, Button, Dialog, spring, useHotkeys, useReduced } from "@/ui";
 import { Stepper } from "./bits";
+import { useLive } from "@/data/hooks";
+import { listsOf } from "@/modules/cc/lib";
+import { allSideOptions } from "@/modules/cc/menu/sideOptions";
 
 export interface ModifierChoice {
   modifiers: Modifier[];
@@ -17,17 +20,13 @@ export interface ModifierChoice {
   course: number;
 }
 
-const QUICK_NOTES = [
-  { ar: "من غير بصل", en: "No onion" },
-  { ar: "من غير طماطم", en: "No tomato" },
-  { ar: "سوي كويس", en: "Well done" },
-  { ar: "صوص على جنب", en: "Sauce on the side" },
-  { ar: "حساسية مكسرات", en: "Nut allergy" },
-  { ar: "مستعجل", en: "Rush" },
-];
 
-export function ModifierSheet({ item, groups, mods, guests, seat: seat0, course: course0, onClose, onAdd }: {
+export function ModifierSheet({ item, groups, mods: modsIn, guests: _guests, seat: seat0, course: course0, edit, quickNotes, onClose, onAdd }: {
   item: MenuItem | null;
+  /** quick-note buttons: the notes cashiers type most (Mohammed 2026-11-23), not a fixed list */
+  quickNotes?: string[];
+  /** a line already on the ticket: the sheet opens with its options, qty and notes, and saves over it */
+  edit?: OrderItem | null;
   groups: ModifierGroup[];
   mods: Modifier[];
   guests: number;
@@ -38,37 +37,67 @@ export function ModifierSheet({ item, groups, mods, guests, seat: seat0, course:
 }) {
   const { L, loc, lang } = useT();
   const reduced = useReduced();
-  const itemGroups = useMemo(() => (item ? item.modifierGroupIds.map((id) => groups.find((g) => g.id === id)).filter((g): g is ModifierGroup => !!g) : []), [item, groups]);
+  // خيارات مخفية عن الصنف ده (Saqr 2026-12-04 23:05): مجموعة كبيرة مربوطة بالصنف، والخيارات اللي مش لازمة متخفية عنه بس
+  const mfgLists = listsOf(useLive("mfgSettings").data[0]);
+  const offForItem = item ? mfgLists.itemOffMods?.[item.id] : undefined;
+  const mods = useMemo(() => { const off = new Set(offForItem ?? []); return off.size ? modsIn.filter((m) => !off.has(m.id)) : modsIn; }, [modsIn, offForItem]);
+  const itemGroups = useMemo(() => (item ? item.modifierGroupIds.map((id) => groups.find((g) => g.id === id)).filter((g): g is ModifierGroup => !!g && (mods.some((m) => m.groupId === g.id) || !modsIn.some((m) => m.groupId === g.id))) : []), [item, groups, mods, modsIn]);
   const [picked, setPicked] = useState<Record<string, string[]>>({});
   const [qty, setQty] = useState(1);
   const [notes, setNotes] = useState("");
+  // seat and course are not asked any more (Mohammed 2026-11-23); an edited line keeps its own
   const [seat, setSeat] = useState<number | null>(seat0);
   const [course, setCourse] = useState(course0);
+  const quick = quickNotes ?? [];
+  // صور الخيارات الإضافية (Saqr 2026-12-02): صورة الصنف الرئيسي للخيار المربوط بيه، وإلا صورة الخيار نفسه
+  const mfg = useLive("mfgSettings").data[0];
+  const menuAll = useLive("menuItems").data;
+  const imgOf = useMemo(() => {
+    const side = new Map(allSideOptions(listsOf(mfg)).map((o) => [o.id, o.image ?? null]));
+    const itemImg = new Map(menuAll.map((x) => [x.id, x.imageUrl ?? null]));
+    return (m: Modifier) => (m.menuItemId ? itemImg.get(m.menuItemId) : null) ?? (m.sideOptionId ? side.get(m.sideOptionId) : null) ?? null;
+  }, [mfg, menuAll]);
   const [tried, setTried] = useState(false);
 
   useEffect(() => {
     if (!item) return;
     const init: Record<string, string[]> = {};
-    for (const g of itemGroups) init[g.id] = mods.filter((m) => m.groupId === g.id && m.isDefault && m.available).map((m) => m.id).slice(0, g.max);
+    for (const g of itemGroups)
+      init[g.id] = edit
+        ? edit.modifiers.filter((m) => m.groupId === g.id && mods.some((x) => x.id === m.modifierId)).map((m) => m.modifierId)
+        : mods.filter((m) => m.groupId === g.id && m.isDefault && m.available).map((m) => m.id).slice(0, g.max);
     setPicked(init);
-    setQty(1);
-    setNotes("");
-    setSeat(seat0);
-    setCourse(course0);
+    setQty(edit?.qty ?? 1);
+    setNotes(edit?.notes ?? "");
+    setSeat(edit ? edit.seat : seat0);
+    setCourse(edit?.course ?? course0);
     setTried(false);
-  }, [item?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [item?.id, edit?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const chosen = useMemo(() => Object.values(picked).flat().map((id) => mods.find((m) => m.id === id)).filter((m): m is Modifier => !!m), [picked, mods]);
-  const missing = itemGroups.filter((g) => (picked[g.id]?.length ?? 0) < g.min);
+  const missing = itemGroups.filter((g) => (picked[g.id]?.length ?? 0) < g.min || mods.some((m) => { const n = (picked[g.id] ?? []).filter((x) => x === m.id).length; return m.groupId === g.id && n > 0 && n < (m.minQty ?? 0); }));
   const unit = (item?.price ?? 0) + chosen.reduce((a, m) => a + m.price, 0);
 
+  // how many times an option may be picked (المنيو، زي Bonbell): 1 = on/off, more = a counter, 0 = no limit
+  const limitOf = (m: Modifier) => m.maxQty ?? 1;
+  const countOf = (g: ModifierGroup, m: Modifier) => (picked[g.id] ?? []).filter((x) => x === m.id).length;
   const toggle = (g: ModifierGroup, m: Modifier) =>
     setPicked((p) => {
       const cur = p[g.id] ?? [];
-      if (g.max === 1) return { ...p, [g.id]: cur[0] === m.id && g.min === 0 ? [] : [m.id] };
-      if (cur.includes(m.id)) return { ...p, [g.id]: cur.filter((x) => x !== m.id) };
-      if (cur.length >= g.max) return p;
+      const lim = limitOf(m);
+      if (g.max === 1 && lim === 1) return { ...p, [g.id]: cur[0] === m.id && g.min === 0 ? [] : [m.id] };
+      const n = cur.filter((x) => x === m.id).length;
+      if (lim === 1 && n) return { ...p, [g.id]: cur.filter((x) => x !== m.id) };
+      if (lim !== 0 && n >= lim) return p;
+      if (cur.length >= g.max) return g.max === 1 ? { ...p, [g.id]: [m.id] } : p;
       return { ...p, [g.id]: [...cur, m.id] };
+    });
+  const less = (g: ModifierGroup, m: Modifier) =>
+    setPicked((p) => {
+      const cur = [...(p[g.id] ?? [])];
+      const i = cur.lastIndexOf(m.id);
+      if (i >= 0) cur.splice(i, 1);
+      return { ...p, [g.id]: cur };
     });
 
   const submit = () => {
@@ -90,7 +119,7 @@ export function ModifierSheet({ item, groups, mods, guests, seat: seat0, course:
           <Stepper value={qty} onChange={setQty} min={1} label={L("الكمية", "Quantity")} />
           <div className="flex-1" />
           <Button size="lg" onClick={submit} className="min-w-52" data-autofocus>
-            {L("ضيف", "Add")} · <AnimatedMoney value={unit * qty} />
+            {edit ? L("حفظ التعديل", "Save changes") : L("ضيف", "Add")} · <AnimatedMoney value={unit * qty} />
           </Button>
         </div>
       }
@@ -113,26 +142,31 @@ export function ModifierSheet({ item, groups, mods, guests, seat: seat0, course:
               </legend>
               <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-3" role={g.max === 1 ? "radiogroup" : "group"} aria-label={loc(g.name)}>
                 {opts.map((m) => {
-                  const on = picked[g.id]?.includes(m.id) ?? false;
-                  const full = !on && g.max > 1 && n >= g.max;
+                  const c = countOf(g, m);
+                  const on = c > 0;
+                  const lim = limitOf(m);
+                  const counter = lim !== 1;
+                  const full = (!on || counter) && g.max > 1 && n >= g.max;
                   return (
+                    <div key={m.id} className="relative">
                     <motion.button
-                      key={m.id}
                       type="button"
-                      role={g.max === 1 ? "radio" : "checkbox"}
+                      role={g.max === 1 && !counter ? "radio" : "checkbox"}
                       aria-checked={on}
-                      disabled={!m.available || full}
+                      disabled={!m.available || full || (counter && lim !== 0 && c >= lim)}
                       whileTap={reduced ? undefined : { scale: 0.96 }}
                       transition={spring.snappy}
                       onClick={() => toggle(g, m)}
                       className={cn(
-                        "flex min-h-14 items-center gap-2.5 rounded-xl border px-3 py-2 text-start transition-colors disabled:opacity-40",
+                        "flex min-h-14 w-full items-center gap-2.5 rounded-xl border px-3 py-2 text-start transition-colors disabled:opacity-40",
                         on ? "border-primary bg-primary-soft text-ink" : "border-line bg-surface hover:border-line-strong",
+                        counter && on && "disabled:opacity-100",
                       )}
                     >
-                      <span className={cn("grid size-5 shrink-0 place-items-center border-2 transition-colors", g.max === 1 ? "rounded-full" : "rounded-md", on ? "border-primary bg-primary text-primary-ink" : "border-line-strong")}>
-                        {on ? <Check className="size-3.5" strokeWidth={3} /> : null}
+                      <span className={cn("num grid size-5 shrink-0 place-items-center border-2 text-[11px] font-bold transition-colors", g.max === 1 && !counter ? "rounded-full" : "rounded-md", on ? "border-primary bg-primary text-primary-ink" : "border-line-strong")}>
+                        {on ? (counter ? c : <Check className="size-3.5" strokeWidth={3} />) : null}
                       </span>
+                      {imgOf(m) ? <img src={imgOf(m)!} alt="" className="size-11 shrink-0 rounded-lg object-cover" /> : null}
                       <span className="min-w-0 flex-1">
                         <span className="block text-[14.5px] font-semibold leading-tight">{loc(m.name)}</span>
                         {m.price ? (
@@ -142,6 +176,10 @@ export function ModifierSheet({ item, groups, mods, guests, seat: seat0, course:
                         ) : null}
                       </span>
                     </motion.button>
+                    {counter && on ? (
+                      <button type="button" onClick={() => less(g, m)} aria-label={L("شيل واحد", "Remove one")} className="absolute end-1.5 top-1/2 grid size-8 -translate-y-1/2 place-items-center rounded-lg border border-line bg-surface text-[18px] font-bold hover:bg-surface-2">−</button>
+                    ) : null}
+                    </div>
                   );
                 })}
               </div>
@@ -149,37 +187,14 @@ export function ModifierSheet({ item, groups, mods, guests, seat: seat0, course:
           );
         })}
 
-        <div className="grid gap-4 sm:grid-cols-2">
-          <div>
-            <p className="mb-2 text-[13px] font-semibold text-ink-2">{L("الكرسي", "Seat")}</p>
-            <div className="flex flex-wrap gap-1.5">
-              {[null, ...Array.from({ length: Math.max(1, Math.min(guests, 12)) }, (_, i) => i + 1)].map((s) => (
-                <button key={String(s)} type="button" onClick={() => setSeat(s)} aria-pressed={seat === s} className={cn("num h-10 min-w-10 rounded-xl border px-3 text-[14px] font-semibold", seat === s ? "border-primary bg-primary text-primary-ink" : "border-line bg-surface hover:bg-surface-2")}>
-                  {s ?? L("مشترك", "Shared")}
-                </button>
-              ))}
-            </div>
-          </div>
-          <div>
-            <p className="mb-2 text-[13px] font-semibold text-ink-2">{L("الكورس", "Course")}</p>
-            <div className="flex flex-wrap gap-1.5">
-              {[1, 2, 3].map((c) => (
-                <button key={c} type="button" onClick={() => setCourse(c)} aria-pressed={course === c} className={cn("h-10 rounded-xl border px-3 text-[14px] font-semibold", course === c ? "border-primary bg-primary text-primary-ink" : "border-line bg-surface hover:bg-surface-2")}>
-                  {c === 1 ? L("١ · مقبلات", "1 · Starters") : c === 2 ? L("٢ · رئيسي", "2 · Mains") : L("٣ · حلو", "3 · Dessert")}
-                </button>
-              ))}
-            </div>
-          </div>
-        </div>
-
         <div>
           <label htmlFor="mod-notes" className="mb-2 block text-[13px] font-semibold text-ink-2">
             {L("ملاحظات للمطبخ", "Kitchen notes")}
           </label>
           <div className="mb-2 flex flex-wrap gap-1.5">
-            {QUICK_NOTES.map((n) => (
-              <button key={n.en} type="button" onClick={() => setNotes((v) => (v.includes(n[lang]) ? v : v ? `${v}، ${n[lang]}` : n[lang]))} className="h-9 rounded-full border border-line bg-surface-2 px-3 text-[13px] font-medium hover:bg-surface-3">
-                {n[lang]}
+            {quick.map((n) => (
+              <button key={n} type="button" onClick={() => setNotes((v) => (v.includes(n) ? v : v ? `${v}، ${n}` : n))} className="h-9 rounded-full border border-line bg-surface-2 px-3 text-[13px] font-medium hover:bg-surface-3">
+                {n}
               </button>
             ))}
           </div>

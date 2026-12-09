@@ -24,6 +24,8 @@ export interface ZReport {
   closedAt: string
   firstNumber: number | null
   lastNumber: number | null
+  /** Receipt numbers of the device that are not in this shift (issued in another shift or with none), shown on the report instead of blocking it */
+  missing: number[]
   sales: { count: number; net: Amount; service: Amount; vat: Amount; delivery: Amount; discount: Amount; total: Amount }
   returns: { count: number; net: Amount; vat: Amount; total: Amount }
   byCategory: Record<string, Amount>
@@ -55,8 +57,9 @@ export function zReport(input: {
   const returns = input.docs.filter((d) => d.kind === 'return')
   const nums = input.docs.map((d) => d.number).sort((a, b) => a - b)
 
-  // Receipt numbers must be continuous: a gap means a document went missing.
-  for (let i = 1; i < nums.length; i++) if (nums[i] !== nums[i - 1] + 1) throw new Error(`receipt numbers jump from ${nums[i - 1]} to ${nums[i]}`)
+  // Receipt numbers should be continuous; a gap is listed on the report (Saqr 2026-11-29: it used to block the shift screen)
+  const missing: number[] = []
+  for (let i = 1; i < nums.length; i++) for (let n = nums[i - 1] + 1; n < nums[i]; n++) missing.push(n)
 
   const byMethod = Object.fromEntries(METHODS.map((m) => [m, ZERO])) as Record<PaymentMethod, Amount>
   let cashSales = ZERO
@@ -87,6 +90,7 @@ export function zReport(input: {
     closedAt: input.closedAt,
     firstNumber: nums[0] ?? null,
     lastNumber: nums[nums.length - 1] ?? null,
+    missing,
     sales: { count: sales.length, net: s('net', sales), service: s('service', sales), vat: s('vat', sales), delivery: s('deliveryFee', sales), discount: s('discount', sales), total: s('payable', sales) },
     returns: { count: returns.length, net: s('net', returns), vat: s('vat', returns), total: s('payable', returns) },
     byCategory,

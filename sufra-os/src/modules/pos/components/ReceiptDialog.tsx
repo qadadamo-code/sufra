@@ -6,16 +6,55 @@ import type { InvoiceDesign } from "@/data/types";
 import { useT } from "@/i18n/i18n";
 import { printNode, ReceiptView, type ReceiptModel } from "@/lib/receipt";
 import { Button, Dialog, Segmented, useHotkeys, useReduced } from "@/ui";
+import { useDb, useLive } from "@/data/hooks";
+import { useSession } from "@/auth/session";
+import { useToast } from "@/ui";
+import { queuePrint, viaStation } from "@/modules/cc/print/station";
+import { listsOf } from "@/modules/cc/lib";
+import { printOf } from "@/modules/cc/print/setup";
+import { useCanPrint } from "@/modules/cc/hall/useCanPrint";
+
+/** prints a receipt straight away on the branch's receipt printer (through the print station when it is on) */
+export function useReceiptPrint() {
+  const { L } = useT();
+  const db = useDb();
+  const { staff, branchId } = useSession();
+  const { toast } = useToast();
+  const setup = printOf(listsOf(useLive("mfgSettings").data[0]), branchId);
+  const printer = setup.printers.find((p) => p.id === setup.receiptPrinterId) ?? null;
+  const station = viaStation(setup, setup.receiptPrinterId);
+  const canPrint = useCanPrint();
+  return (model: ReceiptModel) => {
+    if (!canPrint) return void toast({ title: L("الطباعة من الكاشير بس", "Printing is for the cashier only"), description: L("دورك مالوش صلاحية «طباعة الشيك والفاتورة»", "Your role can't print checks"), tone: "warn" });
+    const paper = printer?.paper ?? model.design.paper;
+    const m = { ...model, design: { ...model.design, paper } };
+    if (station) return void queuePrint(db, { printer: station, kind: "receipt", payload: { model: m } }, staff?.id ?? null, setup).then(() => toast({ title: L(`الفاتورة اتبعتت للطباعة على ${station.name}`, `Receipt sent to ${station.name}`), tone: "success", duration: 1800 }), () => printNode(<ReceiptView model={m} />, paper));
+    return void printNode(<ReceiptView model={m} />, paper);
+  };
+}
 
 export function ReceiptDialog({ open, onClose, model, title, etaError, actions }: { open: boolean; onClose: () => void; model: ReceiptModel | null; title?: string; etaError?: string | null; actions?: ReactNode }) {
   const { L } = useT();
   const reduced = useReduced();
   const [paper, setPaper] = useState<InvoiceDesign["paper"]>("80");
+  // طابعة فواتير الكاشير (التشغيل > اعدادات التشغيل): its paper wins over the design's
+  const setup = printOf(listsOf(useLive("mfgSettings").data[0]), useSession().branchId);
+  const printer = setup.printers.find((p) => p.id === setup.receiptPrinterId) ?? null;
   useEffect(() => {
-    if (open && model) setPaper(model.design.paper);
-  }, [open, model?.design.paper]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (open && model) setPaper(printer?.paper ?? model.design.paper);
+  }, [open, model?.design.paper, printer?.paper]); // eslint-disable-line react-hooks/exhaustive-deps
   const m = model ? { ...model, design: { ...model.design, paper } } : null;
-  const print = () => m && printNode(<ReceiptView model={m} />, paper);
+  const db = useDb();
+  const { staff } = useSession();
+  const { toast } = useToast();
+  // محطة الطباعة: from any device the receipt goes to the station, which prints it on the receipt printer by IP
+  const station = viaStation(setup, setup.receiptPrinterId);
+  const canPrint = useCanPrint();
+  const print = () => {
+    if (!m || !canPrint) return;
+    if (station) return void queuePrint(db, { printer: station, kind: "receipt", payload: { model: m } }, staff?.id ?? null, setup).then(() => toast({ title: L(`اتبعتت للطباعة على ${station.name}`, `Sent to ${station.name}`), tone: "success", duration: 1800 }), () => printNode(<ReceiptView model={m} />, paper));
+    return printNode(<ReceiptView model={m} />, paper);
+  };
   useHotkeys({ "mod+p": (e) => (e.preventDefault(), print()) }, { enabled: open });
   return (
     <Dialog
@@ -26,13 +65,14 @@ export function ReceiptDialog({ open, onClose, model, title, etaError, actions }
       footer={
         <>
           {actions}
-          <Button size="lg" icon={<Printer className="size-5" />} onClick={print} data-autofocus>
-            {L("اطبع", "Print")}
+          <Button size="lg" icon={<Printer className="size-5" />} onClick={print} disabled={!canPrint} title={canPrint ? undefined : L("الطباعة من الكاشير بس", "Cashier only")} data-autofocus>
+            {canPrint ? L("اطبع", "Print") : L("الطباعة من الكاشير", "Cashier prints")}
           </Button>
         </>
       }
     >
       <div className="grid gap-3">
+        {printer ? <p className="text-[13px] text-muted">{L(`الطابعة: ${printer.name}${printer.ip ? ` (${printer.ip})` : ""}`, `Printer: ${printer.name}`)}</p> : null}
         <Segmented label={L("مقاس الورق", "Paper")} value={paper} onChange={setPaper} options={[{ value: "58", label: "58mm" }, { value: "80", label: "80mm" }, { value: "a4", label: "A4" }]} />
         {m?.eta ? (
           <p className="flex items-center gap-2 rounded-xl bg-ok-soft px-3 py-2 text-[13px] font-medium text-ok">

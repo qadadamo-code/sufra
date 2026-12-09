@@ -1,32 +1,45 @@
 /** Category rail + search + item grid. Tap = add (or open modifiers), long-press/right-click = always open the sheet. */
-import { forwardRef, useMemo, useRef, useState } from "react";
+import { forwardRef, useCallback, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { Ban, Flame, Leaf, Search, Sparkles, Star, X } from "lucide-react";
+import { Ban, Leaf, SlidersHorizontal, Percent, Search, Sparkles, Star, X, TrendingUp } from "lucide-react";
+import type { Fame } from "@/modules/menu/sold";
 import type { MenuCategory, MenuItem } from "@/data/types";
 import { useT } from "@/i18n/i18n";
 import { matches } from "@/lib/arabic";
 import { cn } from "@/lib/cn";
 import { formatMoney } from "@/lib/money";
 import { spring, useReduced } from "@/ui";
+import { menuPhoto } from "@/data/westeros/menuImages";
 import { catIcon, Chip } from "./bits";
+import type { StockInfo } from "../stockInfo";
 
 export interface MenuPanelProps {
   cats: MenuCategory[];
   items: MenuItem[];
   counts: Map<string, number>;
   onPick: (item: MenuItem, opts: { forceSheet: boolean }) => void;
+  /** الأكثر طلباً / تريند, from the last 30 days of sales */
+  fame?: Map<string, Fame>;
+  /** مكونات الصنف والمتاح في الفرع (hover / long-press), null = no recipe */
+  stock?: (item: MenuItem) => StockInfo;
 }
+type Peek = { item: MenuItem; rect: DOMRect; pinned: boolean };
 
-export const MenuPanel = forwardRef<HTMLInputElement, MenuPanelProps>(function MenuPanel({ cats, items, counts, onPick }, searchRef) {
+export const MenuPanel = forwardRef<HTMLInputElement, MenuPanelProps>(function MenuPanel({ cats, items, counts, onPick, fame, stock }, searchRef) {
   const { L, loc, lang } = useT();
   const reduced = useReduced();
-  const [cat, setCat] = useState<string | "all">("all");
+  const [peek, setPeek] = useState<Peek | null>(null);
+  const [picked, setCat] = useState<string | "all" | "discounts">("all");
+  // من غير خانة «الكل» (Saqr 2026-12-03): الكاشير بيفتح على أول فئة
+  const cat = picked === "all" || (picked !== "discounts" && !cats.some((c) => c.id === picked)) ? (cats[0]?.id ?? "all") : picked;
+  const discounted = useMemo(() => items.filter((i) => (i.discount ?? 0) > 0), [items]);
   const [q, setQ] = useState("");
-  const catById = useMemo(() => new Map(cats.map((c) => [c.id, c])), [cats]);
+  const catWheel = useWheelRow();
+  const catById = useMemo(() => new Map(cats.map((c, i) => [c.id, { ...c, sort: i }])), [cats]);
   const shown = useMemo(() => {
-    const list = q.trim() ? items.filter((i) => matches(`${i.name.ar} ${i.name.en} ${i.sku ?? ""} ${catById.get(i.categoryId)?.name.ar ?? ""}`, q)) : cat === "all" ? items : items.filter((i) => i.categoryId === cat);
+    const list = q.trim() ? items.filter((i) => matches(`${i.name.ar} ${i.name.en} ${i.sku ?? ""} ${catById.get(i.categoryId)?.name.ar ?? ""}`, q)) : cat === "all" ? items : cat === "discounts" ? discounted : items.filter((i) => i.categoryId === cat);
     return cat === "all" && !q.trim() ? [...list].sort((a, b) => (catById.get(a.categoryId)?.sort ?? 0) - (catById.get(b.categoryId)?.sort ?? 0) || a.sort - b.sort) : list;
-  }, [items, cat, q, catById]);
+  }, [items, cat, q, catById, discounted]);
   const inCat = useMemo(() => {
     const m = new Map<string, number>();
     for (const [itemId, n] of counts) {
@@ -63,10 +76,14 @@ export const MenuPanel = forwardRef<HTMLInputElement, MenuPanelProps>(function M
           ) : null}
         </label>
       </div>
-      <div className="flex gap-2 overflow-x-auto px-3 pb-2 no-scrollbar @3xl:px-4" role="tablist" aria-label={L("الأقسام", "Categories")}>
-        <Chip active={cat === "all" && !q} onClick={() => (setCat("all"), setQ(""))}>
-          {L("الكل", "All")}
-        </Chip>
+      {/* الفئات كلها ظاهرة من غير سكرول (Saqr 2026-12-03) */}
+      <div ref={catWheel} className="flex flex-wrap gap-2 px-3 pb-2 @3xl:px-4" role="tablist" aria-label={L("الأقسام", "Categories")}>
+        {discounted.length ? (
+          <Chip active={cat === "discounts" && !q} color="var(--sf-danger)" onClick={() => (setCat("discounts"), setQ(""))} count={discounted.length}>
+            <Percent aria-hidden />
+            {L("الخصومات", "Discounts")}
+          </Chip>
+        ) : null}
         {cats.map((c) => {
           const Icon = catIcon(c.icon);
           return (
@@ -84,17 +101,49 @@ export const MenuPanel = forwardRef<HTMLInputElement, MenuPanelProps>(function M
           <motion.ul layout={!reduced} className="grid grid-cols-2 gap-2.5 @lg:grid-cols-3 @3xl:grid-cols-4 @6xl:grid-cols-5" aria-label={L("الأصناف", "Items")}>
             <AnimatePresence initial={false}>
               {shown.map((it) => (
-                <ItemTile key={it.id} item={it} cat={catById.get(it.categoryId)} count={counts.get(it.id) ?? 0} onPick={onPick} lang={lang} />
+                <ItemTile key={it.id} item={it} cat={catById.get(it.categoryId)} count={counts.get(it.id) ?? 0} onPick={onPick} lang={lang} fame={fame?.get(it.id)} info={stock ? stock(it) : undefined} onPeek={stock ? setPeek : undefined} />
               ))}
             </AnimatePresence>
           </motion.ul>
         )}
       </div>
+      {peek && stock ? <PeekCard peek={peek} info={stock(peek.item)} onClose={() => setPeek(null)} onOptions={() => (setPeek(null), onPick(peek.item, { forceSheet: true }))} /> : null}
     </section>
   );
 });
 
-function ItemTile({ item, cat, count, onPick, lang }: { item: MenuItem; cat?: MenuCategory; count: number; onPick: MenuPanelProps["onPick"]; lang: "ar" | "en" }) {
+/** the ingredients card: follows the mouse over a tile, or stays after a long press until a tap outside */
+function PeekCard({ peek, info, onClose, onOptions }: { peek: Peek; info: StockInfo | undefined; onClose: () => void; onOptions: () => void }) {
+  const { L, loc } = useT();
+  const W = 272;
+  const vw = typeof window === "undefined" ? 1024 : window.innerWidth;
+  const vh = typeof window === "undefined" ? 768 : window.innerHeight;
+  const left = Math.min(Math.max(8, peek.rect.left + peek.rect.width / 2 - W / 2), vw - W - 8);
+  const below = peek.rect.bottom + 8;
+  const style = below + 260 < vh ? { left, top: below } : { left, bottom: Math.max(8, vh - peek.rect.top + 8) };
+  return (
+    <>
+      {peek.pinned ? <button type="button" aria-label={L("اقفل", "Close")} className="fixed inset-0 z-40 cursor-default" onClick={onClose} /> : null}
+      <div role="tooltip" className={cn("fixed z-50 grid gap-2 rounded-2xl border border-line bg-surface p-3 text-[13px] shadow-sf-lg", !peek.pinned && "pointer-events-none")} style={{ width: W, ...style }}>
+        <span className="font-bold leading-snug">{loc(peek.item.name)}</span>
+        {/* Saqr 2026-11-25: the ingredients here are the item's description in المنيو */}
+        {loc(peek.item.description) ? <p className="leading-relaxed text-ink-2">{loc(peek.item.description)}</p> : <p className="text-muted">{L("مافي شرح مكونات بالمنيو.", "No description in the menu.")}</p>}
+        <div className={cn("rounded-xl px-2.5 py-1.5 text-[12.5px] font-semibold", info?.short ? "bg-warn-soft text-warn" : "bg-ok/10 text-ok")}>
+          {!info ? null : info.noRecipe ? L("! الصنف ما إله وصفة بأصناف البيع، فالمتاح بالفرع مش محسوب", "! No recipe, so branch stock isn't known")
+            : info.short ? L("! غير متوفر بالفرع: مكوناته مش كافية", "! Not in stock at this branch")
+            : <span className="num">{L(`المتاح بالفرع: ${info.portions}`, `In branch: ${info.portions}`)}</span>}
+        </div>
+        {peek.pinned ? (
+          <button type="button" onClick={onOptions} className="mt-1 inline-flex items-center justify-center gap-1.5 rounded-xl border border-line py-2 font-semibold text-ink-2 hover:bg-surface-2 [&_svg]:size-4">
+            <SlidersHorizontal /> {L("الخيارات والملاحظات", "Options & notes")}
+          </button>
+        ) : null}
+      </div>
+    </>
+  );
+}
+
+function ItemTile({ item, cat, count, onPick, lang, fame, info, onPeek }: { item: MenuItem; cat?: MenuCategory; count: number; onPick: MenuPanelProps["onPick"]; lang: "ar" | "en"; fame?: Fame; info?: StockInfo; onPeek?: (p: Peek | null) => void }) {
   const { L, loc } = useT();
   const reduced = useReduced();
   const Icon = catIcon(cat?.icon);
@@ -102,14 +151,33 @@ function ItemTile({ item, cat, count, onPick, lang }: { item: MenuItem; cat?: Me
   const press = useRef<ReturnType<typeof setTimeout> | null>(null);
   const long = useRef(false);
   const off = !item.available;
-  const start = () => {
+  const [broken, setBroken] = useState(false);
+  const photo = broken ? undefined : item.imageUrl ?? menuPhoto(item.name.ar);
+  const hover = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const start = (e: React.PointerEvent<HTMLButtonElement>) => {
     long.current = false;
+    const el = e.currentTarget;
+    const touch = e.pointerType !== "mouse";
+    // a mouse opens the options with a right click: holding the button a little on a slow screen is still a tap (Saqr 2026-12-04)
+    if (!touch) return;
     press.current = setTimeout(() => {
       long.current = true;
-      onPick(item, { forceSheet: true });
+      // Saqr 2026-11-25: a long press shows the ingredients and what the branch has (the card has the options button)
+      if (touch && onPeek) onPeek({ item, rect: el.getBoundingClientRect(), pinned: true });
+      else onPick(item, { forceSheet: true });
     }, 480);
   };
   const end = () => press.current && clearTimeout(press.current);
+  const enter = (e: React.PointerEvent<HTMLButtonElement>) => {
+    if (e.pointerType !== "mouse" || !onPeek) return;
+    const el = e.currentTarget;
+    hover.current = setTimeout(() => onPeek({ item, rect: el.getBoundingClientRect(), pinned: false }), 350);
+  };
+  const leave = () => {
+    end();
+    if (hover.current) clearTimeout(hover.current);
+    if (onPeek) onPeek(null);
+  };
   return (
     <motion.li layout={!reduced} initial={reduced ? false : { opacity: 0, scale: 0.96 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.96 }} transition={spring.snappy}>
       <motion.button
@@ -119,7 +187,8 @@ function ItemTile({ item, cat, count, onPick, lang }: { item: MenuItem; cat?: Me
         transition={spring.snappy}
         onPointerDown={start}
         onPointerUp={end}
-        onPointerLeave={end}
+        onPointerEnter={enter}
+        onPointerLeave={leave}
         onClick={() => {
           if (long.current) return;
           onPick(item, { forceSheet: false });
@@ -130,37 +199,53 @@ function ItemTile({ item, cat, count, onPick, lang }: { item: MenuItem; cat?: Me
           onPick(item, { forceSheet: true });
         }}
         className={cn(
-          "group relative flex h-full min-h-[112px] w-full flex-col overflow-hidden rounded-[18px] border border-line bg-surface p-3 text-start shadow-sf-sm transition-[border-color,box-shadow] hover:border-line-strong hover:shadow-sf focus-visible:outline-2",
+          "group relative flex h-full w-full flex-col overflow-hidden rounded-[18px] border border-line bg-surface text-start shadow-sf-sm transition-[border-color,box-shadow] hover:border-line-strong hover:shadow-sf focus-visible:outline-2",
           off && "opacity-55",
           count > 0 && "border-transparent ring-2",
         )}
-        style={{ ...(count > 0 ? { ["--tw-ring-color" as string]: color } : {}), backgroundImage: item.imageUrl ? undefined : `linear-gradient(160deg, color-mix(in srgb, ${color} 13%, transparent), transparent 62%)` }}
-        aria-label={`${loc(item.name)} ${formatMoney(item.price, { lang })}${off ? ` — ${L("خلصان", "sold out")}` : ""}`}
+        style={count > 0 ? { ["--tw-ring-color" as string]: color } : undefined}
+        aria-label={`${loc(item.name)} ${formatMoney(Math.max(0, item.price - (item.discount ?? 0)), { lang })}${off ? ` — ${L("خلصان", "sold out")}` : ""}`}
       >
-        {item.imageUrl ? <img src={item.imageUrl} alt="" className="absolute inset-0 size-full object-cover opacity-25" /> : null}
-        <span className="relative flex items-start justify-between gap-2">
-          <span className="grid size-8 place-items-center rounded-xl text-white shadow-sf-sm" style={{ background: color }}>
-            <Icon className="size-[17px]" aria-hidden />
+        {/* الصورة كبيرة، والعلامات فوقها زي الإشعار (Mohammed 2026-11-24) */}
+        <span className="relative block aspect-[4/3] w-full overflow-hidden" style={{ background: `radial-gradient(circle at 50% 60%, color-mix(in srgb, ${color} 22%, transparent), color-mix(in srgb, ${color} 6%, transparent) 70%)` }}>
+          {photo ? (
+            <img src={photo} alt="" loading="lazy" decoding="async" onError={() => setBroken(true)} className="absolute inset-0 size-full object-cover transition-transform duration-200 group-hover:scale-[1.04]" />
+          ) : (
+            <span className="absolute inset-0 grid place-items-center" style={{ color }}>
+              <Icon className="size-12 opacity-80" aria-hidden />
+            </span>
+          )}
+          <span className="absolute inset-x-1.5 top-1.5 flex flex-wrap items-start gap-1 pe-8 [&>span]:shadow-sf-sm">
+            {/* Saqr 2026-11-24: the discount mark is just %, no value; no spicy mark */}
+            {item.discount && item.price ? <span className="num rounded-full bg-danger px-2 py-0.5 text-[11.5px] font-bold leading-4 text-white" aria-label={L("عليه خصم", "Discounted")}>%</span> : null}
+            {fame ? (
+              <span className={cn("inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-bold leading-4 [&_svg]:size-3", fame === "top" ? "bg-brass text-black" : "bg-info text-white")}>
+                {fame === "top" ? null : <TrendingUp />} {fame === "top" ? L("الأكثر طلباً", "Best seller") : L("تريند", "Trending")}
+              </span>
+            ) : null}
+            {item.tags.includes("popular") && !fame ? <span className="inline-flex items-center gap-1 rounded-full bg-brass px-2 py-0.5 text-[11px] font-bold leading-4 text-black [&_svg]:size-3"><Star className="fill-current" /> {L("مميز", "Popular")}</span> : null}
+            {item.tags.includes("chef") ? <span className="inline-flex items-center rounded-full bg-surface/90 px-1.5 py-0.5 text-brass-text [&_svg]:size-3.5"><Sparkles aria-label={L("اختيار الشيف", "Chef's pick")} /></span> : null}
+            {item.tags.includes("veg") ? <span className="inline-flex items-center rounded-full bg-surface/90 px-1.5 py-0.5 text-ok [&_svg]:size-3.5"><Leaf aria-label={L("نباتي", "Vegetarian")} /></span> : null}
           </span>
-          <span className={cn("flex gap-1 text-brass transition-opacity [&_svg]:size-4", count > 0 && "opacity-0")}>
-            {item.tags.includes("popular") ? <Star aria-label={L("الأكثر طلبًا", "Popular")} className="fill-current" /> : null}
-            {item.tags.includes("chef") ? <Sparkles aria-label={L("اختيار الشيف", "Chef's pick")} /> : null}
-            {item.tags.includes("spicy") ? <Flame aria-label={L("حرّاق", "Spicy")} className="text-danger" /> : null}
-            {item.tags.includes("veg") ? <Leaf aria-label={L("نباتي", "Vegetarian")} className="text-ok" /> : null}
+          {info?.short && !off ? (
+            <span className="absolute bottom-1.5 start-1.5 grid size-7 place-items-center rounded-full bg-warn text-[16px] font-black leading-none text-white shadow-sf" aria-label={L("مش متوفر بالفرع", "Short in branch")}>!</span>
+          ) : null}
+          {off ? (
+            <span className="absolute inset-x-0 bottom-0 flex items-center justify-center gap-1 bg-danger py-0.5 text-[12px] font-bold text-white">
+              <Ban className="size-3.5" /> {L("خلصان", "Sold out")}
+            </span>
+          ) : null}
+        </span>
+        <span className="flex flex-1 flex-col gap-1 p-2.5">
+          <span className="line-clamp-2 text-[15px] font-semibold leading-snug">{loc(item.name)}</span>
+          <span className="mt-auto flex items-center justify-between gap-2">
+            <span className="flex items-baseline gap-1.5" dir="ltr">
+              <span className="num text-[16px] font-bold text-ink">{formatMoney(Math.max(0, item.price - (item.discount ?? 0)), { lang, compact: true, bare: true })}</span>
+              {item.discount ? <span className="num text-[12px] text-muted line-through">{formatMoney(item.price, { lang, compact: true, bare: true })}</span> : null}
+            </span>
+            {item.modifierGroupIds.length ? <span className="rounded-full bg-surface-3 px-2 py-0.5 text-[11px] font-semibold text-muted">{L("اختيارات", "options")}</span> : null}
           </span>
         </span>
-        <span className="relative mt-2 line-clamp-2 text-[15px] font-semibold leading-snug">{loc(item.name)}</span>
-        <span className="relative mt-auto flex items-end justify-between gap-2 pt-2">
-          <span className="num text-[14.5px] font-semibold text-ink-2" dir="ltr">
-            {formatMoney(item.price, { lang, compact: true, bare: true })}
-          </span>
-          {item.modifierGroupIds.length ? <span className="rounded-full bg-surface-3 px-2 text-[11px] font-semibold text-muted">{L("اختيارات", "options")}</span> : null}
-        </span>
-        {off ? (
-          <span className="absolute inset-x-0 bottom-0 flex items-center justify-center gap-1 bg-danger py-0.5 text-[12px] font-bold text-white">
-            <Ban className="size-3.5" /> {L("خلصان", "86'd")}
-          </span>
-        ) : null}
         <AnimatePresence>
           {count > 0 ? (
             <motion.span
@@ -179,4 +264,22 @@ function ItemTile({ item, cat, count, onPick, lang }: { item: MenuItem; cat?: Me
       </motion.button>
     </motion.li>
   );
+}
+
+/** شريط الفئات بيتحرك بعجلة الماوس (Saqr 2026-12-03): the vertical wheel scrolls the row sideways */
+function useWheelRow() {
+  const off = useRef<(() => void) | null>(null);
+  return useCallback((el: HTMLDivElement | null) => {
+    off.current?.();
+    off.current = null;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      if (Math.abs(e.deltaY) <= Math.abs(e.deltaX) || el.scrollWidth <= el.clientWidth) return;
+      e.preventDefault();
+      const rtl = getComputedStyle(el).direction === "rtl";
+      el.scrollBy({ left: rtl ? -e.deltaY : e.deltaY });
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    off.current = () => el.removeEventListener("wheel", onWheel);
+  }, []);
 }

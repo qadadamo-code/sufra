@@ -7,25 +7,32 @@
  *    stored in `ledgerEntries` (Units).
  *  - Z/X reports are sufra-finance `zReport` over the shift's receipts and cash movements.
  */
+import { taxFor } from "@/data/channels";
+import { workDayOf } from "@/lib/workDay";
 import { Ledger, type JournalEntry } from "@finance/ledger";
 import { ACCOUNTS } from "@finance/ledger";
 import { postCashMove, postDrawerCount, postReturn, postSale } from "@finance/posting";
 import { priceBill, type Bill } from "@finance/tax";
 import { zReport, type ShiftDoc, type ZReport } from "@finance/shift";
+import { listSoon } from "@/data/quick";
 import type { Db } from "@/data/hooks";
+import { COST_CONTROL_ONLY } from "@/costControl";
 import { setTableStatus } from "@/data/ops";
 import { priceItems, toTaxProfile } from "@/data/pricing";
-import type { CashMoveKind, Check, LedgerEntry, Payment, PaymentMethod, Receipt, ReceiptBill, Settings, Shift } from "@/data/types";
+import type { DeliveryMethod } from "@/data/financeTypes";
+import type { CashMoveKind, Check, LedgerEntry, Order, Payment, PaymentMethod, Receipt, ReceiptBill, Settings, Shift } from "@/data/types";
+import { methodsOf, takenAtTill } from "@/modules/cc/finance/delivery";
 import { fromAmount, toAmount, type Units } from "@/lib/money";
 import { loadRaw, saveRaw } from "@/lib/storage";
 import { nowIso } from "@/lib/time";
 import { freezeBill, toFinanceBill, toFinancePayments } from "@/lib/receipt/bill";
+import { zChannelOf, zDetail, type ZDetail } from "./zDetail";
 import { etaConfig, etaSettingsOf, issueEtaReceipt, EtaValidationError } from "@/lib/receipt/eta";
 // KSA: ZATCA documents instead of ETA e-receipts (country switch in src/lib/zatca/settings.ts)
-import { buildZatcaDocument, type IssuedZatca } from "@/lib/zatca/issue";
+import type { IssuedZatca } from "@/lib/zatca/issue";
 import { taxRegime } from "@/lib/zatca/settings";
 import type { ZatcaBuyer, ZatcaInvoiceRow } from "@/lib/zatca/model";
-import { loadTicket } from "./ops";
+import { loadTicket, type Ticket } from "./ops";
 import { onCheckPaid } from "@/modules/marketing/ops";
 import { deductForItems } from "@/modules/inventory/deduct";
 import { remaining, toPiastre } from "./math";
@@ -40,7 +47,7 @@ export const receiptNumber = (device: string, seq: number) => `${device}-${Strin
 
 /* ───────── tenders ───────── */
 
-export async function takePayment(db: Db, check: Check, p: { method: PaymentMethod; amount: Units; tip: Units; tendered: Units | null; reference?: string | null; splitLabel?: string | null }) {
+export async function takePayment(db: Db, check: Check, p: { method: PaymentMethod; amount: Units; tip: Units; tendered: Units | null; reference?: string | null; splitLabel?: string | null; payMethodId?: string | null }) {
   const amount = toPiastre(p.amount);
   if (amount <= 0) throw new Error("amount must be positive");
   if (p.tip && p.method === "cash") throw new Error("cash tips go to the tip jar, not through the till");
@@ -48,12 +55,16 @@ export async function takePayment(db: Db, check: Check, p: { method: PaymentMeth
   const row = await db.insert("payments", {
     branchId, checkId: check.id, method: p.method, amount, tip: toPiastre(p.tip), tendered: p.method === "cash" ? (p.tendered ?? amount) : null,
     change: p.method === "cash" ? Math.max(0, (p.tendered ?? amount) - amount) : null, reference: p.reference ?? null, splitLabel: p.splitLabel ?? null,
-    status: "captured", takenBy: db.actorId, refundOf: null,
+    status: "captured", takenBy: db.actorId, refundOf: null, ...(p.payMethodId ? { payMethodId: p.payMethodId } : {}),
   });
   const paid = (await db.list("payments", { where: { checkId: check.id, status: "captured" } })).reduce((a, x) => a + x.amount, 0);
   await db.update("checks", check.id, { paid });
+  lastPaid.set(check.id, paid);
   return row;
 }
+/** the check's paid total right after takePayment saved it (saves the cashier one more round trip) */
+const lastPaid = new Map<string, number>();
+export const paidAfterTake = (checkId: string): number | undefined => lastPaid.get(checkId);
 
 /** Undo a tender before the check is closed. */
 export async function voidPayment(db: Db, p: Payment) {
@@ -61,6 +72,14 @@ export async function voidPayment(db: Db, p: Payment) {
   const paid = (await db.list("payments", { where: { checkId: p.checkId, status: "captured" } })).reduce((a, x) => a + x.amount, 0);
   await db.update("checks", p.checkId, { paid });
   await db.audit("payment.void", "payments", p.id, { amount: p.amount, method: p.method });
+}
+
+/** إرجاع دفعة لطلب بيتلغي (Saqr 2026-11-26): the money goes back to the customer; the payment stays as refunded */
+export async function refundOpenPayment(db: Db, p: Payment, reason: string, approvedBy: string | null) {
+  await db.update("payments", p.id, { status: "refunded" });
+  const paid = (await db.list("payments", { where: { checkId: p.checkId, status: "captured" } })).reduce((a, x) => a + x.amount, 0);
+  await db.update("checks", p.checkId, { paid });
+  await db.audit("payment.refund", "payments", p.id, { amount: p.amount, method: p.method, reason }, approvedBy);
 }
 
 /* ───────── receipts & ETA ───────── */
@@ -71,9 +90,7 @@ async function lastReceipt(db: Db, branchId: string, device: string) {
 }
 
 async function context(db: Db, branchId: string) {
-  const [settings] = await db.list("settings");
-  const [restaurant] = await db.list("restaurants");
-  const branch = await db.get("branches", branchId);
+  const [[settings], [restaurant], branch] = await Promise.all([listSoon(db, "settings"), listSoon(db, "restaurants"), listSoon(db, "branches", { where: { id: branchId } }).then((r) => r[0] ?? null)]);
   if (!settings || !restaurant) throw new Error("restaurant settings missing");
   return { settings, restaurant, branch };
 }
@@ -89,8 +106,7 @@ async function issueDocument(
   db: Db,
   x: { kind: "SC" | "RC"; checkId: string; branchId: string; shiftId: string | null; device: string; bill: Bill; frozen: ReceiptBill; payments: { method: PaymentMethod; amount: Units; tip: Units }[]; refundOf: Receipt | null; orderRef: string | null; buyer?: ZatcaBuyer | null; reason?: string },
 ): Promise<IssueOut> {
-  const { settings, restaurant, branch } = await context(db, x.branchId);
-  const prev = await lastReceipt(db, x.branchId, x.device);
+  const [{ settings, restaurant, branch }, prev] = await Promise.all([context(db, x.branchId), lastReceipt(db, x.branchId, x.device)]);
   const seq = (prev?.seq ?? 0) + 1;
   const receiptNo = receiptNumber(x.device, seq);
   const issuedAt = new Date();
@@ -116,6 +132,7 @@ async function issueDocument(
   if (regime === "zatca") {
     try {
       const [original] = x.refundOf ? await db.list("zatcaInvoices", { where: { receiptId: x.refundOf.id } }) : [];
+      const { buildZatcaDocument } = await import("@/lib/zatca/issue");
       zatcaDoc = await buildZatcaDocument(db, {
         settings, restaurant, branch, branchId: x.branchId, device: x.device, kind: x.kind, bill: x.bill, frozen: x.frozen, payments: x.payments, receiptNo, issuedAt,
         checkId: x.checkId, original: original ?? null, reason: x.reason, buyer: x.buyer ?? null,
@@ -149,6 +166,8 @@ const toRow = (e: JournalEntry, branchId: string | null): Omit<LedgerEntry, "id"
 });
 
 async function post(db: Db, branchId: string | null, fn: (l: Ledger) => JournalEntry | null) {
+  // the Cost Control version posts the till's shifts into الحسابات when they close (cc/finance/posSync.ts)
+  if (COST_CONTROL_ONLY) return null;
   try {
     const e = fn(new Ledger());
     if (e) await db.insert("ledgerEntries", toRow(e, branchId));
@@ -160,12 +179,8 @@ async function post(db: Db, branchId: string | null, fn: (l: Ledger) => JournalE
   }
 }
 
-export const businessDate = (d = new Date()) => {
-  // restaurants open past midnight: before 05:00 still belongs to yesterday's business day
-  const x = new Date(d.getTime() - 5 * 3600_000);
-  const p = (n: number) => String(n).padStart(2, "0");
-  return `${x.getFullYear()}-${p(x.getMonth() + 1)}-${p(x.getDate())}`;
-};
+/** يوم الشغل (Saqr 2026-12-05): from إقفال اليوم, else before 05:00 Cairo still belongs to yesterday */
+export const businessDate = (d = new Date()) => workDayOf(d);
 
 /* ───────── closing a check ───────── */
 
@@ -174,27 +189,32 @@ export interface CloseResult {
   etaError: string | null;
   zatca?: ZatcaInvoiceRow | null;
   ledgerError: string | null;
+  /** the ticket and captured payments the receipt was made from (so the till needn't read them again) */
+  ticket?: Ticket;
+  payments?: Payment[];
+  /** with { background: true }: the bookkeeping still running after the receipt is out (resolves to the ledger error) */
+  after?: Promise<string | null>;
 }
 
 /** Called once the tenders cover the total: freezes the bill, issues the receipt + e-receipt, posts the sale, frees the table. */
-export async function closeCheck(db: Db, checkId: string, opts: { shift: Shift | null; device: string }): Promise<CloseResult> {
-  const t = await loadTicket(db, checkId);
+export async function closeCheck(db: Db, checkId: string, opts: { shift: Shift | null; device: string; background?: boolean; /** its new lines are being sent to the kitchen right now: they keep the order open like sent ones */ kitchen?: boolean }): Promise<CloseResult> {
+  // every read at once, the settings from the short cache (Saqr 2026-12-07: faster cashier)
+  const [t, [settings], exemptItems, pays, [fin]] = await Promise.all([loadTicket(db, checkId), listSoon(db, "settings"), listSoon(db, "menuItems", { where: { vatExempt: true } }), db.list("payments", { where: { checkId, status: "captured" } }), listSoon(db, "finSettings").catch(() => [])]);
   if (!t) throw new Error("check not found");
   if (t.check.status === "paid") {
     const [r] = await db.list("receipts", { where: { checkId, kind: "SC" } });
     if (r) return { receipt: r, etaError: null, ledgerError: null, zatca: (await db.list("zatcaInvoices", { where: { receiptId: r.id } }))[0] ?? null };
   }
-  const [settings] = await db.list("settings");
   const order = t.orders[0];
-  const vatExempt = new Set((await db.list("menuItems", { where: { vatExempt: true } })).map((m) => m.id));
-  const { bill } = priceItems(t.items, { mode: order?.mode ?? "dine_in", tax: settings.tax, discount: t.check.discount, deliveryFee: order?.deliveryFee, vatExemptItemIds: vatExempt });
+  const vatExempt = new Set(exemptItems.map((m) => m.id));
+  const { bill } = priceItems(t.items, { mode: order?.mode ?? "dine_in", tax: taxFor(settings, order), discount: t.check.discount, deliveryFee: order?.deliveryFee, vatExemptItemIds: vatExempt });
   if (!bill) throw new Error("empty check");
-  const pays = await db.list("payments", { where: { checkId, status: "captured" } });
   const due = remaining(fromAmount(bill.payable), pays);
   if (due > 0) throw new Error("check is not fully paid");
   const live = t.items.filter((i) => i.status !== "void");
   const frozen = freezeBill(bill, live);
-  const tenders = pays.map((p) => ({ method: p.method, amount: p.amount, tip: p.tip }));
+  const pmName = new Map(((fin?.data as { payMethods?: { sales?: { id: string; name: string }[] } } | undefined)?.payMethods?.sales ?? []).map((m) => [m.id, m.name]));
+  const tenders = pays.map((p) => ({ method: p.method, amount: p.amount, tip: p.tip, ...(p.payMethodId ? { payMethodId: p.payMethodId, label: pmName.get(p.payMethodId) ?? null } : {}) }));
   // overpayment by card/wallet (cash change is handled at the till) is not allowed to slip into revenue
   const over = tenders.reduce((a, p) => a + p.amount, 0) - frozen.payable;
   if (over > 0) {
@@ -207,23 +227,40 @@ export async function closeCheck(db: Db, checkId: string, opts: { shift: Shift |
   });
   const now = nowIso();
   await db.update("checks", checkId, { status: "paid", closedAt: now, receiptNo: receipt.receiptNo, etaUuid: receipt.etaUuid, paid: frozen.payable });
-  for (const o of t.orders) {
-    const open = t.items.some((i) => i.orderId === o.id && ["new", "sent", "preparing"].includes(i.status));
-    if (o.mode === "dine_in" || !open) await db.update("orders", o.id, { status: "closed", closedAt: now });
+  // the receipt is out: the rest (orders, tables, stock, loyalty, ledger, audit) can finish while the cashier moves on (Saqr 2026-11-25)
+  const after = (async () => {
+    await Promise.all([
+      ...t.orders.map((o) => {
+        // still cooking = sent to the kitchen and not ready; a line never sent (new) doesn't keep a paid order open (Saqr 2026-11-24)
+        const open = t.items.some((i) => i.orderId === o.id && (["sent", "preparing"].includes(i.status) || (opts.kitchen && i.status === "new")));
+        // a hall order with no table (خدمة ذاتية / شبه ذاتية, Saqr 2026-11-29) is paid first, so it stays open like a takeaway until it is cooked
+        return (o.mode === "dine_in" && o.tableIds.length > 0) || !open ? db.update("orders", o.id, { status: "closed", closedAt: now }) : null;
+      }),
+      ...t.check.tableIds.map(async (tid) => {
+        const others = (await db.list("checks", { where: { status: ["open", "bill_requested"] }, contains: { tableIds: tid } })).filter((c) => c.id !== checkId);
+        if (!others.length) await setTableStatus(db, tid, "dirty");
+      }),
+    ]);
+    // inventory: lines that never went to the kitchen (counter drinks) are deducted now; sent ones already were (idempotent)
+    await deductForItems(db, live, { trigger: "paid", branchId: t.check.branchId });
+    // CRM hook: visit + points (program rules, tiers, stamps), promo redemptions finalized, referral / campaign attribution
+    await onCheckPaid(db, checkId, { total: frozen.payable }).catch((e) => db.audit("loyalty.error", "checks", checkId, { error: String((e as Error).message ?? e) }));
+    const ledgerError = await post(db, t.check.branchId, (l) =>
+      postSale(l, bill, toFinancePayments(tenders), { date: businessDate(), receiptId: receipt.receiptNo, branch: t.check.branchId, drawer: opts.device }),
+    );
+    await db.audit("check.close", "checks", checkId, { receiptNo: receipt.receiptNo, total: frozen.payable, eta: receipt.etaUuid });
+    return ledgerError;
+  })();
+  const ticket = { ...t, check: { ...t.check, status: "paid" as const, closedAt: now, receiptNo: receipt.receiptNo, etaUuid: receipt.etaUuid, paid: frozen.payable } };
+  if (opts.background) {
+    const bg = after.catch((e) => {
+      void db.audit("check.close.error", "checks", checkId, { error: String((e as Error).message ?? e) }).catch(() => undefined);
+      return String((e as Error).message ?? e);
+    });
+    return { receipt, etaError, ledgerError: null, zatca, ticket, payments: pays, after: bg };
   }
-  for (const tid of t.check.tableIds) {
-    const others = (await db.list("checks", { where: { status: ["open", "bill_requested"] }, contains: { tableIds: tid } })).filter((c) => c.id !== checkId);
-    if (!others.length) await setTableStatus(db, tid, "dirty");
-  }
-  // inventory: lines that never went to the kitchen (counter drinks) are deducted now; sent ones already were (idempotent)
-  await deductForItems(db, live, { trigger: "paid", branchId: t.check.branchId });
-  // CRM hook: visit + points (program rules, tiers, stamps), promo redemptions finalized, referral / campaign attribution
-  await onCheckPaid(db, checkId, { total: frozen.payable }).catch((e) => db.audit("loyalty.error", "checks", checkId, { error: String((e as Error).message ?? e) }));
-  const ledgerError = await post(db, t.check.branchId, (l) =>
-    postSale(l, bill, toFinancePayments(tenders), { date: businessDate(), receiptId: receipt.receiptNo, branch: t.check.branchId, drawer: opts.device }),
-  );
-  await db.audit("check.close", "checks", checkId, { receiptNo: receipt.receiptNo, total: frozen.payable, eta: receipt.etaUuid });
-  return { receipt, etaError, ledgerError, zatca };
+  const ledgerError = await after;
+  return { receipt, etaError, ledgerError, zatca, ticket, payments: pays };
 }
 
 /* ───────── returns ───────── */
@@ -247,12 +284,12 @@ export function returnBill(sale: ReceiptBill, settings: Settings, picks: { lineI
   return priceBill({ mode: sale.mode, lines, ...(all && sale.deliveryFee ? { deliveryFee: toAmount(sale.deliveryFee) } : {}) }, toTaxProfile(settings.tax));
 }
 
-export async function refundSale(db: Db, sale: Receipt, picks: { lineId: string; qty: number }[], method: PaymentMethod, opts: { shift: Shift | null; device: string; approvedBy: string | null; reason: string }) {
+export async function refundSale(db: Db, sale: Receipt, picks: { lineId: string; qty: number }[], method: PaymentMethod, opts: { shift: Shift | null; device: string; approvedBy: string | null; reason: string; payMethodId?: string | null; label?: string | null }) {
   const [settings] = await db.list("settings");
   const bill = returnBill(sale.bill, settings, picks);
   const lineMeta = sale.bill.lines.map((l) => ({ id: l.id, itemId: l.itemId, name: l.name, modifiers: l.modifiers.map((n) => ({ groupId: "", modifierId: "", name: n, price: 0 })), notes: l.notes }));
   const frozen = freezeBill(bill, lineMeta);
-  const tenders = [{ method, amount: frozen.payable, tip: 0 }];
+  const tenders = [{ method, amount: frozen.payable, tip: 0, ...(opts.payMethodId ? { payMethodId: opts.payMethodId, label: opts.label ?? null } : {}) }];
   const { receipt, etaError, zatca } = await issueDocument(db, {
     kind: "RC", checkId: sale.checkId, branchId: sale.branchId, shiftId: opts.shift?.id ?? null, device: opts.device, bill, frozen, payments: tenders, refundOf: sale, orderRef: null,
     reason: opts.reason,
@@ -260,12 +297,22 @@ export async function refundSale(db: Db, sale: Receipt, picks: { lineId: string;
   const [orig] = await db.list("payments", { where: { checkId: sale.checkId, status: "captured" }, limit: 1 });
   await db.insert("payments", {
     branchId: sale.branchId, checkId: sale.checkId, method, amount: -frozen.payable, tip: 0, tendered: null, change: null, reference: receipt.receiptNo, splitLabel: null,
-    status: "refunded", takenBy: db.actorId, refundOf: orig?.id ?? null,
+    status: "refunded", takenBy: db.actorId, refundOf: orig?.id ?? null, ...(opts.payMethodId ? { payMethodId: opts.payMethodId } : {}),
   });
   const ledgerError = await post(db, sale.branchId, (l) =>
     postReturn(l, bill, toFinancePayments(tenders), { date: businessDate(), receiptId: receipt.receiptNo, originalReceiptId: sale.receiptNo, branch: sale.branchId, drawer: opts.device }),
   );
   await db.audit("payment.refund", "receipts", receipt.id, { of: sale.receiptNo, total: frozen.payable, method, reason: opts.reason, lines: picks }, opts.approvedBy);
+  // مرتجع والطلب لسه في المطبخ أو ما اتسلمش (Saqr 2026-12-06): الصنف اللي اترجع كله بيتلغي، فطابعة المطبخ بتطلع ورقة «إلغاء»
+  const ids = picks.filter((p) => p.qty > 0).map((p) => p.lineId);
+  if (ids.length) {
+    const its = await db.list("orderItems", { where: { id: ids } }).catch(() => []);
+    for (const it of its) {
+      const p = picks.find((x) => x.lineId === it.id);
+      if (!p || p.qty < it.qty || !(it.status === "sent" || it.status === "preparing" || it.status === "ready")) continue;
+      await db.update("orderItems", it.id, { status: "void", voidReason: `مرتجع ${receipt.receiptNo}${opts.reason ? ` · ${opts.reason}` : ""}`, voidedBy: opts.approvedBy ?? db.actorId ?? null }).catch(() => undefined);
+    }
+  }
   return { receipt, etaError, ledgerError, zatca };
 }
 
@@ -311,6 +358,10 @@ export interface ZReportU {
   closedAt: string;
   firstNumber: number | null;
   lastNumber: number | null;
+  /** receipt numbers of the device not in this shift (older reports have none) */
+  missing?: number[];
+  /** فواتير مفتوحة اترحلت مع تسليم الوردية (Saqr 2026-11-29) */
+  carried?: { count: number; total: Units; numbers: number[] };
   sales: { count: number; net: Units; service: Units; vat: Units; delivery: Units; discount: Units; total: Units };
   returns: { count: number; net: Units; vat: Units; total: Units };
   byCategory: Record<string, Units>;
@@ -319,6 +370,48 @@ export interface ZReportU {
   rounding: Units;
   cash: { opening: Units; sales: Units; refunds: Units; moveIn: Units; moveOut: Units; expected: Units; counted: Units | null; difference: Units | null };
   vatDue: Units;
+  /** رسوم توصيل لصالح المندوب (Saqr 2026-12-02): مش في المبيعات ولا في المتوقع في الدرج */
+  driverFees?: Units;
+  /** طرق الدفع بالمرتجع، تطبيقات التوصيل، رسوم التوصيل، الفواتير المفتوحة لكل نوع (Saqr 2026-12-06) */
+  detail?: ZDetail;
+}
+
+/**
+ * رسوم التوصيل اللي المندوب بياخدها من الكاشير في فواتير الوردية (Saqr 2026-12-02): نصيب مقدم الخدمة من رسوم كل فاتورة
+ * لو طريقة التحصيل «تحصيل يومي من الكاشير» (المندوب بيحاسب بالصافي)، وبيتخصم من الدرج مهما كانت طريقة الدفع.
+ * «رسوم شهرية ثابتة» و«خارج الفاتورة» ما بيخصموش حاجة (9:25).
+ */
+export function driverFeesOf(receipts: Pick<Receipt, "kind" | "checkId" | "payments">[], orders: Pick<Order, "checkId" | "mode" | "deliveryFee" | "delivery">[], methods: DeliveryMethod[]): Units {
+  let sum = 0;
+  for (const r of receipts) {
+    if (r.kind !== "SC") continue;
+    const o = orders.find((x) => x.checkId === r.checkId && x.mode === "delivery");
+    const m = o ? methods.find((x) => x.id === o.delivery?.providerId) : null;
+    if (!o || !m || !o.deliveryFee) continue;
+    sum += takenAtTill(m, o.deliveryFee);
+  }
+  return sum as Units;
+}
+
+/** takes the driver's fees out of the shift's sales and expected cash */
+export function withDriverFees(zu: ZReportU, fees: Units): ZReportU {
+  if (!fees) return zu;
+  const expected = (zu.cash.expected - fees) as Units;
+  return {
+    ...zu,
+    driverFees: fees,
+    sales: { ...zu.sales, delivery: (zu.sales.delivery - fees) as Units, total: (zu.sales.total - fees) as Units },
+    cash: { ...zu.cash, expected, difference: zu.cash.counted == null ? null : ((zu.cash.counted - expected) as Units) },
+  };
+}
+
+/** loads what driverFeesOf needs for a shift's receipts */
+export async function shiftDriverFees(db: Db, receipts: Receipt[]): Promise<Units> {
+  const ids = [...new Set(receipts.filter((r) => r.kind === "SC").map((r) => r.checkId))];
+  if (!ids.length) return 0 as Units;
+  const [orders, fin] = await Promise.all([db.list("orders", { where: { checkId: ids, mode: "delivery" } }), db.list("finSettings", {}).catch(() => [])]);
+  if (!orders.length) return 0 as Units;
+  return driverFeesOf(receipts, orders, methodsOf(((fin[0] as { data?: object } | undefined)?.data ?? {}) as never));
 }
 
 export function zToUnits(z: ZReport): ZReportU {
@@ -326,9 +419,14 @@ export function zToUnits(z: ZReport): ZReportU {
   return conv(z) as ZReportU;
 }
 
+/** receipts issued on the shift's till since it opened by a screen that passed no shift (they count in the shift) */
+export const looseReceipts = (shift: Pick<Shift, "branchId" | "device" | "openedAt">) => ({ where: { branchId: shift.branchId, device: shift.device, shiftId: null }, gte: { issuedAt: shift.openedAt } });
+
 export function buildZ(shift: Shift, receipts: Receipt[], moves: { kind: CashMoveKind; amount: Units; reason: string }[], counted: Units | null, closedAt = nowIso()): ZReport {
+  // a receipt issued on this till while the shift was open, from a screen that passed no shift, belongs to it (Saqr 2026-11-29)
+  const mine = (r: Receipt) => r.shiftId === shift.id || (!r.shiftId && r.branchId === shift.branchId && r.device === shift.device && r.issuedAt >= shift.openedAt && r.issuedAt <= closedAt);
   const docs: ShiftDoc[] = receipts
-    .filter((r) => r.shiftId === shift.id)
+    .filter(mine)
     .sort((a, b) => a.seq - b.seq)
     .map((r) => ({ number: r.seq, kind: r.kind === "SC" ? "sale" : "return", bill: toFinanceBill(r.bill), payments: toFinancePayments(r.payments), at: r.issuedAt }));
   return zReport({
@@ -343,14 +441,28 @@ export function buildZ(shift: Shift, receipts: Receipt[], moves: { kind: CashMov
   });
 }
 
-export async function closeShift(db: Db, shift: Shift, counted: Units) {
-  const receipts = await db.list("receipts", { where: { shiftId: shift.id } });
+/** loads what zDetail needs (the receipts' orders and the order types) */
+export async function loadZDetail(db: Db, receipts: Receipt[], open: { check: Check; order: Order | null }[] = []): Promise<ZDetail | undefined> {
+  try {
+    const ids = [...new Set(receipts.map((r) => r.checkId))];
+    const [orders, [settings]] = await Promise.all([ids.length ? db.list("orders", { where: { checkId: ids } }) : Promise.resolve([] as Order[]), db.list("settings")]);
+    return zDetail(receipts, orders, zChannelOf(settings ?? null), open);
+  } catch {
+    return undefined;
+  }
+}
+
+export async function closeShift(db: Db, shift: Shift, counted: Units, carried?: ZReportU["carried"], open: { check: Check; order: Order | null }[] = []) {
+  const [own, loose] = await Promise.all([db.list("receipts", { where: { shiftId: shift.id } }), db.list("receipts", looseReceipts(shift))]);
+  const receipts = [...own, ...loose];
   const moves = await db.list("cashMovements", { where: { shiftId: shift.id } });
   const closedAt = nowIso();
   const z = buildZ(shift, receipts, moves, toPiastre(counted), closedAt);
   const prev = await db.list("shifts", { where: { branchId: shift.branchId, device: shift.device, status: "closed" }, orderBy: [{ field: "zNumber", dir: "desc" }], limit: 1 });
   const zNumber = (prev[0]?.zNumber ?? 0) + 1;
-  const zu = zToUnits(z);
+  const mineR = receipts.filter((r) => r.shiftId === shift.id || (!r.shiftId && r.issuedAt <= closedAt));
+  const detail = await loadZDetail(db, mineR, open);
+  const zu: ZReportU = withDriverFees({ ...zToUnits(z), ...(carried?.count ? { carried } : {}), ...(detail ? { detail } : {}) }, await shiftDriverFees(db, receipts));
   const row = await db.update("shifts", shift.id, {
     status: "closed", closedAt, closedBy: db.actorId, countedCash: toPiastre(counted), expectedCash: zu.cash.expected, difference: zu.cash.difference, zNumber, zReport: zu as unknown as Record<string, unknown>,
   });
