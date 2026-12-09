@@ -6,18 +6,19 @@
  *  - the raw materials get their card (فئة الخام، وحدة التخزين والتصنيع، آخر سعر شراء) and a warehouse type;
  *  - الحسابات: the ready chart of accounts, settings with pay methods tied to the till / card / wallet accounts,
  *    cost centres, the opening balances and 30 days of posted entries (sales, purchases, expenses, salaries);
+ *  - المنتجات المصنعة: the preps of the kitchen with their formulas (recipes only; no batches);
  *  - قوائم فتح وقفل الوردية.
  * Everything is fictional and deterministic (seedId), so supabase/seed.sql stays in step (npm run gen:seed).
  */
 import { seedId } from "@/lib/id";
 import { major, type Units } from "@/lib/money";
 import type { FinAccount, FinCentre, FinEntry, FinLine, FinSettings, PayMethodDef } from "./financeTypes";
-import type { Localized, MfgSettings, MfgUserType, StockCategory } from "./types";
+import type { Localized, MfgCategoryDef, MfgProduct, MfgSettings, MfgUserType, StockCategory } from "./types";
 import type { SeedData } from "./seed";
 import { DEMO_BRANCH_ID, DEMO_RESTAURANT_ID, staffId } from "./seedIds";
 import { DEMO_STAFF } from "./demoStaff";
 import { DEFAULT_LISTS } from "@/modules/cc/lib";
-import { DEFAULT_CATEGORIES, DEFAULT_STORAGE_METHODS } from "@/lib/costing/defaults";
+import { DEFAULT_STORAGE_METHODS } from "@/lib/costing/defaults";
 import { defaultRows } from "@/modules/checklists/defaults";
 import { seedRows } from "@/modules/cc/finance/tree";
 import { DEFAULT_SETTINGS } from "@/modules/cc/finance/ops";
@@ -57,6 +58,16 @@ const USER_TYPES: (MfgUserType & { staff: string[] })[] = [
   { id: "driver", name: "مندوب توصيل", role: "kitchen", from: 701, count: 100, staff: ["delivery", "delivery2", "delivery3"], screens: ["cc-driver"] },
 ];
 
+/** فئات الأصناف المصنعة of an Egyptian kitchen (the constants start from these; the restaurant edits them) */
+const SUFRA_CATEGORIES: MfgCategoryDef[] = [
+  { id: "cold_sauce", name: { ar: "صوصات وسلطات باردة", en: "Cold sauces & dips" }, code: 1, burger: null },
+  { id: "hot_sauce", name: { ar: "صوصات ساخنة", en: "Hot sauces" }, code: 2, burger: null },
+  { id: "marinade", name: { ar: "تتبيلات وخلطات", en: "Marinades & mixes" }, code: 3, burger: null },
+  { id: "rice", name: { ar: "رز ونشويات", en: "Rice & starches" }, code: 4, burger: null },
+  { id: "dough", name: { ar: "عجائن", en: "Doughs" }, code: 5, burger: null },
+  { id: "other", name: { ar: "أخرى", en: "Other" }, code: 6, burger: null },
+];
+
 /** a posted entry of the demo books */
 interface EntryDraft { key: string; date: string; kind: FinEntry["kind"]; memo: string; lines: FinLine[]; source?: string }
 
@@ -89,6 +100,32 @@ export function addCostControl(data: SeedData, now: Date) {
   data.storageLocations = data.storageLocations.map((l, i) => (l.restaurantId === R ? { ...l, code: l.code ?? i + 1, type: l.type ?? storeTypeOf[l.kind] ?? "dry", keeperId: l.keeperId ?? staffId("chef") } : l));
   data.branches = data.branches.map((b) => (b.id === B ? { ...b, code: b.code ?? 1, managerId: b.managerId ?? staffId("manager"), isCentral: false } : b));
 
+  /* ── المنتجات المصنعة: the kitchen's own preps with their formulas (no batches: Sufra ships no manufacturing screens) ── */
+  const PREP_CATEGORY: Record<string, string> = {
+    "صوص طحينة": "cold_sauce", "ثومية": "cold_sauce", "صلصة طماطم مطبوخة": "hot_sauce", "صوص بشاميل": "hot_sauce",
+    "خلطة كفتة": "marinade", "خلطة محشي": "marinade", "رز بالشعرية (مطبوخ)": "rice", "عجينة طعمية": "dough",
+  };
+  const prepRecipe = new Map(data.recipes.filter((r) => r.restaurantId === R && r.ownerType === "prep").map((r) => [r.ownerId, r]));
+  const preps = data.stockItems.filter((i) => i.restaurantId === R && i.kind === "prep");
+  const counters: Record<string, number> = {};
+  data.mfgProducts = [
+    ...data.mfgProducts,
+    ...preps.map((it, i): MfgProduct => {
+      const category = PREP_CATEGORY[it.name.ar] ?? "other";
+      const cat = SUFRA_CATEGORIES.find((c) => c.id === category)!;
+      const n = (counters[category] = (counters[category] ?? 0) + 1);
+      const r = prepRecipe.get(it.id);
+      // the formula for one kilo of the prep (the inventory recipe is written for its own yield)
+      const per = r && r.yieldQty > 0 ? 1000 / r.yieldQty : 1;
+      const lines = (r?.lines ?? []).filter((l) => l.qty > 0).map((l) => ({ itemId: l.itemId, qty: Math.round(l.qty * per * 10) / 10 }));
+      return {
+        ...base(`mfg:product:${it.id}`), code: String((cat.code - 1) * 100 + n), name: it.name, category, categoryCode: cat.code, method: "weight", chickenMode: null,
+        recipeDefined: lines.length > 0, recipeType: category === "marinade" ? "marinade" : "main", unit: "kg", portionGrams: null, storageMethod: "GN 1/2",
+        storageTemp: "chilled", shelfLifeDays: it.shelfLifeDays ?? 3, ingredientsText: "", lines, packaging: [], stockItemId: it.id, active: true, sort: i + 1,
+      };
+    }),
+  ];
+
   /* ── ثوابت النظام + أنواع المستخدمين ── */
   const userTypeOf: Record<string, string> = {};
   for (const t of USER_TYPES) for (const k of t.staff) userTypeOf[staffId(k)] = t.id;
@@ -96,7 +133,7 @@ export function addCostControl(data: SeedData, now: Date) {
   const settings: MfgSettings = {
     ...base("mfg-settings"), id: R,
     chefCodes: Object.fromEntries(chefs.map((s, i) => [staffId(s.key), i + 1])),
-    productCategories: DEFAULT_CATEGORIES,
+    productCategories: SUFRA_CATEGORIES,
     meatTypes: [],
     storageMethods: DEFAULT_STORAGE_METHODS,
     chickenItemId: null,
