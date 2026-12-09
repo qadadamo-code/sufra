@@ -160,13 +160,15 @@ export const SCREENS: { id: string; label: string }[] = [
   { id: "cc-dispatch", label: "مشرف المندوبين" },
   { id: "cc-driver", label: "شاشة المندوب" },
   { id: "cc-radio", label: "اللاسلكي" },
+  { id: "cc-custody", label: "العهد والنثرية" },
+  { id: "cc-printing", label: "الطباعة" },
 ];
 /** the screens of the till: a type that opens only these (and the summary) works at the cashier level */
 export const POS_SCREENS = ["cc-pos", "cc-orders", "cc-kitchen"];
 const ROLE_SCREENS: Record<MfgUserType["role"], string[]> = {
   kitchen: ["cc-summary", "cc-stores", "cc-catalog", "cc-recipes"],
   chef: ["cc-summary", "cc-stores", "cc-catalog", "cc-constants", "cc-mfg"],
-  manager: ["cc-summary", "cc-stores", "cc-catalog", "cc-constants", "cc-mfg", "cc-menu", ...POS_SCREENS, "cc-opsset"],
+  manager: ["cc-summary", "cc-stores", "cc-catalog", "cc-constants", "cc-mfg", "cc-menu", ...POS_SCREENS, "cc-opsset", "cc-custody", "cc-printing"],
   cashier: ["cc-summary", ...POS_SCREENS],
   admin: SCREENS.map((x) => x.id),
 };

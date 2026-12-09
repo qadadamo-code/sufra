@@ -5,7 +5,9 @@ import { ChevronDown, PanelLeftClose, PanelLeftOpen, X } from "lucide-react";
 import type { ModuleDef } from "@/modules/types";
 import { useT, type TKey } from "@/i18n/i18n";
 import { cn } from "@/lib/cn";
-import { IconButton, spring, useReduced } from "@/ui";
+import { IconButton, spring, useOverlayKeys, useReduced } from "@/ui";
+import { useSession } from "@/auth/session";
+import { readSeen, subscribeSeen, unseenFor } from "@/lib/ux/tour/whatsNew";
 import { Logo } from "./Logo";
 import { NavBadge } from "./NavBadge";
 import { useNav } from "./nav";
@@ -24,6 +26,7 @@ export function Sidebar({ collapsed, onToggle }: { collapsed: boolean; onToggle:
       transition={reduced ? { duration: 0 } : spring.soft}
       className="sf-glass sticky top-3 z-30 my-3 ms-3 hidden h-[calc(100dvh-24px)] shrink-0 flex-col overflow-hidden rounded-[28px] md:flex"
       aria-label={t("shell.menu")}
+      data-tour="sidebar"
     >
       <div className={cn("flex h-16 shrink-0 items-center gap-2 px-4", collapsed && "justify-center px-0")}>
         {!collapsed ? <Logo className="flex-1" /> : null}
@@ -62,6 +65,7 @@ function NavList({ collapsed, onPick }: { collapsed: boolean; onPick?: () => voi
                 <li key={m.id} className="relative">
                   <NavLink
                     to={m.nav!.path}
+                    data-tour={`nav:${m.nav!.path}`}
                     title={collapsed ? loc(m.title) : undefined}
                     className={({ isActive: hit }) => {
                       const isActive = hit || under(m);
@@ -80,7 +84,14 @@ function NavList({ collapsed, onPick }: { collapsed: boolean; onPick?: () => voi
                           </motion.span>
                         ) : null}
                         <Icon className="relative size-5 shrink-0" strokeWidth={isActive ? 2.25 : 1.9} aria-hidden />
-                        {!collapsed ? <span className="relative min-w-0 flex-1 truncate">{loc(m.title)}</span> : null}
+                        {!collapsed ? (
+                          <span className="relative flex min-w-0 flex-1 items-center gap-2">
+                            <span className="truncate">{loc(m.title)}</span>
+                            <NewDot m={m} collapsed={false} />
+                          </span>
+                        ) : (
+                          <NewDot m={m} collapsed />
+                        )}
                         <NavBadge module={m} className={cn("relative", collapsed && "absolute -top-0.5 end-2")} />
                       </>
                     ); }}
@@ -111,12 +122,8 @@ export function MobileMenu() {
   const reduced = useReduced();
   const { pathname } = useLocation();
   useEffect(() => setDrawer(false), [pathname]);
-  useEffect(() => {
-    if (!open) return;
-    const k = (e: KeyboardEvent) => { if (e.key === "Escape") setDrawer(false); };
-    window.addEventListener("keydown", k);
-    return () => window.removeEventListener("keydown", k);
-  }, [open]);
+  // Esc closes the drawer (and only the drawer: src/lib/ux/overlayStack)
+  useOverlayKeys(open, { onClose: () => setDrawer(false) });
   const from = dir === "rtl" ? "100%" : "-100%";
   return (
     <AnimatePresence>
@@ -175,5 +182,22 @@ function SubNav({ m }: { m: ModuleDef }) {
         </ul>
       ) : null}
     </>
+  );
+}
+
+/** "What's new" — a gold dot on a screen with notes this person has not seen (opening the screen clears it) */
+function NewDot({ m, collapsed }: { m: ModuleDef; collapsed: boolean }) {
+  const { role } = useSession();
+  const { L, loc } = useT();
+  const seen = useSyncExternalStore(subscribeSeen, readSeen, readSeen);
+  const paths = [m.nav!.path, ...(m.nav!.activePaths ?? [])];
+  const notes = role ? paths.flatMap((p) => unseenFor(p, seen, role)) : [];
+  if (!notes.length) return null;
+  return (
+    <span
+      className={cn("relative size-2 shrink-0 rounded-full bg-brass shadow-[0_0_0_3px_color-mix(in_srgb,var(--sf-brass)_25%,transparent)] animate-pulse-dot text-brass", collapsed && "absolute top-2 start-2")}
+      title={`${L("جديد", "New")}: ${notes.map((n) => loc(n.title)).join(" · ")}`}
+      aria-label={L("فيه جديد", "Something new")}
+    />
   );
 }

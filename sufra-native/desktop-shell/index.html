@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#0d5a53" />
+    <meta name="color-scheme" content="dark" />
+    <title>سُفرة</title>
+    <!-- نسخة سطح المكتب (Tauri): نفس شاشة native-shell، النافذة بتفتح النظام الحي وروابط sufra:// بتوصل من main.rs -->
+    <!-- الاتصال بالنظام (DNS + TLS) يبدأ فوراً، بالتوازي مع رسم الشعار -->
+    <link rel="preconnect" href="https://sufra-planet-crm.vercel.app" crossorigin />
+    <link rel="dns-prefetch" href="https://sufra-planet-crm.vercel.app" />
+    <style>
+      /* شاشة الشعار: نفس ألوان أيقونة التطبيق (sufra-os/public/icons/app-icon.svg). الصفحة دي بتفضل ظاهرة لحد ما
+         النظام الحي يرسم أول بكسل، فالشعار بيكمّل رسمه والتحويل شغال من غير لحظة بيضا. */
+      html, body { margin: 0; height: 100%; background: #0d5a53; }
+      body {
+        display: grid; place-items: center; overflow: hidden; color: #f7f3ea;
+        background: radial-gradient(120% 90% at 35% 25%, #14776d 0%, #0d5a53 45%, #0a4842 100%);
+        font-family: "IBM Plex Sans Arabic", -apple-system, system-ui, "Segoe UI", Tahoma, sans-serif;
+        padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+      }
+      main { text-align: center; }
+      .mark { width: min(34vmin, 168px); height: auto; display: block; margin: 0 auto; overflow: visible; }
+      .disc { fill: #a8700c; transform-origin: 32px 32px; animation: pop .55s cubic-bezier(.22, 1, .36, 1) both; }
+      .ring { fill: none; stroke: #f4e3bf; stroke-width: 2.4; stroke-linecap: round; stroke-dasharray: 142; stroke-dashoffset: 142;
+              transform: rotate(-90deg); transform-origin: 32px 32px; animation: draw .8s .25s cubic-bezier(.65, 0, .35, 1) forwards; }
+      .plate { fill: #f7f3ea; transform-origin: 32px 32px; animation: pop .5s .7s cubic-bezier(.22, 1, .36, 1) both; }
+      .dot { fill: #0d5a53; transform-origin: 38px 27px; animation: pop .45s 1s cubic-bezier(.34, 1.56, .64, 1) both; }
+      .word { margin-top: 16px; font-weight: 700; font-size: 30px; letter-spacing: .02em; animation: rise .5s .9s ease-out both; }
+      .sub { margin-top: 6px; font-size: 13px; opacity: .72; animation: rise .5s 1.05s ease-out both; }
+      .off { display: none; margin-top: 18px; font-size: 14px; }
+      .off button { margin-top: 10px; font: inherit; font-weight: 700; color: #0d5a53; background: #f4e3bf; border: 0; border-radius: 12px; height: 44px; padding: 0 22px; }
+      body.offline .off { display: block; }
+      body.offline .sub { display: none; }
+      @keyframes pop { from { transform: scale(.4); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+      @keyframes draw { to { stroke-dashoffset: 0; } }
+      @keyframes rise { from { transform: translateY(6px); opacity: 0; } to { transform: none; opacity: 1; } }
+      @media (prefers-reduced-motion: reduce) { .disc, .ring, .plate, .dot, .word, .sub { animation: none; stroke-dashoffset: 0; } }
+    </style>
+  </head>
+  <body>
+    <main>
+      <svg class="mark" viewBox="0 0 64 64" aria-hidden="true">
+        <circle class="disc" cx="32" cy="32" r="29" />
+        <circle class="ring" cx="32" cy="32" r="22.5" />
+        <circle class="plate" cx="32" cy="32" r="16" />
+        <circle class="dot" cx="38" cy="27" r="5" />
+      </svg>
+      <div class="word">سُفرة</div>
+      <div class="sub">جاري فتح سُفرة…</div>
+      <div class="off" role="alert">
+        <div>مفيش اتصال بالإنترنت</div>
+        <div style="opacity: .7; font-size: 12.5px" dir="ltr">No internet connection</div>
+        <button type="button" id="retry">حاول تاني · Retry</button>
+      </div>
+    </main>
+    <script>
+      // Where to go: the live system, or the page a deep link / notification asked for.
+      //   sufra://orders/12            → https://sufra-planet-crm.vercel.app/app/orders/12
+      //   https://<host>/app/orders/12 → same (universal links / app links)
+      (function () {
+        var HOST = "sufra-planet-crm.vercel.app";
+        var BASE = "https://" + HOST + "/app/";
+        function target(link) {
+          try {
+            if (!link) return BASE;
+            var u = new URL(link);
+            if (u.protocol === "sufra:") {
+              var parts = (u.host + "/" + u.pathname).split("/").filter(function (s) { return s && s !== "." && s !== ".."; });
+              if (parts[0] === "app") parts.shift();
+              return BASE + parts.map(function (s) { return s.replace(/[^\w\-.~%]/g, ""); }).join("/") + u.search + u.hash;
+            }
+            if (u.protocol === "https:" && u.hostname === HOST && (u.pathname === "/app" || u.pathname.indexOf("/app/") === 0)) return u.toString();
+          } catch (e) {}
+          return BASE;
+        }
+        var done = false;
+        function go(link) {
+          if (done) return;
+          if (navigator.onLine === false) { document.body.className = "offline"; return; }
+          done = true;
+          window.location.replace(target(link));
+        }
+        document.getElementById("retry").onclick = function () { document.body.className = ""; go(launch); };
+        window.addEventListener("online", function () { document.body.className = ""; go(launch); });
+        var launch = null;
+        // ?to=… (desktop shell, tests) or the URL that cold-started the app (Capacitor App plugin)
+        try { launch = new URLSearchParams(location.search).get("to"); } catch (e) {}
+        var app = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.App;
+        var start = function () { try { requestAnimationFrame(function () { setTimeout(function () { go(launch); }, 0); }); } catch (e) { go(launch); } };
+        if (!launch && app && app.getLaunchUrl) {
+          var t = setTimeout(start, 250);
+          app.getLaunchUrl().then(function (r) { clearTimeout(t); launch = (r && r.url) || null; start(); }, function () { clearTimeout(t); start(); });
+        } else start();
+        // fallback: never wait more than a third of a second when the frame is not painted (app in background)
+        setTimeout(function () { go(launch); }, 400);
+      })();
+    </script>
+  </body>
+</html>

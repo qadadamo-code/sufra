@@ -8,7 +8,7 @@ import { useDb, useLive } from "@/data/hooks";
 import type { FinDoc, FinEntry, FinEntryKind, FinLine } from "@/data/financeTypes";
 import { cn } from "@/lib/cn";
 import { readImage } from "@/modules/inventory/bits";
-import { Badge, Button, Card, Dialog, EmptyState, IconButton, Input, Select, Table, Textarea, useToast, type Column, type Tone } from "@/ui";
+import { Badge, Button, DataTable, Dialog, EmptyState, IconButton, Input, KpiStrip, Select, Textarea, useToast, type DataColumn, type DataGroup, type Tone } from "@/ui";
 import { ExportButton } from "../ui";
 import { fmtAt, fmtDay } from "../lib";
 import { amountOf, entryProblem, entryRef, KIND_LABEL, STATUS_LABEL, totalsOf } from "./journal";
@@ -75,15 +75,34 @@ export default function Journal() {
 
   const open = (e: FinEntry) => setParams((p) => { p.set("entry", e.id); return p; }, { replace: true });
   const close = () => setParams((p) => { p.delete("entry"); return p; }, { replace: true });
-  const columns: Column<FinEntry>[] = [
+  const columns: DataColumn<FinEntry>[] = [
     { key: "no", header: "رقم القيد", cell: (e) => <span className="num font-semibold" dir="ltr">{entryRef(e)}</span> },
     { key: "date", header: "التاريخ", cell: (e) => <span className="num">{fmtDay(e.date)}</span> },
-    { key: "kind", header: "النوع", hideOnMobile: true, cell: (e) => <span className="text-muted">{KIND_LABEL[e.kind]}{e.sourceType && SOURCE_LABEL[e.sourceType] ? ` · ${SOURCE_LABEL[e.sourceType]}` : ""}</span> },
+    { key: "kind", header: "النوع", hideBelow: "lg", cell: (e) => <span className="text-muted">{KIND_LABEL[e.kind]}{e.sourceType && SOURCE_LABEL[e.sourceType] ? ` · ${SOURCE_LABEL[e.sourceType]}` : ""}</span> },
     { key: "memo", header: "البيان", cell: (e) => <span className="line-clamp-1 max-w-[26rem]">{e.memo || "—"}</span> },
     { key: "amount", header: "المبلغ (ج.م)", align: "end", cell: (e) => <Amount value={amountOf(e)} /> },
     { key: "status", header: "الحالة", cell: (e) => <span className="inline-flex gap-1"><Badge size="sm" tone={TONE[e.status]}>{STATUS_LABEL[e.status]}</Badge>{e.reversedBy ? <Badge size="sm" tone="danger">معكوس</Badge> : null}</span> },
-    { key: "by", header: "المستخدم", hideOnMobile: true, cell: (e) => <span className="text-muted">{e.createdByName || "—"}</span> },
+    { key: "by", header: "المستخدم", hideBelow: "xl", cell: (e) => <span className="text-muted">{e.createdByName || "—"}</span> },
   ];
+  // the list grouped by month, each with its total (src/ui/data/DataTable); older months start folded
+  const AR_MONTHS = ["يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو", "يوليو", "أغسطس", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر"];
+  const monthGroups: DataGroup<FinEntry>[] = (() => {
+    const by = new Map<string, FinEntry[]>();
+    for (const e of rows) {
+      const k = e.date.slice(0, 7);
+      if (!by.has(k)) by.set(k, []);
+      by.get(k)!.push(e);
+    }
+    return [...by.entries()].map(([k, list], i) => ({
+      key: k,
+      title: `${AR_MONTHS[Number(k.slice(5, 7)) - 1] ?? k} ${k.slice(0, 4)}`,
+      rows: list,
+      defaultCollapsed: i > 1,
+      tone: list.some((e) => e.status === "pending") ? ("warn" as const) : undefined,
+      stats: [{ label: "الإجمالي", value: fmt(list.reduce((a, e) => a + (e.status === "posted" ? amountOf(e) : 0), 0)) }],
+    }));
+  })();
+  const postedTotal = rows.reduce((a, e) => a + (e.status === "posted" ? amountOf(e) : 0), 0);
   const exportRows = () => rows.flatMap((e) => e.lines.map((l) => [entryRef(e), e.date, KIND_LABEL[e.kind], STATUS_LABEL[e.status], e.memo, fin.byId.get(l.account)?.code ?? "", fin.byId.get(l.account)?.name.ar ?? "", Math.round(l.debit / 1000) / 100, Math.round(l.credit / 1000) / 100, l.memo ?? "", fin.branchName(l.branchId ?? e.branchId), e.createdByName]));
   const print = () => printTable("دفتر اليومية", periodLabel(period), ["رقم القيد", "التاريخ", "البيان", "الحساب", "مدين", "دائن"],
     rows.flatMap((e) => e.lines.map((l, i) => [i ? "" : entryRef(e), i ? "" : fmtDay(e.date), i ? (l.memo ?? "") : e.memo, fin.label(l.account), { text: l.debit ? fmt(l.debit) : "", align: "end" as const }, { text: l.credit ? fmt(l.credit) : "", align: "end" as const }])));
@@ -99,9 +118,29 @@ export default function Journal() {
         <BranchSelect fin={fin} value={branch} onChange={setBranch} />
         {users.length > 1 ? <Select label="المستخدم" className="w-40" value={user} onChange={(e) => setUser(e.target.value)} options={[{ value: "", label: "الكل" }, ...users.map((u) => ({ value: u, label: u }))]} /> : null}
       </Toolbar>
-      <Card className="overflow-hidden">
-        <Table columns={columns} rows={rows} rowKey={(e) => e.id} onRowClick={open} empty={<EmptyState compact icon={<BookOpen />} title="لا توجد قيود" body="القيود التلقائية تظهر هنا مع أول حركة، والقيود اليدوية من زر قيد جديد." />} />
-      </Card>
+      <KpiStrip
+        cols={4}
+        items={[
+          { key: "n", label: "عدد القيود", value: String(rows.length), hint: periodLabel(period) },
+          { key: "t", tone: "ok", label: "إجمالي المرحّل (ج.م)", value: fmt(postedTotal) },
+          { key: "p", tone: pending ? "warn" : "neutral", label: "ينتظر الاعتماد", value: String(pending), onClick: pending ? () => setStatus(status === "pending" ? "" : "pending") : undefined, active: status === "pending" },
+          { key: "r", tone: "danger", label: "قيود معكوسة", value: String(rows.filter((e) => e.reversedBy).length) },
+        ]}
+      />
+      <DataTable
+        columns={columns}
+        groups={monthGroups.length > 1 ? monthGroups : undefined}
+        rows={rows}
+        rowKey={(e) => e.id}
+        onRowClick={open}
+        maxHeight=""
+        rowTone={(e) => (e.reversedBy ? "danger" : e.status === "pending" ? "warn" : undefined)}
+        rowMenu={(e) => [
+          { id: "open", label: `افتح القيد ${entryRef(e)}`, icon: <BookOpen />, perform: () => open(e) },
+          { id: "copy", label: "انسخ رقم القيد", perform: () => void navigator.clipboard?.writeText(entryRef(e)) },
+        ]}
+        empty={<EmptyState compact icon={<BookOpen />} title="لا توجد قيود" body="القيود التلقائية تظهر هنا مع أول حركة، والقيود اليدوية من زر قيد جديد." />}
+      />
       <p className="text-[12.5px] text-muted">عدد القيود: <span className="num">{rows.length}</span></p>
 
       {form ? <EntryForm key={form.row?.id ?? "new"} fin={fin} row={form.row} seed={form.seed} onClose={() => setForm(null)} /> : null}

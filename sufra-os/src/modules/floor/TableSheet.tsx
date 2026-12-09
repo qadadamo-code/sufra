@@ -1,7 +1,7 @@
 import { useMemo, useState, type ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
 import { AnimatePresence, motion } from "motion/react";
-import { ArrowLeftRight, BellRing, CalendarClock, Check, Combine, Lock, LockOpen, Minus, Plus, Receipt, ReceiptText, ShoppingBag, Sparkles, Split, TriangleAlert, Unlink, Users, Wallet } from "lucide-react";
+import { ArrowLeftRight, BellRing, CalendarClock, Check, Combine, Crown, Flame, Lock, LockOpen, Megaphone, Minus, Plus, Receipt, ReceiptText, ShieldAlert, ShoppingBag, Sparkles, Split, Timer, TriangleAlert, Unlink, Users, Wallet } from "lucide-react";
 import { useSession } from "@/auth/session";
 import { useDb, useLive } from "@/data/hooks";
 import { ackServiceCall, resolveServiceCall } from "@/data/ops";
@@ -10,6 +10,10 @@ import { useDict, useT, type TKey } from "@/i18n/i18n";
 import { cn } from "@/lib/cn";
 import { AnimatedMoney, Badge, Button, Money, Select, Sheet, useReduced, useToast, type Tone } from "@/ui";
 import { floorDict } from "./dict";
+import { cmdDict } from "./cmdDict";
+import type { TableIntel } from "./command";
+import type { HallCall } from "@/data/types";
+import { billU, fireCourseU, reopenU, waiterU, type Undo } from "./liveOps";
 import { STATE_ICON } from "./FloorCanvas";
 import type { TableView } from "./model";
 import { markClean, markPaid, reopenBill, requestBill, seatTables, setBlocked, setGuests, setWaiter, splitByTable, unlinkTables } from "./ops";
@@ -36,10 +40,17 @@ export interface TableSheetProps {
   onPick: (kind: "transfer" | "merge") => void;
   fmtElapsed: (m: number) => string;
   fmtTime: (iso: string) => string;
+  /** command center: prediction, progress, flags (live floor) */
+  intel?: TableIntel;
+  hallCalls?: HallCall[];
+  /** undoable runner (toast with «تراجع») */
+  run?: (label: string, fn: () => Promise<Undo | void>) => Promise<boolean>;
 }
 
-export function TableSheet({ tv, zoneName, labels, waiters, onClose, onPick, fmtElapsed, fmtTime }: TableSheetProps) {
+export function TableSheet({ tv, zoneName, labels, waiters, onClose, onPick, fmtElapsed, fmtTime, intel, hallCalls = [], run: runU }: TableSheetProps) {
   const f = useDict(floorDict);
+  const cm = useDict(cmdDict);
+  const [bySeat, setBySeat] = useState(false);
   const { t, L, loc, lang } = useT();
   const db = useDb();
   const session = useSession();
@@ -126,6 +137,80 @@ export function TableSheet({ tv, zoneName, labels, waiters, onClose, onPick, fmt
           </section>
         ) : null}
 
+        {hallCalls.length ? (
+          <section className="rounded-2xl border border-brass/40 bg-brass-soft/40 p-3">
+            <h3 className="mb-2 flex items-center gap-2 text-[14px] font-bold text-brass">
+              <Megaphone className="size-4" /> {cm("att.call")}
+            </h3>
+            <ul className="space-y-1.5">
+              {hallCalls.map((hc) => (
+                <li key={hc.id} className="flex items-center gap-2 rounded-xl bg-surface px-3 py-2 text-[13.5px] font-semibold">
+                  <span className="min-w-0 flex-1 truncate">{hc.kind === "waiter" ? L("الباس بينادي الويتر", "Pass calls the waiter") : L("طلب خدمة", "Service request")}{hc.note ? <span className="font-normal text-muted"> · {hc.note}</span> : null}</span>
+                  <Badge size="sm" tone={hc.status === "open" ? "danger" : "warn"} dot pulse={hc.status === "open"}>
+                    {hc.status === "open" ? L("مفتوح", "Open") : L("اتشاف", "Seen")}
+                  </Badge>
+                </li>
+              ))}
+            </ul>
+          </section>
+        ) : null}
+
+        {intel && (intel.vip || intel.allergies || intel.birthday) ? (
+          <section className="flex flex-wrap gap-1.5">
+            {intel.vip ? <Badge tone="brass" icon={<Crown />}>{cm("vip")}</Badge> : null}
+            {intel.birthday ? <Badge tone="info">{cm("birthday")}</Badge> : null}
+            {intel.allergies ? (
+              <span className="inline-flex min-h-7 items-center gap-1.5 rounded-full bg-danger-soft px-2.5 py-1 text-[13px] font-bold text-danger">
+                <ShieldAlert className="size-4" /> {cm("allergy")}: <span className="font-semibold">{intel.allergies}</span>
+              </span>
+            ) : null}
+          </section>
+        ) : null}
+
+        {check && intel ? (
+          <section className="rounded-2xl border border-line bg-surface-2/60 p-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className={cn("inline-flex items-center gap-1.5 text-[14px] font-bold", intel.freeIn <= 15 ? "text-ok" : "text-info")}>
+                <Timer className="size-4" /> {intel.freeIn <= 5 ? cm("freeSoon") : cm("freeIn", { n: intel.freeIn })}
+              </span>
+              {intel.stay ? <span className="text-[12.5px] text-muted">{cm("stay", { n: intel.stay })}</span> : null}
+            </div>
+            {intel.progress.total ? (
+              <>
+                <div className="mt-2.5 flex h-2.5 overflow-hidden rounded-full bg-surface-3">
+                  <span className="bg-primary transition-[width] duration-700" style={{ width: `${(intel.progress.served / intel.progress.total) * 100}%` }} />
+                  <span className="bg-ok transition-[width] duration-700" style={{ width: `${(intel.progress.ready / intel.progress.total) * 100}%` }} />
+                  <span className="bg-warn/80 transition-[width] duration-700" style={{ width: `${(intel.progress.cooking / intel.progress.total) * 100}%` }} />
+                </div>
+                <div className="mt-1.5 flex flex-wrap gap-x-3 gap-y-0.5 text-[12px] text-muted">
+                  <span>{cm("progress", { served: intel.progress.served, total: intel.progress.total })}</span>
+                  {intel.progress.ready ? <span className="font-semibold text-ok">{cm("readyToServe", { n: intel.progress.ready })}</span> : null}
+                  {intel.progress.held && intel.progress.nextCourse != null ? <span>{cm("held", { n: intel.progress.held, c: intel.progress.nextCourse })}</span> : null}
+                </div>
+              </>
+            ) : null}
+            {intel.progress.nextCourse != null && can("floor.manage") ? (
+              <Button
+                className="mt-3"
+                block
+                variant="soft"
+                icon={<Flame />}
+                loading={busy === "fire"}
+                onClick={() => {
+                  const n = intel.progress.nextCourse!;
+                  const fn = () => fireCourseU(db, items, n);
+                  if (runU) {
+                    setBusy("fire");
+                    void runU(cm("fired", { n, t: table.label }), fn).finally(() => setBusy(null));
+                  } else void run("fire", fn);
+                }}
+              >
+                {cm("fire", { n: intel.progress.nextCourse })}
+              </Button>
+            ) : null}
+          </section>
+        ) : null}
+
         {check ? (
           <>
             <section className="flex items-center justify-between gap-3 rounded-2xl bg-primary-soft/60 px-4 py-3">
@@ -165,19 +250,31 @@ export function TableSheet({ tv, zoneName, labels, waiters, onClose, onPick, fmt
               value={tv.waiter?.id ?? ""}
               options={waiterOptions}
               disabled={!can("floor.manage")}
-              onChange={(e) => run("w", () => setWaiter(db, check, e.target.value || null))}
+              onChange={(e) => {
+                const wid = e.target.value || null;
+                if (runU) void runU(cm("done.waiter", { t: table.label, w: waiters.find((x) => x.id === wid)?.name ?? "—" }), () => waiterU(db, check, wid, tv.waiter?.id ?? null));
+                else void run("w", () => setWaiter(db, check, wid));
+              }}
             />
 
             <section>
-              <h3 className="mb-2 flex items-center justify-between text-[14px] font-bold">
+              <h3 className="mb-2 flex items-center justify-between gap-2 text-[14px] font-bold">
                 <span>{f("sheet.items")}</span>
-                <span className="text-[12.5px] font-semibold text-muted">{t("common.items", { n: live.reduce((s, i) => s + i.qty, 0) })}</span>
+                <span className="flex items-center gap-2">
+                  {live.some((i) => i.seat) ? (
+                    <button type="button" onClick={() => setBySeat((v) => !v)} aria-pressed={bySeat} className={cn("h-7 rounded-full border px-2.5 text-[12px] font-semibold", bySeat ? "border-primary bg-primary-soft text-primary" : "border-line text-muted")}>
+                      {L("حسب الكرسي", "By seat")}
+                    </button>
+                  ) : null}
+                  <span className="text-[12.5px] font-semibold text-muted">{t("common.items", { n: live.reduce((s, i) => s + i.qty, 0) })}</span>
+                </span>
               </h3>
               {live.length ? (
                 <ul className="divide-y divide-line overflow-hidden rounded-2xl border border-line">
                   <AnimatePresence initial={false}>
-                    {live.map((i) => (
+                    {(bySeat ? [...live].sort((a, b) => (a.seat ?? 99) - (b.seat ?? 99)) : live).map((i, idx, arr) => (
                       <motion.li key={i.id} layout={!reduced} initial={reduced ? false : { opacity: 0, y: -4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} className="flex items-center gap-3 bg-surface px-3 py-2.5">
+                        {bySeat ? <span className={cn("num grid h-7 min-w-9 shrink-0 place-items-center rounded-lg px-1 text-[11.5px] font-bold", i.seat ? "bg-primary-soft text-primary" : "bg-surface-3 text-muted", idx > 0 && arr[idx - 1].seat === i.seat && "opacity-40")}>{i.seat ? L(`ك${i.seat}`, `S${i.seat}`) : "—"}</span> : null}
                         <span className="num grid size-7 shrink-0 place-items-center rounded-lg bg-surface-3 text-[13px] font-bold">{i.qty}</span>
                         <span className="min-w-0 flex-1">
                           <span className="block truncate text-[14.5px] font-semibold">{loc(i.name)}</span>
@@ -215,11 +312,11 @@ export function TableSheet({ tv, zoneName, labels, waiters, onClose, onPick, fmt
                 </Button>
               ) : null}
               {check.status === "open" ? (
-                <Action icon={<ReceiptText />} onClick={() => run("bill", () => requestBill(db, check), f("toast.billRequested"))} loading={busy === "bill"} tone="bill" disabled={!can("floor.manage")}>
+                <Action icon={<ReceiptText />} onClick={() => (runU ? void runU(cm("done.bill", { t: table.label }), () => billU(db, check)) : run("bill", () => requestBill(db, check), f("toast.billRequested")))} loading={busy === "bill"} tone="bill" disabled={!can("floor.manage")}>
                   {f("sheet.requestBill")}
                 </Action>
               ) : (
-                <Action icon={<Receipt />} onClick={() => run("reopen", () => reopenBill(db, check))} loading={busy === "reopen"} disabled={!can("floor.manage")}>
+                <Action icon={<Receipt />} onClick={() => (runU ? void runU(cm("done.reopen", { t: table.label }), () => reopenU(db, check)) : run("reopen", () => reopenBill(db, check)))} loading={busy === "reopen"} disabled={!can("floor.manage")}>
                   {f("sheet.backToOpen")}
                 </Action>
               )}

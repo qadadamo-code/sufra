@@ -6,7 +6,7 @@ export function Card({ className, children, interactive, ...rest }: HTMLAttribut
     <div
       className={cn(
         "sf-card rounded-[22px] border border-line",
-        interactive && "transition-[box-shadow,transform,border-color] duration-200 ease-[var(--ease-sf)] hover:-translate-y-0.5 hover:border-line-strong hover:shadow-sf",
+        interactive && "sf-hover-card",
         className,
       )}
       {...rest}

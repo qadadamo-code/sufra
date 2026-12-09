@@ -13,30 +13,39 @@ import { OpsTopBarPtt } from "@/modules/ops/shell";
 import { matchPath, useLocation } from "react-router-dom";
 import { modules } from "@/modules/registry";
 import { useBranch } from "@/auth/session";
+import { cn } from "@/lib/cn";
+import { CreateButton } from "./CreateMenu";
+import { scrollToTop, useHideOnScroll } from "./useHideOnScroll";
 
 export function TopBar({ title }: { title?: string }) {
-  const { t, loc, toggleLang } = useT();
+  const { t, loc, L, toggleLang } = useT();
   const theme = useTheme();
   const palette = useCommandPalette();
   const branch = useBranch();
+  // phones: the bar slides away while you scroll down and comes back on the way up
+  const hidden = useHideOnScroll(120);
   return (
-    <header className="sticky top-0 z-40 px-3 pt-3 md:px-5">
+    <header className={cn("sf-dock-wrap sticky top-0 z-40 px-3 pt-3 md:px-5 md:!transform-none md:!opacity-100", hidden && "max-md:pointer-events-none")} style={hidden ? { transform: "translateY(calc(-100% - 8px))" } : undefined}>
       <div className="sf-glass flex h-[60px] items-center gap-2 rounded-[22px] px-3 md:px-5">
         {/* phone: brand + branch */}
         <div className="flex min-w-0 items-center gap-2.5 md:hidden">
-          <IconButton label="القائمة" onClick={openMobileMenu} className="-ms-1">
+          <IconButton label="القائمة" onClick={openMobileMenu} className="-ms-1" data-tour="menu-button">
             <Menu />
           </IconButton>
           <Mark className="size-8" />
-          <div className="min-w-0 leading-tight">
+          {/* tap the title: back to the top */}
+          <button type="button" onClick={scrollToTop} className="min-w-0 text-start leading-tight" title={L("لأول الصفحة", "Back to top")}>
             <p className="truncate text-[15px] font-bold">{title}</p>
             {branch ? <p className="truncate text-[11.5px] text-muted">{loc(branch.name)}</p> : null}
-          </div>
+          </button>
         </div>
-        {/* desktop: title + search */}
-        <h1 className="hidden min-w-0 truncate font-display text-[19px] md:block">{title}</h1>
+        {/* desktop: title (click = to the top) + search */}
+        <h1 className="hidden min-w-0 truncate font-display text-[19px] md:block">
+          <button type="button" onClick={scrollToTop} title={L("لأول الصفحة", "Back to top")} className="max-w-full truncate">{title}</button>
+        </h1>
         <button
           type="button"
+          data-tour="search"
           onClick={() => palette.setOpen(true)}
           className="ms-4 hidden h-10 w-full max-w-sm items-center gap-2.5 rounded-full border border-line bg-surface/60 px-4 text-[14px] text-faint transition-colors hover:border-line-strong hover:text-muted lg:flex"
         >
@@ -50,7 +59,8 @@ export function TopBar({ title }: { title?: string }) {
         <div className="ms-auto flex items-center gap-1">
           {/* desktop push-to-talk (phones get the floating button) — src/modules/ops */}
           <OpsTopBarPtt />
-          <IconButton label={t("common.search")} onClick={() => palette.setOpen(true)} className="lg:hidden">
+          <CreateButton />
+          <IconButton label={t("common.search")} onClick={() => palette.setOpen(true)} className="lg:hidden" data-tour="search-mobile">
             <Search />
           </IconButton>
           <SyncIndicator compact className="me-1 md:hidden" />

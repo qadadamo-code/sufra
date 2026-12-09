@@ -66,7 +66,7 @@ export function Table<T>({ columns, rows, rowKey, onRowClick, empty, loading, de
                     onKeyDown={onRowClick ? (e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), onRowClick(r)) : undefined}
                     tabIndex={onRowClick ? 0 : undefined}
                     aria-selected={selectedKey ? selectedKey === k : undefined}
-                    className={cn("group transition-colors", onRowClick && "cursor-pointer hover:bg-surface-2 focus-visible:bg-surface-2 focus-visible:outline-none", selectedKey === k && "bg-primary-soft/60", rowClassName?.(r))}
+                    className={cn("sf-row group transition-colors", onRowClick && "cursor-pointer hover:bg-surface-2 focus-visible:bg-surface-2 focus-visible:outline-none", selectedKey === k && "bg-primary-soft/60", rowClassName?.(r))}
                   >
                     {columns.map((c) => (
                       <td key={c.key} className={cn("border-b border-line px-4", dense ? "py-2" : "py-3", al(c.align), c.hideOnMobile && "max-md:hidden", c.className)}>

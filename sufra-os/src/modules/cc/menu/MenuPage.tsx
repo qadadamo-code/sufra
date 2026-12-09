@@ -5,7 +5,7 @@
  */
 import { inChunks } from "@/lib/batch";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { BookOpen, Eye, EyeOff, Flame, Pencil, Plus, Search, Settings2, Star, Trash2, TrendingUp } from "lucide-react";
+import { BookOpen, Eye, EyeOff, Flame, Pencil, Plus, ScanLine, Search, Settings2, Star, Trash2, TrendingUp } from "lucide-react";
 import { useSession } from "@/auth/session";
 import { useDb, useLive } from "@/data/hooks";
 import type { MenuCategory, MenuItem, Modifier, ModifierGroup } from "@/data/types";
@@ -15,7 +15,7 @@ import { costText, useItemCost } from "./itemCost";
 import { PageHeader } from "@/shell/PageHeader";
 import { useViewBranch } from "@/auth/viewBranch";
 import { branchMenu, syncMenu, mainBranchOf, MenuBranchCtx, useMenuBranch } from "./menuBranch";
-import { Badge, Button, Card, Dialog, EmptyState, IconButton, Input, Segmented, Select, Switch, SwitchTrack, useToast } from "@/ui";
+import { Badge, Button, Card, Dialog, EmptyState, IconButton, Input, LinkButton, Segmented, Select, Switch, SwitchTrack, useToast } from "@/ui";
 import { ImageField } from "../ui";
 import { AreaGate, useArea } from "../useAccess";
 import { Confirm } from "../finance/ui";
@@ -175,7 +175,7 @@ function Body() {
     <MenuBranchCtx.Provider value={mb}>
     <div className="grid gap-5">
       <PageHeader icon={<BookOpen />} title="المنيو" subtitle="الأصناف والإضافات والملاحظات وأسعارها زي ما الكاشير بيشوفها"
-        actions={tills.length > 1 ? <div className="w-48"><Select aria-label="منيو الفرع" value={mb ?? ""} onChange={(e) => setPicked(e.target.value)} options={tills.map((b) => ({ value: b.id, label: `منيو ${b.name.ar}` }))} /></div> : null} />
+        actions={<>{manage && area.add ? <LinkButton to="/menu/scan" variant="soft" icon={<ScanLine />}>قراءة منيو بالذكاء الاصطناعي</LinkButton> : null}{tills.length > 1 ? <div className="w-48"><Select aria-label="منيو الفرع" value={mb ?? ""} onChange={(e) => setPicked(e.target.value)} options={tills.map((b) => ({ value: b.id, label: `منيو ${b.name.ar}` }))} /></div> : null}</>} />
       {manage && others.length ? (
         <Card className="flex flex-wrap items-center gap-2 p-3">
           <span className="flex basis-full items-center gap-1.5 text-[14px] font-semibold sm:basis-auto sm:flex-1">تحديث المنيو من فرع تاني<Help>الأصناف الجديدة بتتضاف بكل إضافاتها وبياناتها، والأصناف الموجودة هنا (نفس الكود أو الاسم) بتتحدث بياناتها بس، من غير تكرار. الأصناف اللي في الفرع ده بس بتفضل زي ما هي.</Help></span>

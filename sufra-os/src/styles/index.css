@@ -41,6 +41,16 @@
   --sf-shadow-lg: 0 2px 6px rgb(22 33 30 / 0.06), 0 30px 70px -24px rgb(22 33 30 / 0.45);
   --sf-glow: 0 0 0 4px color-mix(in srgb, var(--sf-primary) 18%, transparent);
   --radius: 0.875rem;
+  /* motion tokens (one language for every press/hover in the app) */
+  --sf-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --sf-dur-press: 120ms;
+  --sf-dur-hover: 220ms;
+  --sf-dur-pop: 260ms;
+  /* tinted soft shadows for lifted buttons/cards */
+  --sf-lift-primary: 0 8px 20px -10px color-mix(in srgb, var(--sf-primary) 70%, transparent);
+  --sf-lift-brass: 0 8px 20px -10px color-mix(in srgb, var(--sf-brass) 75%, transparent);
+  --sf-lift-neutral: 0 8px 22px -14px rgb(22 33 30 / 0.4);
+  --sf-row-edge: var(--sf-brass);
   color-scheme: light;
 }
 
@@ -55,6 +65,7 @@
     --sf-shadow-sm: 0 1px 2px rgb(0 0 0 / 0.3);
     --sf-shadow: 0 1px 2px rgb(0 0 0 / 0.3), 0 16px 40px -20px rgb(0 0 0 / 0.8);
     --sf-shadow-lg: 0 2px 6px rgb(0 0 0 / 0.35), 0 30px 80px -24px rgb(0 0 0 / 0.9);
+    --sf-lift-neutral: 0 10px 24px -14px rgb(0 0 0 / 0.85);
     color-scheme: dark;
   }
 }
@@ -68,6 +79,7 @@
   --sf-shadow-sm: 0 1px 2px rgb(0 0 0 / 0.3);
   --sf-shadow: 0 1px 2px rgb(0 0 0 / 0.3), 0 16px 40px -20px rgb(0 0 0 / 0.8);
   --sf-shadow-lg: 0 2px 6px rgb(0 0 0 / 0.35), 0 30px 80px -24px rgb(0 0 0 / 0.9);
+  --sf-lift-neutral: 0 10px 24px -14px rgb(0 0 0 / 0.85);
   color-scheme: dark;
 }
 
@@ -129,12 +141,53 @@
   --ease-sf: cubic-bezier(0.22, 1, 0.36, 1);
 
   --animate-shimmer: sf-shimmer 1.6s linear infinite;
+  --animate-pop: sf-pop-in 260ms cubic-bezier(0.2, 0.9, 0.25, 1.1) backwards;
+  --animate-shake: sf-shake 280ms ease-in-out;
   --animate-pulse-dot: sf-pulse-dot 2s ease-out infinite;
 }
 
 @keyframes sf-shimmer {
   from { background-position: 200% 0; }
   to { background-position: -200% 0; }
+}
+/* popIn with the blur clearing (Planet CRM's popIn) */
+@keyframes sf-pop-in {
+  0% { opacity: 0; transform: translateY(8px) scale(0.94); filter: blur(4px); }
+  60% { opacity: 1; transform: translateY(-1px) scale(1.012); filter: blur(0); }
+  100% { opacity: 1; transform: none; filter: none; }
+}
+@keyframes sf-shake {
+  0%, 100% { transform: none; }
+  20% { transform: translateX(-5px) rotate(-0.4deg); }
+  45% { transform: translateX(4px) rotate(0.3deg); }
+  70% { transform: translateX(-2px); }
+}
+@keyframes sf-ring {
+  from { transform: translate(-50%, -50%) scale(0.3); opacity: 0.75; }
+  to { transform: translate(-50%, -50%) scale(2.3); opacity: 0; }
+}
+@keyframes sf-spark {
+  0% { transform: translate(-50%, -50%) rotate(var(--a)) translateY(0) scale(0.4); opacity: 0; }
+  25% { opacity: 1; }
+  100% { transform: translate(-50%, -50%) rotate(var(--a)) translateY(-18px) scale(1); opacity: 0; }
+}
+@keyframes sf-wiggle {
+  0%, 100% { transform: rotate(0); }
+  25% { transform: rotate(-12deg); }
+  50% { transform: rotate(9deg); }
+  75% { transform: rotate(-5deg); }
+}
+@keyframes sf-draw { from { stroke-dashoffset: var(--len, 40); } to { stroke-dashoffset: 0; } }
+@keyframes sf-countdown { from { transform: scaleX(1); } to { transform: scaleX(0); } }
+@keyframes sf-nav-run { from { transform: scaleX(0); } to { transform: scaleX(0.82); } }
+/* AnimatedNumber: digits slide + un-blur (iOS .numericText()) */
+@keyframes sf-digit-in {
+  from { transform: translateY(calc(var(--d, 1) * 0.55em)); opacity: 0; filter: blur(var(--b, 6px)); }
+  to { transform: none; opacity: 1; filter: none; }
+}
+@keyframes sf-digit-out {
+  from { transform: none; opacity: 1; filter: none; }
+  to { transform: translateY(calc(var(--d, 1) * -0.55em)); opacity: 0; filter: blur(var(--b, 6px)); }
 }
 @keyframes sf-pulse-dot {
   0% { box-shadow: 0 0 0 0 color-mix(in srgb, currentColor 55%, transparent); }
@@ -199,8 +252,68 @@
     background-size: 18px 18px;
   }
   .safe-bottom { padding-bottom: env(safe-area-inset-bottom); }
+  .sf-pop { animation: sf-pop-in var(--sf-dur-pop) cubic-bezier(0.2, 0.9, 0.25, 1.1) backwards; }
   .flip-rtl:where([dir="rtl"] *) { transform: scaleX(-1); }
 }
+
+/* ── Micro-interactions (Planet CRM's interaction layer, in Sufra tokens) ──
+   transform-only, so nothing shifts the layout. */
+.sf-press {
+  transition: transform var(--sf-dur-hover) var(--sf-ease-out), box-shadow var(--sf-dur-hover) var(--sf-ease-out),
+    background-color var(--sf-dur-hover) var(--sf-ease-out), border-color var(--sf-dur-hover) var(--sf-ease-out),
+    color var(--sf-dur-hover) var(--sf-ease-out), filter var(--sf-dur-hover) var(--sf-ease-out);
+}
+@media (hover: hover) and (pointer: fine) {
+  .sf-press:where(:not(:disabled,[aria-disabled="true"])):hover { transform: translateY(-1px); }
+  .sf-lift-primary:where(:not(:disabled)):hover { box-shadow: var(--sf-lift-primary); }
+  .sf-lift-brass:where(:not(:disabled)):hover { box-shadow: var(--sf-lift-brass); }
+  .sf-lift-neutral:where(:not(:disabled)):hover { box-shadow: var(--sf-lift-neutral); }
+}
+.sf-press:where(:not(:disabled,[aria-disabled="true"])):active { transform: scale(0.97); transition-duration: var(--sf-dur-press); }
+
+/* card hover: a soft rise for anything clickable */
+.sf-hover-card { transition: transform var(--sf-dur-hover) var(--sf-ease-out), box-shadow var(--sf-dur-hover) var(--sf-ease-out), border-color var(--sf-dur-hover) var(--sf-ease-out); }
+@media (hover: hover) and (pointer: fine) {
+  .sf-hover-card:hover { transform: translateY(-2px); box-shadow: var(--sf-lift-neutral); border-color: var(--sf-line-strong); }
+}
+
+/* table rows: an edge bar on the reading side (right in Arabic, left in English) on hover/focus/selection */
+.sf-row > :first-child { transition: box-shadow var(--sf-dur-hover) var(--sf-ease-out); }
+.sf-row:hover > :first-child, .sf-row:focus-visible > :first-child, .sf-row[aria-selected="true"] > :first-child { box-shadow: inset 3px 0 0 0 var(--sf-row-edge); }
+[dir="rtl"] .sf-row:hover > :first-child, [dir="rtl"] .sf-row:focus-visible > :first-child, [dir="rtl"] .sf-row[aria-selected="true"] > :first-child { box-shadow: inset -3px 0 0 0 var(--sf-row-edge); }
+/* a toned row keeps its tone bar all the time */
+.sf-row[data-tone] > :first-child { box-shadow: inset 3px 0 0 0 var(--tone, var(--sf-row-edge)); }
+[dir="rtl"] .sf-row[data-tone] > :first-child { box-shadow: inset -3px 0 0 0 var(--tone, var(--sf-row-edge)); }
+.sf-row[data-tone="danger"] { --tone: var(--sf-danger); }
+.sf-row[data-tone="warn"] { --tone: var(--sf-warn); }
+.sf-row[data-tone="ok"] { --tone: var(--sf-ok); }
+.sf-row[data-tone="info"] { --tone: var(--sf-info); }
+.sf-row[data-tone="brass"] { --tone: var(--sf-brass); }
+
+/* AnimatedNumber */
+.sf-num { display: inline-flex; direction: ltr; unicode-bidi: isolate; white-space: nowrap; }
+.sf-num-slot { position: relative; display: inline-block; overflow: hidden; vertical-align: bottom; line-height: inherit; }
+.sf-num-layer { display: inline-block; }
+.sf-num-in { animation: sf-digit-in var(--dur, 420ms) var(--sf-ease-out) both; }
+.sf-num-out { position: absolute; inset: 0; animation: sf-digit-out var(--dur, 420ms) var(--sf-ease-out) both; }
+.sf-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* toast accents */
+.sf-burst-ring, .sf-spark { position: absolute; left: 50%; top: 50%; border-radius: 9999px; pointer-events: none; }
+.sf-burst-ring { width: 26px; height: 26px; border: 2px solid var(--c, var(--sf-ok)); animation: sf-ring 480ms 80ms var(--sf-ease-out) both; }
+.sf-spark { width: 4px; height: 4px; background: var(--c, var(--sf-ok)); animation: sf-spark 440ms calc(90ms + var(--i, 0) * 12ms) var(--sf-ease-out) both; }
+.sf-spark:nth-child(odd) { background: var(--sf-brass); }
+.sf-shake { animation: sf-shake 280ms 120ms ease-in-out; }
+.sf-wiggle { animation: sf-wiggle 520ms 100ms ease-in-out; transform-origin: 50% 10%; }
+.sf-draw path, .sf-draw polyline { stroke-dasharray: var(--len, 40); animation: sf-draw 420ms 120ms var(--sf-ease-out) both; }
+
+/* phone bottom bar hides while scrolling down */
+.sf-dock-wrap { transition: transform 280ms var(--sf-ease-out), opacity 280ms var(--sf-ease-out); }
+.sf-dock-wrap[data-hidden="true"] { transform: translateY(calc(100% + 16px)); opacity: 0; pointer-events: none; }
+
+/* native widgets follow the theme (date pickers, selects, scrollbars) */
+:root[data-theme="dark"] ::-webkit-scrollbar-thumb { background: var(--sf-line-strong); border-radius: 8px; }
+:root[data-theme="dark"] select option { background: var(--sf-surface); color: var(--sf-ink); }
 
 /* Calm everything for people who asked for less motion. */
 @media (prefers-reduced-motion: reduce) {
@@ -209,6 +322,8 @@
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
   }
+  .sf-press:hover, .sf-press:active, .sf-hover-card:hover { transform: none !important; }
+  .sf-num-out { display: none; }
 }
 
 /* Phones: the floating walk-talkie button must never hide the last content on a page. */

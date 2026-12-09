@@ -13,8 +13,15 @@ import { useT } from "@/i18n/i18n";
 import { loadRaw, saveRaw } from "@/lib/storage";
 import { allowed, modules } from "@/modules/registry";
 import { useScreenAccess } from "./useScreenAccess";
-import { Skeleton, useCommands, useHotkeys, useReduced } from "@/ui";
-import { Languages, Lock, Moon } from "lucide-react";
+import { GlobalContextMenu, useCommandPalette, useCommands, useHotkeys, useReduced, type CtxItem } from "@/ui";
+import { ArrowRight, Languages, Lock, Moon, RotateCw, Search } from "lucide-react";
+import { NavProgress } from "./NavProgress";
+import { RouteSkeleton, ShellSkeleton } from "./Skeletons";
+import { ConnectionBanner } from "./ConnectionBanner";
+import { CreateFab } from "./CreateMenu";
+import { TourRunner } from "./TourRunner";
+import { GlobalSearchSources } from "./GlobalSearchSources";
+import { useLastPlace } from "./useLastPlace";
 import { useTheme } from "@/theme/theme";
 import { ErrorBoundary } from "./ErrorBoundary";
 import { ShortcutsDialog } from "./ShortcutsDialog";
@@ -28,18 +35,26 @@ import { ReviewAlerts } from "@/modules/kitchen/ReviewAlerts";
 
 const COLLAPSE_KEY = "sufra-os.sidebar";
 
+/** The loading skeleton of a screen — shaped like the screen at the URL (src/shell/Skeletons), never a blank page. */
 export function PageFallback() {
-  return (
-    <div className="grid gap-4" aria-busy>
-      <Skeleton className="h-10 w-64" />
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        {[0, 1, 2, 3].map((i) => (
-          <Skeleton key={i} className="h-32" rounded="rounded-[20px]" />
-        ))}
-      </div>
-      <Skeleton className="h-72" rounded="rounded-[20px]" />
-    </div>
-  );
+  return <RouteSkeleton />;
+}
+
+/** record search sources live only while ⌘K is open */
+function PaletteSources() {
+  const { open } = useCommandPalette();
+  return open ? <GlobalSearchSources /> : null;
+}
+
+/** global right-click items (below each screen's own) */
+function useGlobalCtx(): () => CtxItem[] {
+  const nav = useNavigate();
+  const palette = useCommandPalette();
+  return () => [
+    { id: "g.back", group: "g", label: { ar: "رجوع", en: "Back" }, icon: <ArrowRight className="ltr:rotate-180" />, hint: "Alt ←", perform: () => nav(-1) },
+    { id: "g.search", group: "g", label: { ar: "دوّر", en: "Search" }, icon: <Search />, hint: "⌘K", perform: () => palette.setOpen(true) },
+    { id: "g.reload", group: "g", label: { ar: "حدّث الصفحة", en: "Reload" }, icon: <RotateCw />, perform: () => location.reload() },
+  ];
 }
 
 /** Locks a PIN session after the restaurant's idle timeout. */
@@ -109,6 +124,8 @@ export function AppShell() {
   const title = useShellTitle();
   useAutoLock();
   useRememberScreen();
+  useLastPlace();
+  const globalCtx = useGlobalCtx();
   const toggle = () =>
     setCollapsed((v) => {
       saveRaw(COLLAPSE_KEY, v ? "0" : "1");
@@ -124,7 +141,10 @@ export function AppShell() {
       <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:start-3 focus:top-3 focus:z-[100] focus:rounded-full focus:bg-surface focus:px-4 focus:py-2 focus:shadow-sf">
         {lang === "ar" ? "تخطّى للمحتوى" : "Skip to content"}
       </a>
+      <NavProgress />
+      <ConnectionBanner />
       <ShellCommands />
+      <PaletteSources />
       <StockSync />
       <WorkDays />
       {wide ? null : <Sidebar collapsed={collapsed} onToggle={toggle} />}
@@ -142,6 +162,9 @@ export function AppShell() {
         </main>
       </div>
       {wide ? null : <MobileMenu />}
+      {wide ? null : <CreateFab />}
+      <GlobalContextMenu globalItems={globalCtx} />
+      <TourRunner />
       {/* walkie-talkie runtime + floating PTT button + alert toasts (src/modules/ops) */}
       <OpsShellExtras />
       <ShortcutsDialog open={help} onClose={() => setHelp(false)} />
@@ -163,11 +186,14 @@ export function BareLayout() {
   useRememberScreen();
   return (
     <div className="min-h-dvh bg-bg">
+      <NavProgress />
+      <ConnectionBanner />
       <ShellCommands />
+      <PaletteSources />
       <StockSync />
       <StationInstallPrompt />
       <ErrorBoundary lang={lang} resetKey={loc.pathname}>
-        <Suspense fallback={<div className="p-6"><PageFallback /></div>}>
+        <Suspense fallback={<div className="p-6"><ShellSkeleton kind="board" /></div>}>
           <Outlet />
         </Suspense>
       </ErrorBoundary>

@@ -143,6 +143,10 @@ export interface Zone extends TenantRow {
   sort: number;
   /** architectural drawing traced under the floor (floor module; 0003_floor.sql) */
   background?: ZoneBackground | null;
+  /** floor command center (0107_floor_command.sql): kind of place, capacity rules, closed for the season */
+  kind?: import("./floorTypes").ZoneKind | null;
+  rules?: import("./floorTypes").ZoneRules | null;
+  closed?: boolean;
 }
 
 /** A locked image layer under a zone: the uploaded plan, scaled so `cmPerPx` image pixels match the floor. */
@@ -185,6 +189,8 @@ export interface DiningTable extends TenantRow {
   active: boolean;
   /** waiter whose section this table is in (service calls route to them first). Optional: 0004_kitchen_waiter.sql */
   waiterId?: string | null;
+  /** outdoor/seasonal table: hidden from the floor while the season switch is off. 0107 */
+  seasonal?: boolean;
 }
 
 export type DecorKind = "wall" | "pillar" | "door" | "counter" | "plant" | "window";
@@ -538,6 +544,9 @@ export interface Reservation extends TenantRow {
   quotedWaitMin?: number | null;
   arrivedAt?: string | null;
   seatedAt?: string | null;
+  /** host stand (0107): pager / ticket number handed to a waiting guest, and allergies shown on the table */
+  pager?: string | null;
+  allergies?: string | null;
 }
 
 export interface Customer extends TenantRow {
@@ -1224,6 +1233,14 @@ export interface Collections {
   finDocs: FinDoc;
   /* الموارد البشرية: Cost Control HR (0043_hr_docs.sql) */
   hrDocs: HrDoc;
+  /* مستندات التشغيل: العهد، النثرية، عهد الأصول، أماكن التخزين، الفحص عند الاستلام، جدولة الجرد، إعادة الطباعة (0108_cc_docs.sql) */
+  ccDocs: import("./ccDocTypes").CcDoc;
+  /* floor command center (0107_floor_command.sql) */
+  floorSections: import("./floorTypes").FloorSection;
+  sectionShifts: import("./floorTypes").SectionShift;
+  floorTemplates: import("./floorTypes").FloorTemplate;
+  tableCombos: import("./floorTypes").TableCombo;
+  busserTasks: import("./floorTypes").BusserTask;
 }
 export type CollectionName = keyof Collections;
 export type RowOf<C extends CollectionName> = Collections[C];
@@ -1344,6 +1361,12 @@ export const TABLE_NAMES: { [C in CollectionName]: string } = {
   finSettings: "fin_settings",
   finDocs: "fin_docs",
   hrDocs: "hr_docs",
+  ccDocs: "cc_docs",
+  floorSections: "floor_sections",
+  sectionShifts: "section_shifts",
+  floorTemplates: "floor_templates",
+  tableCombos: "table_combos",
+  busserTasks: "busser_tasks",
 };
 export const COLLECTIONS = Object.keys(TABLE_NAMES) as CollectionName[];
 

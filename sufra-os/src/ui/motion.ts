@@ -17,3 +17,13 @@ export function useTransition(t: Transition = spring.snappy): Transition {
 export function useReduced() {
   return !!useReducedMotion();
 }
+
+/** Motion tokens — the same values as the CSS (--sf-ease-out / --sf-dur-press / --sf-dur-hover in src/styles). */
+export const EASE_OUT = [0.22, 1, 0.36, 1] as const;
+export const DUR = { press: 0.12, hover: 0.22, pop: 0.26, popup: 0.34 } as const;
+/** popIn with the blur clearing — for panels, cards and toasts */
+export const popIn = {
+  initial: { opacity: 0, y: 8, scale: 0.94, filter: "blur(4px)" },
+  animate: { opacity: 1, y: 0, scale: 1, filter: "blur(0px)" },
+  exit: { opacity: 0, scale: 0.96, filter: "blur(2px)", transition: { duration: 0.14 } },
+};

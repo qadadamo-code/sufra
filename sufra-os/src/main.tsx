@@ -14,6 +14,8 @@ const Splash = lazy(() => import("@/fx/Splash").then((m) => ({ default: m.Splash
 initPwa();
 applyLite();
 initLatinDigits();
+// inside the سُفرة phone apps only (sufra-native): deep links, back button, push — the browser never loads this code
+if ((window as Window & { Capacitor?: unknown }).Capacitor) void import("@/lib/native/bridge").then((m) => m.startNativeBridge());
 // A lazy page from a build that was replaced on the server: load the new build instead of showing an error.
 window.addEventListener("vite:preloadError", (e) => {
   if (reloadIfStale((e as Event & { payload?: unknown }).payload)) e.preventDefault();

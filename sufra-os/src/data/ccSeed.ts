@@ -48,9 +48,9 @@ const USER_TYPES: (MfgUserType & { staff: string[] })[] = [
   { id: "admin", name: "إداري", role: "admin", from: 301, count: 100, seePrices: true, staff: ["admin"] },
   {
     id: "manager", name: "مدير الصالة", role: "manager", from: 201, count: 100, seePrices: true, staff: ["manager"],
-    screens: ["cc-summary", "cc-stores", "cc-menu", "cc-pos", "cc-callcenter", "cc-orders", "cc-kitchen", "cc-opsset", "cc-waiter", "cc-host", "cc-services", "cc-dispatch", "cc-recipes", "cc-hr"],
+    screens: ["cc-summary", "cc-stores", "cc-menu", "cc-pos", "cc-callcenter", "cc-orders", "cc-kitchen", "cc-opsset", "cc-waiter", "cc-host", "cc-services", "cc-dispatch", "cc-recipes", "cc-hr", "cc-custody", "cc-printing"],
   },
-  { id: "accountant", name: "محاسب", role: "manager", from: 401, count: 100, seePrices: true, staff: ["accountant"], screens: ["cc-summary", "cc-finance", "cc-delivery", "cc-stores", "cc-recipes", "cc-hr"] },
+  { id: "accountant", name: "محاسب", role: "manager", from: 401, count: 100, seePrices: true, staff: ["accountant"], screens: ["cc-summary", "cc-finance", "cc-delivery", "cc-stores", "cc-recipes", "cc-hr", "cc-custody"] },
   { id: "cashier", name: "كاشير", role: "cashier", from: 501, count: 100, staff: ["cashier1", "cashier2"], screens: ["cc-pos", "cc-orders", "cc-kitchen", "cc-callcenter"] },
   { id: "waiter", name: "جرسون", role: "cashier", from: 601, count: 100, staff: ["waiter1", "waiter2", "waiter3"], screens: ["cc-waiter", "cc-host", "cc-services", "cc-orders"] },
   { id: "chef", name: "شيف", role: "chef", from: 1, count: 100, seePrices: true, staff: ["chef"], screens: ["cc-summary", "cc-kitchen", "cc-stores", "cc-recipes", "cc-menu", "cc-constants"] },

@@ -35,7 +35,9 @@ export function useFloorData() {
   const members = useLive("memberships", { where: { active: true } }).data;
   const now = useNow(20_000);
   const zoneIds = useMemo(() => new Set(zones.map((z) => z.id)), [zones]);
-  const tables = useMemo(() => tablesAll.data.filter((t) => t.active && zoneIds.has(t.zoneId)), [tablesAll.data, zoneIds]);
+  // seasonal (outdoor) tables are put away while their zone's season switch is off
+  const seasonOff = useMemo(() => new Set(zones.filter((z) => z.rules?.seasonOff).map((z) => z.id)), [zones]);
+  const tables = useMemo(() => tablesAll.data.filter((t) => t.active && zoneIds.has(t.zoneId) && !(t.seasonal && seasonOff.has(t.zoneId))), [tablesAll.data, zoneIds, seasonOff]);
   const decor = useMemo(() => decorAll.filter((d) => zoneIds.has(d.zoneId)), [decorAll, zoneIds]);
   const view = useMemo(() => deriveFloor({ zones, tables, decor, links, checks, orders, reservations, calls, members, now }), [zones, tables, decor, links, checks, orders, reservations, calls, members, now]);
   return { branch, zones, tables, allTables: tablesAll.data, decor, links, checks, paidToday, orders, reservations, calls, members, now, view, loading: tablesAll.loading };

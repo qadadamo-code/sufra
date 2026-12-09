@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { BellRing, CalendarClock, Combine, Gauge, Hourglass, LayoutGrid, MousePointerClick, Move, PencilRuler, Radio, Users, X } from "lucide-react";
+import { ArrowLeftRight, BarChart3, BellRing, CalendarClock, Combine, Eye, Flame, Gauge, Hourglass, LayoutGrid, LayoutTemplate, Lock, LockOpen, MousePointerClick, Move, PanelRightOpen, PencilRuler, Radio, ReceiptText, ShoppingBag, Sparkles, UserRoundCog, Users, UsersRound, Wallet, X } from "lucide-react";
 import { useSession } from "@/auth/session";
 import { useDb } from "@/data/hooks";
 import type { DecorKind, DiningTable, FloorDecor, TableShape, Zone, ZoneBackground } from "@/data/types";
@@ -8,7 +8,8 @@ import { useDict, useT } from "@/i18n/i18n";
 import { uuid } from "@/lib/id";
 import { cn } from "@/lib/cn";
 import { nowIso } from "@/lib/time";
-import { AnimatedNumber, Button, Card, EmptyState, Segmented, Skeleton, Tabs, useHotkeys, useIsMobile, useReduced, useToast } from "@/ui";
+import { AnimatedNumber, Button, Card, EmptyState, Segmented, Sheet, Skeleton, Tabs, useHotkeys, useIsMobile, useReduced, useToast } from "@/ui";
+import { useNavigate } from "react-router-dom";
 import { PageHeader } from "@/shell/PageHeader";
 import { floorDict } from "./dict";
 import { FloorCanvas, STATE_ICON, type CanvasMode, type Suggestion } from "./FloorCanvas";
@@ -19,8 +20,20 @@ import { changeShape, nextLabel } from "./core/layout";
 import { turnStats } from "./core/analytics";
 import { calibrate, demoPlanSvg, initialBackground, loadDrawing, suggestFromDrawing } from "./drawing";
 import { DECOR_DEFAULT, FLOOR_STATES, toMin, type FloorState } from "./model";
-import { mergeTables, reconcileContacts, transferTable, type LayoutPatch } from "./ops";
+import { markPaid, mergeTables, reconcileContacts, type LayoutPatch } from "./ops";
 import { inverse, useFloorData, useFormatters, useLayoutHistory, type LayoutOp } from "./useFloor";
+import { cmdDict } from "./cmdDict";
+import { matchesFilter, useCommand, zoneKindOf, type HeatMode } from "./command";
+import { CommandRail } from "./CommandRail";
+import { QuickMenu, type QuickAction } from "./QuickMenu";
+import { SectionsPanel } from "./SectionsPanel";
+import { LayoutTools } from "./LayoutTools";
+import { FloorReports } from "./FloorReports";
+import { banquetRows } from "./core/templates";
+import { matches as tplMatches, patchesFor, templateForDate } from "./core/templates";
+import { billU, blockU, cleanU, dirtyU, fireCourseU, reopenU, saveSectionsU, seatU, transferU, useLiveUndo, waiterU } from "./liveOps";
+import { moveTables } from "./core/sections";
+import type { FloorTemplate } from "@/data/floorTypes";
 import "./floor.css";
 
 const DEFAULT_SIZE: Record<TableShape, { w: number; h: number }> = {
@@ -33,10 +46,18 @@ const DEFAULT_SIZE: Record<TableShape, { w: number; h: number }> = {
 };
 
 type Pick = { kind: "transfer" | "merge"; from: string } | null;
+export type PageMode = CanvasMode | "sections" | "reports";
+type Filter = "all" | "mine" | "attention";
+const HEATS: (HeatMode | "status")[] = ["status", "spend", "turn", "covers"];
 
-/** embedded: inside another page (اعدادات التشغيل > الصالة, شاشة الهوست): no page header, opens in `initialMode` */
-export default function FloorPage({ embedded = false, initialMode }: { embedded?: boolean; initialMode?: CanvasMode } = {}) {
+/**
+ * embedded: inside another page (اعدادات التشغيل > الصالة, شاشة الهوست): no page header, opens in `initialMode`.
+ * hideRail: the host page brings its own side rail. highlight: tables to pulse (host suggestions).
+ */
+export default function FloorPage({ embedded = false, initialMode, hideRail = false, highlight }: { embedded?: boolean; initialMode?: PageMode; hideRail?: boolean; highlight?: Set<string> } = {}) {
   const f = useDict(floorDict);
+  const c = useDict(cmdDict);
+  const nav = useNavigate();
   const { loc, L } = useT();
   const db = useDb();
   const session = useSession();
@@ -46,11 +67,22 @@ export default function FloorPage({ embedded = false, initialMode }: { embedded?
   const data = useFloorData();
   const { fmtMoney, fmtElapsed, fmtTime } = useFormatters();
   const history = useLayoutHistory();
+  const cmd = useCommand(data);
+  const live = useLiveUndo(useMemo(() => ({ undo: c("undo"), undone: c("undone"), failed: c("failed"), cantUndo: c("cantUndo") }), [c]));
 
   const canArrange = session.can("floor.manage");
   const canDesign = session.can("floor.edit");
   const [zoneId, setZoneId] = useState<string | null>(null);
-  const [mode, setMode] = useState<CanvasMode>(() => initialMode ?? (typeof location !== "undefined" && new URLSearchParams(location.search).has("design") ? "design" : "live"));
+  const [page, setPage] = useState<PageMode>(() => initialMode ?? (typeof location !== "undefined" && new URLSearchParams(location.search).has("design") ? "design" : "live"));
+  const mode: CanvasMode = page === "sections" || page === "reports" ? "live" : page;
+  const setMode = setPage;
+  const [filter, setFilter] = useState<Filter>("all");
+  const [heat, setHeat] = useState<HeatMode | "status">("status");
+  const [showSections, setShowSections] = useState(false);
+  const [menu, setMenu] = useState<{ id: string; at: { x: number; y: number } | null } | null>(null);
+  const [activeSection, setActiveSection] = useState<string | null>(null);
+  const [railOpen, setRailOpen] = useState(false);
+  const [waiterFor, setWaiterFor] = useState<string | null>(null);
   const [selected, setSelected] = useState<string[]>([]);
   const [multi, setMulti] = useState(false);
   const [sheetId, setSheetId] = useState<string | null>(null);
@@ -81,13 +113,22 @@ export default function FloorPage({ embedded = false, initialMode }: { embedded?
     setCalibrating(false);
     setCalibLine(null);
     setSuggestions(null);
-  }, [mode, zone?.id]);
+  }, [page, zone?.id]);
 
   /* ───────────── live interactions ───────────── */
 
   const onTableTap = useCallback(
-    async (id: string, how: { long: boolean; toggle: boolean }) => {
+    async (id: string, how: { long: boolean; toggle: boolean; at?: { x: number; y: number } }) => {
       if (mode === "design") return;
+      if (page === "sections") {
+        const owner = cmd.rows.sections.find((s) => s.tableIds.includes(id));
+        if (!activeSection || !canDesign) return setActiveSection(owner?.id ?? null);
+        if (owner?.id === activeSection) return;
+        const target = cmd.rows.sections.find((s) => s.id === activeSection);
+        const label = data.view.tables.get(id)?.table.label ?? "";
+        void live.run(c("sec.moved", { t: label, s: target ? loc(target.name) : "" }), () => saveSectionsU(db, cmd.rows.sections, moveTables(cmd.rows.sections, [id], activeSection)));
+        return;
+      }
       if (pick) {
         const from = data.view.tables.get(pick.from);
         const target = data.view.tables.get(id);
@@ -95,8 +136,8 @@ export default function FloorPage({ embedded = false, initialMode }: { embedded?
         if (!from || !target || id === pick.from) return;
         try {
           if (pick.kind === "transfer" && from.check) {
-            await transferTable(db, from.check, pick.from, id);
-            toast({ title: f("toast.transferred", { t: target.table.label }), tone: "success" });
+            const check = from.check;
+            await live.run(c("done.transfer", { t: target.table.label }), () => transferU(db, check, pick.from, id));
           } else {
             await mergeTables(db, [...new Set([...(from.check?.tableIds ?? [pick.from]), id])]);
             toast({ title: f("toast.mergedManual"), tone: "success" });
@@ -106,16 +147,19 @@ export default function FloorPage({ embedded = false, initialMode }: { embedded?
         }
         return;
       }
-      if (how.long || multi) {
-        setMulti(true);
+      if (multi) {
         setSheetId(null);
         setSelected((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]));
+        return;
+      }
+      if (how.long) {
+        setMenu({ id, at: how.at ?? null });
         return;
       }
       setSelected([id]);
       setSheetId(id);
     },
-    [mode, pick, multi, data.view, db, toast, f],
+    [mode, page, pick, multi, data.view, db, toast, f, c, cmd.rows.sections, activeSection, canDesign, live, loc],
   );
 
   const mergeSelected = async () => {
@@ -407,6 +451,96 @@ export default function FloorPage({ embedded = false, initialMode }: { embedded?
     setSuggestions(left.length ? left : null);
   };
 
+  /* ───────────── layouts: templates & event mode ───────────── */
+
+  const branchTables = useMemo(() => data.allTables.filter((x) => data.zones.some((z) => z.id === x.zoneId)), [data.allTables, data.zones]);
+  const applyTemplate = (tpl: FloorTemplate) => {
+    if (data.checks.some((ch) => ch.tableIds.length)) {
+      const moving = new Set(patchesFor(branchTables, tpl).filter((p) => "x" in p.patch || "y" in p.patch || p.patch.active === false).map((p) => p.id));
+      if (data.checks.some((ch) => ch.tableIds.some((id) => moving.has(id)))) return void toast({ title: f("toast.busy"), tone: "error" });
+    }
+    const patches = patchesFor(branchTables, tpl);
+    const redo: LayoutOp[] = patches.map((p) => ({ type: "update", c: "tables", id: p.id, patch: p.patch }));
+    const undo: LayoutOp[] = patches.map((p) => ({ type: "update", c: "tables", id: p.id, patch: inverse(branchTables.find((x) => x.id === p.id)!, p.patch as never) }));
+    void history.push({ redo, undo }).then(() => {
+      void db.update("floorTemplates", tpl.id, { appliedAt: nowIso() });
+      toast({ title: c("today.applied", { n: loc(tpl.name) }), tone: "success", action: { label: c("undo"), onClick: () => void history.undo() } });
+    });
+  };
+  const todayTpl = useMemo(() => {
+    const t = templateForDate(cmd.rows.templates, new Date());
+    return t && !tplMatches(branchTables, t) ? t : null;
+  }, [cmd.rows.templates, branchTables]);
+
+  const makeBanquet = (guests: number) => {
+    if (!zone) return;
+    if (zoneTables.some((x) => data.view.tables.get(x.id)?.check)) return void toast({ title: f("design.zoneHasChecks"), tone: "error" });
+    const spots = banquetRows({ zone: { width: zone.width, height: zone.height }, guests });
+    const used: string[] = [];
+    const rows = spots.map((sp) => {
+      const r = newTableRow("rect", { x: sp.x, y: sp.y }, { w: sp.w, h: sp.h }, used);
+      used.push(r.label);
+      return r;
+    });
+    const redo: LayoutOp[] = [...zoneTables.map((x) => ({ type: "update", c: "tables", id: x.id, patch: { active: false } }) as LayoutOp), ...rows.map((row) => ({ type: "insert", c: "tables", row }) as LayoutOp)];
+    const undo: LayoutOp[] = [...rows.map((row) => ({ type: "remove", c: "tables", id: row.id }) as LayoutOp), ...zoneTables.map((x) => ({ type: "update", c: "tables", id: x.id, patch: { active: true } }) as LayoutOp)];
+    void history.push({ redo, undo }).then(() => toast({ title: c("lay.banquetDone", { n: rows.length, g: guests }), tone: "success", action: { label: c("undo"), onClick: () => void history.undo() } }));
+  };
+
+  /* ───────────── quick actions (long-press / right-click) ───────────── */
+
+  const label = (id: string) => data.view.tables.get(id)?.table.label ?? "";
+  const seatQuick = (id: string, guests: number) => {
+    const tv = data.view.tables.get(id);
+    if (!tv) return;
+    const tableIds = tv.group && !tv.group.physical ? tv.group.tableIds : [id];
+    const waiterId = cmd.intel.get(id)?.assignedWaiterId ?? tv.waiter?.id ?? null;
+    void live.run(c("done.seat", { t: tableIds.map(label).join(" + ") }), () => seatU(db, { tableIds, guests, waiterId }));
+  };
+  const menuTv = menu ? data.view.tables.get(menu.id) ?? null : null;
+  const menuActions = useMemo((): QuickAction[] => {
+    if (!menuTv) return [];
+    const tv = menuTv;
+    const id = tv.table.id;
+    const t = tv.table.label;
+    const check = tv.check;
+    const intel = cmd.intel.get(id);
+    const can = session.can;
+    const out: QuickAction[] = [];
+    if (check) {
+      if (intel?.progress.nextCourse != null && can("floor.manage"))
+        out.push({ key: "fire", icon: <Flame />, label: c("fire", { n: intel.progress.nextCourse }), tone: "primary", onClick: () => void live.run(c("fired", { n: intel.progress.nextCourse!, t }), () => fireCourseU(db, cmd.items.filter((i) => data.orders.some((o) => o.id === i.orderId && o.checkId === check.id)), intel.progress.nextCourse!)) });
+      if (check.status === "open") out.push({ key: "bill", icon: <ReceiptText />, label: f("sheet.requestBill"), tone: "bill", disabled: !can("floor.manage"), onClick: () => void live.run(c("done.bill", { t }), () => billU(db, check)) });
+      else out.push({ key: "reopen", icon: <ReceiptText />, label: f("sheet.backToOpen"), disabled: !can("floor.manage"), onClick: () => void live.run(c("done.reopen", { t }), () => reopenU(db, check)) });
+      if (can("payments.take") && check.status === "bill_requested") out.push({ key: "paid", icon: <Wallet />, label: f("sheet.markPaid"), tone: "ok", onClick: () => void markPaid(db, check).then(() => toast({ title: f("toast.paid"), tone: "success" })) });
+      if (can("pos.use")) out.push({ key: "pos", icon: <ShoppingBag />, label: f("sheet.toPos"), onClick: () => nav(`/pos?table=${id}&check=${check.id}`) });
+      out.push({ key: "transfer", icon: <ArrowLeftRight />, label: f("sheet.transfer"), disabled: !can("orders.transfer"), onClick: () => setPick({ kind: "transfer", from: id }) });
+      out.push({ key: "waiter", icon: <UserRoundCog />, label: c("menu.waiter"), hint: tv.waiter?.name.split(" ")[0], disabled: !can("floor.manage"), onClick: () => setWaiterFor(id) });
+    } else if (tv.state === "dirty") {
+      out.push({ key: "ready", icon: <Sparkles />, label: c("menu.ready"), tone: "ok", disabled: !can("floor.manage"), onClick: () => void live.run(c("done.clean", { t }), () => cleanU(db, [id])) });
+    } else if (tv.state === "blocked") {
+      out.push({ key: "unblock", icon: <LockOpen />, label: f("sheet.unblock"), disabled: !can("floor.manage") || !!data.zones.find((z) => z.id === tv.table.zoneId)?.closed, onClick: () => void live.run(c("done.unblock", { t }), () => blockU(db, tv.table, false)) });
+    } else {
+      if (tv.next && tv.state === "reserved") out.push({ key: "seatres", icon: <CalendarClock />, label: `${f("sheet.seatNow")} · ${tv.next.name}`, tone: "primary", disabled: !can("floor.manage"), onClick: () => void live.run(c("done.seat", { t }), () => seatU(db, { tableIds: tv.next!.tableIds.length ? tv.next!.tableIds : [id], guests: tv.next!.party, reservationId: tv.next!.id, customerId: tv.next!.customerId, waiterId: intel?.assignedWaiterId ?? null })) });
+      out.push({ key: "dirty", icon: <Sparkles />, label: c("menu.dirty"), disabled: !can("floor.manage"), onClick: () => void live.run(c("done.dirty", { t }), () => dirtyU(db, [id])) });
+      out.push({ key: "block", icon: <Lock />, label: f("sheet.block"), disabled: !can("floor.manage"), onClick: () => void live.run(c("done.block", { t }), () => blockU(db, tv.table, true)) });
+    }
+    out.push({ key: "multi", icon: <Combine />, label: c("menu.multi"), onClick: () => (setMulti(true), setSelected([id])) });
+    out.push({ key: "details", icon: <Eye />, label: c("menu.details"), onClick: () => (setSelected([id]), setSheetId(id)) });
+    return out;
+  }, [menuTv, cmd, session, c, f, live, db, data.orders, data.zones, nav, toast]);
+  const menuChips =
+    menuTv && !menuTv.check && menuTv.state !== "blocked" && menuTv.state !== "dirty" && session.can("floor.manage") ? (
+      <div className="flex flex-wrap gap-1.5">
+        {[2, 3, 4, 5, 6, 8].filter((n) => n <= Math.max(menuTv.capacity + 2, 4)).map((n) => (
+          <button key={n} type="button" onClick={() => (setMenu(null), seatQuick(menuTv.table.id, n))} className={cn("num h-11 min-w-11 rounded-xl border px-2 text-[15px] font-bold transition-colors hover:border-primary hover:bg-primary-soft", n > menuTv.capacity ? "border-dashed border-line-strong text-muted" : "border-line bg-surface")}>
+            <UsersRound className="me-0.5 inline size-3.5 opacity-60" />
+            {n}
+          </button>
+        ))}
+      </div>
+    ) : null;
+
   /* ───────────── hotkeys ───────────── */
   const nudge = (dx: number, dy: number) => {
     if (mode !== "design" || !selected.length) return;
@@ -414,7 +548,12 @@ export default function FloorPage({ embedded = false, initialMode }: { embedded?
   };
   useHotkeys(
     {
-      "mod+z": () => mode !== "live" && void history.undo(),
+      "mod+z": () => (mode !== "live" ? void history.undo() : void live.undo()),
+      "1": () => mode === "live" && page !== "reports" && setFilter("all"),
+      "2": () => mode === "live" && page !== "reports" && setFilter("mine"),
+      "3": () => mode === "live" && page !== "reports" && setFilter("attention"),
+      h: () => mode === "live" && setHeat((x) => HEATS[(HEATS.indexOf(x) + 1) % HEATS.length]),
+      s: () => mode === "live" && setShowSections((v) => !v),
       "mod+shift+z": () => mode !== "live" && void history.redo(),
       "mod+y": () => mode !== "live" && void history.redo(),
       delete: () => mode === "design" && removeSelected(),
@@ -430,13 +569,14 @@ export default function FloorPage({ embedded = false, initialMode }: { embedded?
       arrowup: (e) => nudge(0, e.shiftKey ? -50 : -10),
       arrowdown: (e) => nudge(0, e.shiftKey ? 50 : 10),
       escape: () => {
+        setMenu(null);
         setSelected([]);
         setMulti(false);
         setPick(null);
         setCalibrating(false);
       },
     },
-    { descriptions: { "mod+z": { ar: "تراجع (التصميم)", en: "Undo (design)" }, r: { ar: "لف الترابيزة", en: "Rotate table" } } },
+    { descriptions: { "mod+z": { ar: "تراجع عن آخر حركة", en: "Undo last action" }, r: { ar: "لف الترابيزة", en: "Rotate table" }, "1": { ar: "اعرض كل الترابيزات", en: "Show all tables" }, "2": { ar: "قسمي بس", en: "My section only" }, "3": { ar: "المحتاج انتباه بس", en: "Needs attention only" }, h: { ar: "غيّر التلوين (حالة/صرف/قعدة/أفراد)", en: "Cycle colouring" }, s: { ar: "اظهر/اخفي الأقسام", en: "Toggle sections" } } },
   );
 
   /* ───────────── render ───────────── */
@@ -464,7 +604,53 @@ export default function FloorPage({ embedded = false, initialMode }: { embedded?
     { value: "live" as const, label: f("floor.live"), icon: <Radio /> },
     ...(canArrange ? [{ value: "arrange" as const, label: f("floor.arrange"), icon: <Move /> }] : []),
     ...(canDesign ? [{ value: "design" as const, label: f("floor.design"), icon: <PencilRuler /> }] : []),
+    ...(canArrange && !embedded ? [{ value: "sections" as const, label: c("mode.sections"), icon: <UsersRound /> }] : []),
+    ...(canArrange && !embedded ? [{ value: "reports" as const, label: c("mode.reports"), icon: <BarChart3 /> }] : []),
   ];
+  const me = session.staff?.id ?? null;
+  const dimmed = new Set<string>();
+  if (filter !== "all" && page === "live") for (const tv of data.view.tables.values()) if (!matchesFilter(filter, tv, cmd.intel.get(tv.table.id), me)) dimmed.add(tv.table.id);
+  const overlay = showSections || page === "sections" ? cmd.rows.sections.map((sec) => ({ id: sec.id, color: sec.color, name: loc(sec.name), tableIds: sec.tableIds, active: sec.id === activeSection })) : undefined;
+  const sideRail = page === "design" || page === "sections" || (page === "live" && !hideRail);
+  const liveToolbar =
+    page === "live" ? (
+      <div className="flex flex-wrap items-center gap-2 border-b border-line px-2 py-2 sm:px-3">
+        <Segmented
+          size="sm"
+          label={c("filter.label")}
+          value={filter}
+          onChange={setFilter}
+          options={[
+            { value: "all", label: c("filter.all") },
+            ...(me ? [{ value: "mine" as const, label: c("filter.mine") }] : []),
+            { value: "attention", label: `${c("filter.attention")}${cmd.attentionCount ? ` ${cmd.attentionCount}` : ""}` },
+          ]}
+        />
+        <Segmented
+          size="sm"
+          label={c("view.label")}
+          value={heat}
+          onChange={setHeat}
+          options={HEATS.map((h) => ({ value: h, label: c(`view.${h}`) }))}
+        />
+        <button type="button" onClick={() => setShowSections((v) => !v)} aria-pressed={showSections} className={cn("inline-flex h-9 items-center gap-1.5 rounded-xl border px-3 text-[13px] font-semibold transition-colors", showSections ? "border-primary bg-primary-soft text-primary" : "border-line bg-surface text-ink-2 hover:border-line-strong")}>
+          <UsersRound className="size-4" /> {c("view.sections")}
+        </button>
+        {heat !== "status" ? (
+          <span className="inline-flex items-center gap-1.5 text-[11.5px] font-semibold text-muted">
+            {c("heat.low")}
+            <span className="fl-heat-legend h-2.5 w-20 rounded-full" />
+            {c("heat.high")}
+          </span>
+        ) : null}
+        {!hideRail ? (
+          <Button size="sm" variant="secondary" className="ms-auto xl:hidden" icon={<PanelRightOpen />} onClick={() => setRailOpen(true)}>
+            {c("rail.attention")}
+            {cmd.attentionCount ? ` · ${cmd.attentionCount}` : ""}
+          </Button>
+        ) : null}
+      </div>
+    ) : null;
 
   const legend = (
     <div className={cn("fl-root flex gap-1.5", isMobile ? "overflow-x-auto pb-1 no-scrollbar" : "flex-wrap")}>
@@ -501,12 +687,22 @@ export default function FloorPage({ embedded = false, initialMode }: { embedded?
       />}
       {!embedded && isMobile && modeOptions.length > 1 ? <Segmented block label={f("floor.mode")} value={mode} onChange={setMode} options={modeOptions} /> : null}
 
-      {mode !== "design" ? <FloorStats data={data} fmtElapsed={fmtElapsed} /> : null}
+      {page === "reports" ? <FloorReports data={data} fmtMoney={fmtMoney} fmtElapsed={fmtElapsed} /> : null}
+      {(page === "live" || page === "arrange") && !hideRail ? <FloorStats data={data} fmtElapsed={fmtElapsed} freeing={[...cmd.intel.entries()].filter(([id, x]) => x.freeAt != null && x.freeIn <= 15 && data.view.tables.get(id)?.check?.tableIds[0] === id).length} /> : null}
+      {page === "live" && todayTpl && canDesign ? (
+        <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-brass/40 bg-brass-soft/40 px-4 py-2.5">
+          <LayoutTemplate className="size-5 shrink-0 text-brass" />
+          <span className="min-w-0 flex-1 text-[14px] font-semibold">{c("today.plan", { n: loc(todayTpl.name) })}</span>
+          <Button size="sm" variant="brass" onClick={() => applyTemplate(todayTpl)}>
+            {c("today.apply")}
+          </Button>
+        </div>
+      ) : null}
 
-      {!zone ? (
+      {page === "reports" ? null : !zone ? (
         <EmptyState icon={<LayoutGrid />} title={f("floor.noZones")} action={canDesign ? <Button onClick={addZone}>{f("design.addZone")}</Button> : undefined} />
       ) : (
-        <div className={cn("grid gap-4", mode === "design" && "xl:grid-cols-[minmax(0,1fr)_21rem]")}>
+        <div className={cn("grid gap-4", mode === "design" && "xl:grid-cols-[minmax(0,1fr)_22rem]", sideRail && mode !== "design" && "xl:grid-cols-[minmax(0,1fr)_21rem]")}>
           <Card className="overflow-hidden p-0">
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line px-2 sm:px-3">
               <Tabs
@@ -514,15 +710,17 @@ export default function FloorPage({ embedded = false, initialMode }: { embedded?
                 value={zone.id}
                 onChange={(id) => setZoneId(id)}
                 className="min-w-0 flex-1 border-b-0"
-                items={data.zones.map((z) => ({ value: z.id, label: loc(z.name), count: data.tables.filter((x) => x.zoneId === z.id && ["occupied", "long", "bill"].includes(data.view.tables.get(x.id)?.state ?? "")).length || undefined }))}
+                items={data.zones.map((z) => ({ value: z.id, label: `${loc(z.name)}${z.closed ? ` · ${c("lay.closedTag")}` : ""}`, count: data.tables.filter((x) => x.zoneId === z.id && ["occupied", "long", "bill"].includes(data.view.tables.get(x.id)?.state ?? "")).length || undefined }))}
               />
+              {zone && zoneKindOf(zone) !== "indoor" ? <span className="hidden rounded-full bg-surface-3 px-2.5 py-1 text-[12px] font-semibold text-muted sm:inline">{c(`kind.${zoneKindOf(zone)}`)}</span> : null}
               {mode === "design" ? (
                 <div className="py-1.5">
                   <DesignToolbar onAddTable={addTable} onAddDecor={addDecor} onUndo={() => void history.undo()} onRedo={() => void history.redo()} canUndo={history.canUndo} canRedo={history.canRedo} snap={snap} onSnap={setSnap} />
                 </div>
               ) : null}
             </div>
-            <div className={cn("relative bg-bg-deep/40", "h-[62dvh] min-h-[380px] md:h-[calc(100dvh-21.5rem)] md:min-h-[420px]", mode === "design" && "md:h-[calc(100dvh-16.5rem)]")}>
+            {liveToolbar}
+            <div className={cn("relative bg-bg-deep/40", "h-[62dvh] min-h-[380px] md:h-[calc(100dvh-21.5rem)] md:min-h-[420px]", page === "live" && "md:h-[calc(100dvh-24.5rem)]", mode === "design" && "md:h-[calc(100dvh-16.5rem)]")}>
               {zoneTables.length || zoneDecor.length || zone.background ? (
                 <FloorCanvas
                   zone={zone}
@@ -537,6 +735,12 @@ export default function FloorPage({ embedded = false, initialMode }: { embedded?
                     if (mode === "design") setTab("item");
                   }}
                   onTableTap={onTableTap}
+                  onTableMenu={(id, at) => setMenu({ id, at })}
+                  intel={cmd.intel}
+                  heat={page === "live" && heat !== "status" ? heat : null}
+                  sectionsOverlay={overlay}
+                  dimmed={dimmed}
+                  highlight={highlight}
                   onEmptyTap={() => {
                     if (mode !== "design") {
                       setSelected([]);
@@ -556,7 +760,7 @@ export default function FloorPage({ embedded = false, initialMode }: { embedded?
                   onSuggestion={(id) => acceptSuggestions([id])}
                   snap={snap}
                   fitSignal={fitSignal}
-                  picking={!!pick}
+                  picking={!!pick || (page === "sections" && !!activeSection)}
                   fmtMoney={fmtMoney}
                   fmtElapsed={fmtElapsed}
                   fmtTime={fmtTime}
@@ -603,8 +807,19 @@ export default function FloorPage({ embedded = false, initialMode }: { embedded?
             {mode === "design" ? <p className="border-t border-line px-4 py-2 text-[12.5px] text-muted">{f("design.hint")}</p> : null}
           </Card>
 
+          {page === "live" && !hideRail ? (
+            <Card className="hidden overflow-hidden p-0 xl:flex xl:max-h-[calc(100dvh-10rem)] xl:flex-col">
+              <CommandRail view={data.view} cmd={cmd} onOpen={(id) => (setSelected([id]), setSheetId(id))} fmtMoney={fmtMoney} fmtElapsed={fmtElapsed} />
+            </Card>
+          ) : null}
+          {page === "sections" ? (
+            <Card className="flex flex-col overflow-hidden p-0 xl:max-h-[calc(100dvh-10rem)]">
+              <SectionsPanel view={data.view} cmd={cmd} rows={cmd.rows} zones={data.zones} active={activeSection} onActive={setActiveSection} canEdit={canDesign} run={live.run} />
+            </Card>
+          ) : null}
           {mode === "design" ? (
-            <Card className="overflow-hidden p-0 xl:max-h-[calc(100dvh-10rem)]">
+            <div className="space-y-4 xl:max-h-[calc(100dvh-10rem)] xl:overflow-y-auto xl:thin-scrollbar">
+            <Card className="overflow-hidden p-0">
               <Inspector
                 tab={tab}
                 onTab={setTab}
@@ -647,11 +862,57 @@ export default function FloorPage({ embedded = false, initialMode }: { embedded?
                 onDemoPlan={loadDemoPlan}
               />
             </Card>
+            <Card className="overflow-hidden p-0">
+              <LayoutTools
+                zone={zone}
+                branchTables={branchTables}
+                selectedTables={selection.filter((x): x is DiningTable => "label" in x)}
+                templates={cmd.rows.templates}
+                combos={cmd.rows.combos}
+                labels={labels}
+                capacityOf={capacityOf}
+                onZonePatch={patchZone}
+                onTablesPatch={(p) => patchSelected(p as never)}
+                onApplyTemplate={applyTemplate}
+                onBanquet={makeBanquet}
+                run={live.run}
+                canEdit={canDesign}
+              />
+            </Card>
+            </div>
           ) : null}
         </div>
       )}
 
-      {isMobile && mode !== "design" && zone ? legend : null}
+      {isMobile && page === "live" && zone ? legend : null}
+
+      <Sheet open={railOpen} onClose={() => setRailOpen(false)} size="sm" title={c("att.title")}>
+        <CommandRail view={data.view} cmd={cmd} onOpen={(id) => (setRailOpen(false), setSelected([id]), setSheetId(id))} fmtMoney={fmtMoney} fmtElapsed={fmtElapsed} compact />
+      </Sheet>
+
+      <QuickMenu
+        open={!!menu && !!menuTv}
+        at={menu?.at ?? null}
+        onClose={() => setMenu(null)}
+        title={menuTv ? <span className="flex items-center gap-2">{c("menu.title", { t: menuTv.table.label })}</span> : ""}
+        subtitle={menuTv ? `${f(`state.${menuTv.state}`)}${menuTv.check ? ` · ${menuTv.check.guests}/${menuTv.capacity}` : ` · ${f("sheet.capacity", { n: menuTv.capacity })}`}${cmd.intel.get(menuTv.table.id)?.freeAt != null && menuTv.check ? ` · ${c("freeIn", { n: cmd.intel.get(menuTv.table.id)!.freeIn })}` : ""}` : undefined}
+        chips={menuChips}
+        actions={menuActions}
+      />
+
+      <WaiterPicker
+        open={!!waiterFor}
+        onClose={() => setWaiterFor(null)}
+        cmd={cmd}
+        current={waiterFor ? data.view.tables.get(waiterFor)?.waiter?.id ?? null : null}
+        onPick={(wid) => {
+          const tv = waiterFor ? data.view.tables.get(waiterFor) : null;
+          setWaiterFor(null);
+          if (!tv?.check) return;
+          const w = cmd.waiters.find((x) => x.id === wid);
+          void live.run(c("done.waiter", { t: tv.table.label, w: w?.name ?? "—" }), () => waiterU(db, tv.check!, wid, tv.waiter?.id ?? null));
+        }}
+      />
 
       <TableSheet
         tv={sheetTv}
@@ -669,6 +930,9 @@ export default function FloorPage({ embedded = false, initialMode }: { embedded?
         }}
         fmtElapsed={fmtElapsed}
         fmtTime={fmtTime}
+        intel={sheetId ? cmd.intel.get(sheetId) : undefined}
+        hallCalls={sheetId ? cmd.rows.hallCalls.filter((x) => x.tableId === sheetId && (x.status === "open" || x.status === "ack")) : []}
+        run={live.run}
       />
     </div>
   );
@@ -690,8 +954,9 @@ function Banner({ children, reduced }: { children: React.ReactNode; reduced: boo
 
 /* ───────────── turn analytics strip ───────────── */
 
-function FloorStats({ data, fmtElapsed }: { data: ReturnType<typeof useFloorData>; fmtElapsed: (m: number) => string }) {
+function FloorStats({ data, fmtElapsed, freeing }: { data: ReturnType<typeof useFloorData>; fmtElapsed: (m: number) => string; freeing: number }) {
   const f = useDict(floorDict);
+  const c = useDict(cmdDict);
   const stats = useMemo(() => {
     const turns = turnStats(data.paidToday.filter((c) => c.closedAt).map((c) => ({ openedAt: toMin(c.openedAt), closedAt: toMin(c.closedAt!), guests: c.guests, tableCount: c.tableIds.length })));
     const tvs = [...data.view.tables.values()].filter((x) => x.state !== "blocked");
@@ -707,6 +972,7 @@ function FloorStats({ data, fmtElapsed }: { data: ReturnType<typeof useFloorData
       <Kpi icon={<Hourglass />} label={f("kpi.turn")} value={stats.turns.avgTurn ? fmtElapsed(stats.turns.avgTurn) : "—"} sub={f("kpi.turnSub", { n: stats.turns.count })} tone="long" />
       <Kpi icon={<Users />} label={f("kpi.covers")} value={<AnimatedNumber value={stats.covers} />} sub={f("kpi.coversSub", { n: stats.seats })} tone="occupied" />
       <Kpi icon={<Gauge />} label={f("kpi.occupancy")} value={<span className="num">{pct}%</span>} sub={f("kpi.occupancySub", { busy: stats.busy, all: stats.tables })} tone="free" meter={pct} />
+      <Kpi icon={<Sparkles />} label={c("fc.freeing")} value={<AnimatedNumber value={freeing} />} sub={c("fc.freeNow") + ` · ${[...data.view.tables.values()].filter((x) => x.state === "free").length}`} tone="occupied" />
       <Kpi icon={<CalendarClock />} label={f("kpi.arrivals")} value={<AnimatedNumber value={stats.soon.length} />} sub={stats.soon.length ? `${stats.soon.reduce((s, r) => s + r.party, 0)} · ${f("kpi.arrivalsSub")}` : f("kpi.arrivalsSub")} tone="reserved" />
       <Kpi icon={<BellRing className={cn(stats.calls && "animate-pulse")} />} label={f("kpi.calls")} value={<AnimatedNumber value={stats.calls} />} sub={stats.calls ? undefined : "—"} tone={stats.calls ? "reserved" : "blocked"} />
     </div>
@@ -730,5 +996,32 @@ function Kpi({ icon, label, value, sub, tone, meter }: { icon: React.ReactNode; 
         </div>
       ) : null}
     </div>
+  );
+}
+
+function WaiterPicker({ open, onClose, cmd, current, onPick }: { open: boolean; onClose: () => void; cmd: ReturnType<typeof useCommand>; current: string | null; onPick: (id: string) => void }) {
+  const c = useDict(cmdDict);
+  const loads = new Map(cmd.loads.map((l) => [l.waiterId, l]));
+  return (
+    <Sheet open={open} onClose={onClose} size="sm" title={c("menu.waiter")}>
+      <ul className="grid gap-1.5 pb-2">
+        {cmd.waiters.map((w) => {
+          const l = loads.get(w.id);
+          return (
+            <li key={w.id}>
+              <button type="button" disabled={w.id === current} onClick={() => onPick(w.id)} className={cn("flex min-h-14 w-full items-center gap-3 rounded-2xl border p-2.5 text-start transition-colors", w.id === current ? "border-primary bg-primary-soft/50" : "border-line hover:bg-surface-2")}>
+                <span className="grid size-10 place-items-center rounded-full text-[14px] font-bold text-white" style={{ background: w.color }}>
+                  {w.name.slice(0, 1)}
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-[15px] font-bold">{w.name}</span>
+                  <span className="block text-[12.5px] text-muted">{l ? `${c("load.covers", { n: l.covers })} · ${c("load.tables", { a: l.activeTables, t: l.tables })}` : "—"}</span>
+                </span>
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+    </Sheet>
   );
 }

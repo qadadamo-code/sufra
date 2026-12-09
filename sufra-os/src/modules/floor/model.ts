@@ -105,6 +105,7 @@ export function deriveFloor(d: FloorInput): FloorView {
   const waiterOfCheck = new Map<string, string>();
   for (const o of [...d.orders].sort((a, b) => a.openedAt.localeCompare(b.openedAt))) if (o.checkId && o.waiterId && !waiterOfCheck.has(o.checkId)) waiterOfCheck.set(o.checkId, o.waiterId);
   const liveRes = d.reservations.filter((r) => r.status === "pending" || r.status === "confirmed");
+  const closedZones = new Set(d.zones.filter((z) => z.closed).map((z) => z.id));
   const out = new Map<string, TableView>();
   for (const t of d.tables.filter((x) => x.active)) {
     const chairs = chairsFor(t, obstaclesFor(t, layout));
@@ -118,7 +119,7 @@ export function deriveFloor(d: FloorInput): FloorView {
     const elapsed = since ? Math.max(0, Math.floor(nowMin - toMin(since))) : null;
     const guests = check?.guests ?? 0;
     let state: FloorState = "free";
-    if (t.status === "blocked") state = "blocked";
+    if (t.status === "blocked" || (closedZones.has(t.zoneId) && !check)) state = "blocked";
     else if (check?.status === "bill_requested" || (!check && t.status === "bill")) state = "bill";
     else if (check || t.status === "seated" || t.status === "ordered") state = elapsed !== null && elapsed > expectedStay(Math.max(1, guests)) + 15 ? "long" : "occupied";
     else if (t.status === "dirty") state = "dirty";

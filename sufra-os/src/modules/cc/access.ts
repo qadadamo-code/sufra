@@ -44,6 +44,11 @@ const LISTED: Area[] = [
   { id: "stores.purchase", screen: "cc-stores", label: "طلب شراء", acts: ["view", "add", "edit", "delete"], note: "التعديل والحذف قبل ما مسؤول المشتريات يبدأ في الطلب." },
   // the ids stay "catalog.*" so the permissions roles already have keep working after the move
   { id: "catalog.raws", screen: "cc-stores", was: "cc-catalog", label: "مواد الخام", acts: ALL },
+  { id: "stores.lots", screen: "cc-stores", label: "الصلاحية والدفعات (FEFO)", acts: ["view", "add", "export"], note: "الدفعات وتواريخ صلاحيتها، المنتهي والقريب من الانتهاء، وقائمة السحب بالأقدم صلاحية." },
+  { id: "stores.bins", screen: "cc-stores", label: "أماكن التخزين (الأرفف)", acts: ["view", "add", "edit", "delete"] },
+  { id: "stores.qc", screen: "cc-stores", label: "الاستلام والفحص", acts: ["view", "add"], note: "الإضافة: استلام بفحص الجودة ودرجة الحرارة. تحتاج كمان صلاحية «الاستلام بفحص الجودة»." },
+  { id: "stores.plan", screen: "cc-stores", label: "جدولة الجرد والفروقات", acts: ["view", "add", "edit", "delete"] },
+  { id: "stores.reorder", screen: "cc-stores", label: "حدود الطلب", acts: ["view", "add"], note: "الإضافة: تحويل المقترح لطلب شراء." },
   { id: "stores.summary", screen: "cc-stores", label: "ملخص المخازن والفروع", acts: ["view"], summary: true },
 
   { id: "constants", screen: "cc-constants", label: "ثوابت النظام", acts: ["view", "edit"] },
@@ -105,6 +110,15 @@ const LISTED: Area[] = [
   { id: "radio.settings", screen: "cc-radio", label: "صلاحيات اللاسلكي والمجموعات", acts: ["view", "edit"] },
   { id: "radio.log", screen: "cc-radio", label: "سجل المحادثات", acts: ["view"] },
 
+  { id: "custody.summary", screen: "cc-custody", label: "ملخص العهد والتنبيهات", acts: ["view", "export"] },
+  { id: "custody.cash", screen: "cc-custody", label: "العهد النقدية", acts: ["view", "add", "export"], note: "الصرف والاعتماد والتسوية بيتحددوا من صلاحيات العهد تحت." },
+  { id: "custody.petty", screen: "cc-custody", label: "صندوق النثرية", acts: ["view", "add", "export"] },
+  { id: "custody.assets", screen: "cc-custody", label: "عهد الأصول والمعدات", acts: ["view", "add", "edit", "export"] },
+  { id: "custody.rules", screen: "cc-custody", label: "قواعد العهد", acts: ["view", "edit"] },
+  { id: "print.health", screen: "cc-printing", label: "حالة الطابعات", acts: ["view"] },
+  { id: "print.log", screen: "cc-printing", label: "سجل الطباعة", acts: ["view", "export"], note: "إعادة الطباعة بتحتاج صلاحية «إعادة طباعة فاتورة أو طلبية»." },
+  { id: "print.routing", screen: "cc-printing", label: "قواعد التوجيه", acts: ["view"] },
+  { id: "print.labels", screen: "cc-printing", label: "ملصقات المخزون", acts: ["view"] },
   { id: "delivery", screen: "cc-delivery", label: "خدمة التوصيل", acts: ["view", "edit"], note: "التعديل: إضافة وتعديل وحذف طرق التوصيل والمندوبين." },
 ];
 

@@ -1,6 +1,6 @@
 import { lazy, Suspense, useMemo, useRef, useState } from "react";
 import { Route, Routes, useNavigate, useSearchParams } from "react-router-dom";
-import { Download, Filter, GitMerge, Plus, Search, Shapes, Upload, UserPlus, Users } from "lucide-react";
+import { Copy, Download, GitMerge, Plus, Shapes, Upload, UserPlus, Users } from "lucide-react";
 import { useSession } from "@/auth/session";
 import { useDb } from "@/data/hooks";
 import type { Customer, LeadSource } from "@/data/types";
@@ -9,7 +9,7 @@ import { matches } from "@/lib/arabic";
 import { formatMoney, sumUnits } from "@/lib/money";
 import { ago } from "@/lib/time";
 import { RFM_LABEL, type RfmSegment } from "@/lib/promo";
-import { Avatar, Badge, Button, Dialog, EmptyState, Input, Money, Select, Skeleton, StatTile, Switch, Table, useToast, type Column } from "@/ui";
+import { Avatar, Badge, Button, DataTable, Dialog, EmptyState, FilterBar, Input, KpiStrip, Money, Select, Skeleton, StatusSegments, Switch, useToast, type DataColumn, type FilterField } from "@/ui";
 import { PageHeader } from "@/shell/PageHeader";
 import { RfmBadge, RouteTabs, SOURCE_LABEL, TierBadge } from "@/modules/marketing/ui";
 import { useCrm } from "./useCrm";
@@ -111,7 +111,7 @@ function CustomersList() {
     URL.revokeObjectURL(a.href);
   };
 
-  const cols: Column<Customer>[] = [
+  const cols: DataColumn<Customer>[] = [
     {
       key: "name",
       header: L("الزبون", "Customer"),
@@ -127,51 +127,61 @@ function CustomersList() {
         </span>
       ),
     },
-    { key: "tier", header: L("المستوى", "Tier"), cell: (c) => <TierBadge tier={crm.tierOf(c)} size="sm" />, hideOnMobile: true },
-    { key: "rfm", header: "RFM", cell: (c) => <RfmBadge segment={crm.statsOf(c.id)?.rfm} size="sm" />, hideOnMobile: true },
-    { key: "visits", header: L("زيارات", "Visits"), align: "end", cell: (c) => <span className="num">{c.visits}</span> },
-    { key: "ltv", header: L("إجمالي الصرف", "Lifetime spend"), align: "end", cell: (c) => <Money value={c.totalSpent} whole />, hideOnMobile: true },
-    { key: "points", header: L("نقاط", "Points"), align: "end", cell: (c) => <span className="num font-semibold text-brass-text">{c.loyaltyPoints.toLocaleString("en")}</span>, hideOnMobile: true },
-    { key: "last", header: L("آخر زيارة", "Last visit"), align: "end", cell: (c) => <span className="text-[13px] text-muted">{c.lastVisitAt ? ago(c.lastVisitAt, lang) : L("لسه", "never")}</span> },
+    { key: "tier", header: L("المستوى", "Tier"), cell: (c) => <TierBadge tier={crm.tierOf(c)} size="sm" /> },
+    { key: "rfm", header: "RFM", cell: (c) => <RfmBadge segment={crm.statsOf(c.id)?.rfm} size="sm" />, hideBelow: "lg" },
+    { key: "visits", header: L("زيارات", "Visits"), align: "end", sortKey: "visits", cell: (c) => <span className="num">{c.visits}</span> },
+    { key: "ltv", header: L("إجمالي الصرف", "Lifetime spend"), align: "end", sortKey: "spend", cell: (c) => <Money value={c.totalSpent} whole /> },
+    { key: "points", header: L("نقاط", "Points"), align: "end", sortKey: "points", cell: (c) => <span className="num font-semibold text-brass-text">{c.loyaltyPoints.toLocaleString("en")}</span>, hideBelow: "lg" },
+    { key: "last", header: L("آخر زيارة", "Last visit"), align: "end", sortKey: "recent", cell: (c) => <span className="text-[13px] text-muted">{c.lastVisitAt ? ago(c.lastVisitAt, lang) : L("لسه", "never")}</span> },
+  ];
+  // Linear-style filter tokens (src/ui/data/FilterBar): the URL keeps the values, so the page reopens where you left it
+  const filterFields: FilterField[] = [
+    { key: "tier", label: L("المستوى", "Tier"), options: crm.rules.tiers.map((t) => ({ value: t.id, label: loc(t.name) })) },
+    { key: "source", label: L("المصدر", "Source"), options: (Object.keys(SOURCE_LABEL) as LeadSource[]).map((x) => ({ value: x, label: loc(SOURCE_LABEL[x]) })) },
+    { key: "tag", label: L("تاج", "Tag"), options: tags.map((t) => ({ value: t, label: t })) },
+    { key: "leads", label: L("النوع", "Type"), options: [{ value: "1", label: L("عملاء محتملين (لسه مازاروش)", "Leads (no visit yet)"), tone: "info" }] },
   ];
 
   return (
     <>
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <StatTile index={0} icon={<Users />} label={L("زباين", "Customers")} value={crm.customers.length.toLocaleString("en")} sub={L(`${crm.customers.filter((c) => !c.visits).length} عميل محتمل (لسه مازارش)`, `${crm.customers.filter((c) => !c.visits).length} leads (no visit yet)`)} />
-        <StatTile index={1} tone="brass" label={L("أعضاء الولاء", "Loyalty members")} value={members.toLocaleString("en")} sub={L(`${optedIn} موافقين على واتساب`, `${optedIn} opted in to WhatsApp`)} />
-        <StatTile index={2} tone="ok" label={L("صرفهم كلهم", "Lifetime value")} value={formatMoney(ltv, { lang, whole: true })} sub={L(`متوسط ${formatMoney(crm.customers.length ? ltv / crm.customers.length : 0, { lang, whole: true })} للزبون`, `avg ${formatMoney(crm.customers.length ? ltv / crm.customers.length : 0, { lang, whole: true })} per guest`)} />
-        <StatTile index={3} tone="warn" label={L("في خطر", "At risk")} value={(rfmCounts.get("at_risk") ?? 0) + (rfmCounts.get("lost") ?? 0)} sub={L("كانوا بيجوا كتير وبطّلوا", "Used to come often, stopped")} />
-      </div>
+      <KpiStrip
+        cols={4}
+        items={[
+          { key: "all", icon: <Users />, label: L("زباين", "Customers"), value: crm.customers.length.toLocaleString("en"), hint: L(`${crm.customers.filter((c) => !c.visits).length} عميل محتمل (لسه مازارش)`, `${crm.customers.filter((c) => !c.visits).length} leads (no visit yet)`), onClick: () => setParam("leads", leads ? "" : "1"), active: leads, title: L("اعرض العملاء المحتملين", "Show leads") },
+          { key: "loyal", tone: "brass", label: L("أعضاء الولاء", "Loyalty members"), value: members.toLocaleString("en"), hint: L(`${optedIn} موافقين على واتساب`, `${optedIn} opted in to WhatsApp`) },
+          { key: "ltv", tone: "ok", label: L("صرفهم كلهم", "Lifetime value"), value: formatMoney(ltv, { lang, whole: true }), hint: L(`متوسط ${formatMoney(crm.customers.length ? ltv / crm.customers.length : 0, { lang, whole: true })} للزبون`, `avg ${formatMoney(crm.customers.length ? ltv / crm.customers.length : 0, { lang, whole: true })} per guest`) },
+          { key: "risk", tone: "warn", label: L("في خطر", "At risk"), value: String((rfmCounts.get("at_risk") ?? 0) + (rfmCounts.get("lost") ?? 0)), hint: L("كانوا بيجوا كتير وبطّلوا", "Used to come often, stopped"), onClick: () => setParam("rfm", rfm === "at_risk" ? "" : "at_risk"), active: rfm === "at_risk" },
+        ]}
+      />
 
-      <div className="flex flex-wrap gap-2" role="group" aria-label={L("شرائح RFM", "RFM segments")}>
-        {(Object.keys(RFM_LABEL) as RfmSegment[]).map((k) => (
-          <button key={k} type="button" onClick={() => setParam("rfm", rfm === k ? "" : k)} className={`inline-flex h-9 items-center gap-2 rounded-full border px-3 text-[13px] font-semibold transition-colors ${rfm === k ? "border-primary bg-primary-soft text-primary" : "border-line bg-surface hover:bg-surface-2"}`}>
-            {RFM_LABEL[k][lang]}
-            <span className="num text-muted">{rfmCounts.get(k) ?? 0}</span>
-          </button>
-        ))}
-      </div>
+      <StatusSegments
+        label={L("شرائح RFM", "RFM segments")}
+        value={(rfm || "all") as string}
+        onChange={(k) => setParam("rfm", k === "all" ? "" : k)}
+        options={[{ key: "all", label: L("الكل", "All"), count: crm.customers.length }, ...(Object.keys(RFM_LABEL) as RfmSegment[]).map((k) => ({ key: k as string, label: RFM_LABEL[k][lang], count: rfmCounts.get(k) ?? 0, tone: k === "at_risk" || k === "lost" ? ("warn" as const) : k === "champions" ? ("ok" as const) : undefined }))]}
+      />
 
-      <div className="grid gap-3 rounded-[20px] border border-line bg-surface p-3 shadow-sf-sm md:grid-cols-[minmax(0,1fr)_auto] md:items-end">
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(0,1.6fr)_repeat(4,minmax(0,1fr))]">
-          <Input icon={<Search />} value={q} onChange={(e) => setQ(e.target.value)} placeholder={L("اسم، موبايل، إيميل، تاج…", "Name, phone, email, tag…")} aria-label={L("بحث", "Search")} />
-          <Select aria-label={L("المستوى", "Tier")} value={tier} onChange={(e) => setParam("tier", e.target.value)} options={[{ value: "", label: L("كل المستويات", "All tiers") }, ...crm.rules.tiers.map((t) => ({ value: t.id, label: loc(t.name) }))]} />
-          <Select aria-label={L("المصدر", "Source")} value={source} onChange={(e) => setParam("source", e.target.value)} options={[{ value: "", label: L("كل المصادر", "All sources") }, ...(Object.keys(SOURCE_LABEL) as LeadSource[]).map((s) => ({ value: s, label: loc(SOURCE_LABEL[s]) }))]} />
-          <Select aria-label={L("تاج", "Tag")} value={tag} onChange={(e) => setParam("tag", e.target.value)} options={[{ value: "", label: L("كل التاجز", "All tags") }, ...tags.map((t) => ({ value: t, label: t }))]} />
-          <Select aria-label={L("ترتيب", "Sort")} value={sort} onChange={(e) => setSort(e.target.value as Sort)} options={[{ value: "recent", label: L("آخر زيارة", "Last visit") }, { value: "spend", label: L("الأكثر صرفًا", "Top spend") }, { value: "visits", label: L("الأكثر زيارة", "Most visits") }, { value: "points", label: L("النقاط", "Points") }, { value: "name", label: L("الاسم", "Name") }]} />
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <Button variant={leads ? "soft" : "secondary"} icon={<Filter className="size-4" />} onClick={() => setParam("leads", leads ? "" : "1")}>
-            {L("عملاء محتملين", "Leads")}
-          </Button>
-          {can("customers.edit") ? (
-            <Button icon={<UserPlus className="size-4" />} onClick={() => setDlg("add")}>
+      <FilterBar
+        search={q}
+        onSearch={setQ}
+        searchPlaceholder={L("اسم، موبايل، إيميل، تاج…", "Name, phone, email, tag…")}
+        fields={filterFields}
+        values={{ tier, source, tag, leads: leads ? "1" : "" }}
+        onFilterChange={(k, v) => setParam(k, Array.isArray(v) ? v[0] ?? "" : v)}
+        onClear={() => {
+          setQ("");
+          setParams(new URLSearchParams(), { replace: true });
+        }}
+        trailing={
+          can("customers.edit") ? (
+            <Button size="sm" icon={<UserPlus className="size-4" />} onClick={() => setDlg("add")}>
               {L("زبون جديد", "Add")}
             </Button>
-          ) : null}
-        </div>
-      </div>
+          ) : null
+        }
+      >
+        <Select size="sm" aria-label={L("ترتيب", "Sort")} value={sort} onChange={(e) => setSort(e.target.value as Sort)} options={[{ value: "recent", label: L("آخر زيارة", "Last visit") }, { value: "spend", label: L("الأكثر صرفًا", "Top spend") }, { value: "visits", label: L("الأكثر زيارة", "Most visits") }, { value: "points", label: L("النقاط", "Points") }, { value: "name", label: L("الاسم", "Name") }]} />
+      </FilterBar>
 
       <div className="flex flex-wrap items-center gap-2 text-[13px]">
         <span className="font-semibold text-muted">{L(`${rows.length} زبون`, `${rows.length} customers`)}</span>
@@ -197,17 +207,22 @@ function CustomersList() {
         </Button>
       </div>
 
-      <div className="overflow-hidden rounded-[20px] border border-line bg-surface shadow-sf-sm">
-        <Table
-          columns={cols}
-          rows={rows.slice(0, 300)}
-          rowKey={(c) => c.id}
-          loading={crm.loading && !crm.customers.length}
-          onRowClick={(c) => navigate(`/customers/${c.id}`)}
-          caption={L("الزباين", "Customers")}
-          empty={<EmptyState compact icon={<Users />} title={L("مفيش زباين بالفلتر ده", "No customers match")} body={L("غيّر البحث أو الفلاتر", "Change the search or filters")} />}
-        />
-      </div>
+      <DataTable
+        columns={cols}
+        rows={rows.slice(0, 300)}
+        rowKey={(c) => c.id}
+        loading={crm.loading && !crm.customers.length}
+        onRowClick={(c) => navigate(`/customers/${c.id}`)}
+        rowTone={(c) => (crm.statsOf(c.id)?.rfm === "at_risk" ? "warn" : crm.statsOf(c.id)?.rfm === "lost" ? "danger" : undefined)}
+        rowMenu={(c) => [
+          { id: "open", label: L("افتح ملف الزبون", "Open profile"), icon: <Users />, perform: () => navigate(`/customers/${c.id}`) },
+          { id: "copy", label: L("انسخ الموبايل", "Copy phone"), icon: <Copy />, perform: () => void navigator.clipboard?.writeText(c.phone) },
+        ]}
+        sort={{ sortKey: sort, sortDir: sort === "name" ? "asc" : "desc", onSort: (k) => setSort(k as Sort) }}
+        caption={L("الزباين", "Customers")}
+        maxHeight=""
+        empty={<EmptyState compact icon={<Users />} title={L("مفيش زباين بالفلتر ده", "No customers match")} body={L("غيّر البحث أو الفلاتر", "Change the search or filters")} />}
+      />
 
       <AddCustomerDialog open={dlg === "add"} onClose={() => setDlg(null)} onSaved={(c) => navigate(`/customers/${c.id}`)} />
       <ImportDialog open={dlg === "import"} onClose={() => setDlg(null)} existing={crm.all} />

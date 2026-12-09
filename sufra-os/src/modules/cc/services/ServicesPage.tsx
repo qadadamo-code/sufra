@@ -11,6 +11,7 @@ import { useNow } from "@/lib/service-calls";
 import { MyTasks } from "@/modules/cc/tasks/MyTasks";
 import { taskPeriod } from "@/modules/cc/tasks/logic";
 import { AlertToggle, age, placeOf, useCallAlarm, useHall } from "@/modules/cc/hall/staffUi";
+import { BusserBoard } from "@/modules/floor/BusserBoard";
 
 export default function ServicesPage() {
   const db = useDb();
@@ -36,6 +37,7 @@ export default function ServicesPage() {
     <div className="grid gap-5">
       <PageHeader icon={<Sparkles />} title="شاشة الخدمات" subtitle="نداءات الصالة والمرافق، ومهام الموظفين" actions={<AlertToggle kind="service" />} />
       <Segmented label="العرض" value={tab} onChange={setTab} options={[{ value: "now", label: "دلوقتي" }, { value: "report", label: "التقرير اليومي" }]} />
+      {tab === "now" ? <BusserBoard /> : null}
       {tab === "now" ? (
         <div className="grid gap-5 lg:grid-cols-2">
           <Card>

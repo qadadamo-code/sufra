@@ -7,13 +7,13 @@ export type ButtonVariant = "primary" | "secondary" | "outline" | "ghost" | "sof
 export type ButtonSize = "sm" | "md" | "lg" | "xl";
 
 const VARIANT: Record<ButtonVariant, string> = {
-  primary: "bg-primary text-primary-ink shadow-[0_1px_0_rgb(255_255_255/0.15)_inset,0_6px_16px_-8px_var(--sf-primary)] hover:bg-primary-hover",
-  secondary: "bg-surface text-ink border border-line shadow-sf-sm hover:border-line-strong hover:bg-surface-2",
+  primary: "sf-lift-primary bg-primary text-primary-ink shadow-[0_1px_0_rgb(255_255_255/0.15)_inset,0_6px_16px_-8px_var(--sf-primary)] hover:bg-primary-hover",
+  secondary: "sf-lift-neutral bg-surface text-ink border border-line shadow-sf-sm hover:border-line-strong hover:bg-surface-2",
   outline: "border border-line-strong text-ink hover:bg-surface-2",
   ghost: "text-ink-2 hover:bg-surface-3 hover:text-ink",
   soft: "bg-primary-soft text-primary hover:bg-[color-mix(in_srgb,var(--sf-primary-soft)_80%,var(--sf-primary))]",
-  brass: "bg-brass text-brass-ink shadow-[0_6px_16px_-8px_var(--sf-brass)] hover:brightness-[1.06]",
-  danger: "bg-danger text-white hover:brightness-110",
+  brass: "sf-lift-brass bg-brass text-brass-ink shadow-[0_6px_16px_-8px_var(--sf-brass)] hover:brightness-[1.06]",
+  danger: "bg-danger text-white shadow-[0_6px_16px_-10px_var(--sf-danger)] hover:brightness-110",
   "danger-soft": "bg-danger-soft text-danger hover:brightness-[0.97]",
 };
 // sm is for dense desktop toolbars; md+ meet the 44px touch target.
@@ -26,8 +26,9 @@ const SIZE: Record<ButtonSize, string> = {
 
 export const buttonClass = (variant: ButtonVariant = "primary", size: ButtonSize = "md", extra?: string) =>
   cn(
-    "relative inline-flex select-none items-center justify-center whitespace-nowrap font-semibold transition-[background-color,color,border-color,box-shadow,transform,filter] duration-150 ease-[var(--ease-sf)]",
-    "active:scale-[0.98] disabled:pointer-events-none disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2",
+    // sf-press (src/styles): lifts 1px on hover, presses to .97 in 120ms, eases out cubic-bezier(.22,1,.36,1); calm with reduced motion
+    "sf-press relative inline-flex select-none items-center justify-center whitespace-nowrap font-semibold",
+    "disabled:pointer-events-none disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2",
     VARIANT[variant],
     SIZE[size],
     extra,

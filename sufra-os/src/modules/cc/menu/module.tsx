@@ -11,6 +11,10 @@ export default defineModule({
   description: { ar: "الفئات والأصناف والإضافات والملاحظات وأسعارها، اللي بتظهر للكاشير", en: "Categories, items, options and notes with their prices, as the till shows them" },
   permission: "pos.use",
   nav: { path: "/menu", group: "service", order: 6 },
-  routes: [{ path: "/menu/*", element: lazy(() => import("./MenuPage")) }],
-  keywords: ["menu", "منيو", "اصناف", "إضافات", "اضافات", "ملاحظات", "اكسترا", "كومبو"],
+  routes: [
+    // قراءة منيو بالذكاء الاصطناعي (صور / PDF / رابط ← مراجعة ← استيراد)
+    { path: "/menu/scan", element: lazy(() => import("./scan/ScanPage")) },
+    { path: "/menu/*", element: lazy(() => import("./MenuPage")) },
+  ],
+  keywords: ["menu", "منيو", "اصناف", "إضافات", "اضافات", "ملاحظات", "اكسترا", "كومبو", "قراءة منيو", "ذكاء اصطناعي", "scan"],
 });

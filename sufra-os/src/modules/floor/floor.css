@@ -158,3 +158,33 @@
 
 .fl-table:focus { outline: none; }
 .fl-table:focus-visible .fl-top { stroke: var(--sf-primary); stroke-width: 6; }
+
+/* ───────────── command center ───────────── */
+.fl-dim { opacity: 0.22; transition: opacity 300ms ease; }
+.fl-table.fl-dim { pointer-events: auto; }
+.fl-heat, .fl-heat-cell { --c: hsl(var(--hh) var(--hs, 72%) 34%); --f: hsl(var(--hh) var(--hs, 72%) 87%); }
+:root[data-theme="dark"] .fl-heat, :root[data-theme="dark"] .fl-heat-cell { --c: hsl(var(--hh) var(--hs, 72%) 64%); --f: hsl(var(--hh) calc(var(--hs, 72%) * 0.7) 19%); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .fl-heat, :root:not([data-theme="light"]) .fl-heat-cell { --c: hsl(var(--hh) var(--hs, 72%) 64%); --f: hsl(var(--hh) calc(var(--hs, 72%) * 0.7) 19%); } }
+.fl-heat .fl-top { stroke-width: 3.5; }
+.fl-heat-cell { background: var(--f); border-color: var(--c); color: var(--c); }
+.fl-pulse .fl-top { animation: fl-pulse 1.4s ease-in-out infinite; }
+@keyframes fl-pulse { 0%, 100% { stroke-width: 3; filter: none; } 50% { stroke-width: 9; filter: drop-shadow(0 0 10px var(--c)); } }
+.fl-progress .track { fill: color-mix(in srgb, var(--sf-ink) 12%, transparent); }
+.fl-progress .served { fill: var(--sf-primary); }
+.fl-progress .ready { fill: var(--sf-ok); }
+.fl-progress .cooking { fill: var(--sf-warn); opacity: 0.85; }
+.fl-svg .fl-chip.fl-free-in rect { fill: var(--sf-surface); stroke: var(--st-occupied); }
+.fl-svg .fl-chip.fl-free-in text, .fl-svg .fl-chip.fl-free-in .fl-chip-icon { fill: var(--st-occupied); color: var(--st-occupied); }
+.fl-svg .fl-chip.fl-free-in.soon rect { fill: var(--st-free-fill); stroke: var(--st-free); }
+.fl-svg .fl-chip.fl-free-in.soon text, .fl-svg .fl-chip.fl-free-in.soon .fl-chip-icon { fill: var(--st-free); color: var(--st-free); }
+.fl-flag circle { stroke: var(--sf-surface); }
+.fl-flag.vip circle { fill: #b8860b; }
+.fl-flag.allergy circle { fill: #c8372a; }
+.fl-flag svg { color: #fff; }
+.fl-section path { fill: color-mix(in srgb, var(--sc) 9%, transparent); stroke: color-mix(in srgb, var(--sc) 70%, transparent); stroke-dasharray: 10 8; }
+.fl-section.active path { fill: color-mix(in srgb, var(--sc) 16%, transparent); stroke: var(--sc); stroke-dasharray: none; }
+.fl-section-chip rect { fill: var(--sc); }
+.fl-section-chip text { fill: #fff; font-weight: 700; }
+@media (prefers-reduced-motion: reduce) { .fl-pulse .fl-top { animation: none; stroke-width: 7; } }
+
+.fl-heat-legend { background: linear-gradient(90deg, hsl(170 75% 88%), hsl(88 75% 80%), hsl(5 75% 74%)); }

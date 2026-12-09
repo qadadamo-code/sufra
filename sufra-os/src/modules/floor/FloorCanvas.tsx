@@ -12,8 +12,8 @@
  *
  * The canvas never writes data itself: it previews locally and reports `onCommit(patches)` at the end of a gesture.
  */
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent, type ReactNode } from "react";
-import { BellRing, CalendarClock, Check, Clock3, Hourglass, Lock, Maximize, Minus, Plus, ReceiptText, Sparkles, Users } from "lucide-react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as RPointerEvent, type ReactNode } from "react";
+import { BellRing, CalendarClock, Check, Clock3, Crown, Hourglass, Lock, Maximize, Minus, Plus, ReceiptText, ShieldAlert, Sparkles, Timer, Users } from "lucide-react";
 import type { DiningTable, FloorDecor, Membership, TableLink, Units, Zone, ZoneBackground } from "@/data/types";
 import { cn } from "@/lib/cn";
 import { initials } from "@/ui";
@@ -22,6 +22,8 @@ import { computeGroups, edgeKey, obstaclesFor, physicalEdges, pinchResize, resiz
 import { chairsFor } from "./core/seats";
 import type { Layout, Table } from "./core/types";
 import type { FloorState, TableView } from "./model";
+import type { HeatMode, TableIntel } from "./command";
+import { hull } from "./core/sections";
 import type { LayoutPatch } from "./ops";
 
 export type CanvasMode = "live" | "arrange" | "design";
@@ -73,7 +75,17 @@ export interface FloorCanvasProps {
   mode: CanvasMode;
   selected: string[];
   onSelect: (ids: string[]) => void;
-  onTableTap: (id: string, how: { long: boolean; toggle: boolean }) => void;
+  onTableTap: (id: string, how: { long: boolean; toggle: boolean; at?: Pt }) => void;
+  /** right-click (desktop) on a table: quick actions at the pointer */
+  onTableMenu?: (id: string, at: Pt) => void;
+  /** command center extras (live floor) */
+  intel?: Map<string, TableIntel>;
+  heat?: HeatMode | null;
+  sectionsOverlay?: { id: string; color: string; name: string; tableIds: string[]; active?: boolean }[];
+  /** tables faded out by a filter */
+  dimmed?: Set<string>;
+  /** tables to pulse (host suggestion) */
+  highlight?: Set<string>;
   onEmptyTap?: () => void;
   onCommit: (patches: LayoutPatch[]) => void;
   /** contacts as last committed (a new contact previews a bill merge) */
@@ -303,7 +315,7 @@ export function FloorCanvas(p: FloorCanvasProps) {
           if (g2.kind === "move" && !g2.moved) {
             g2.longPressed = true;
             navigator.vibrate?.(12);
-            propsRef.current.onTableTap(id, { long: true, toggle: true });
+            propsRef.current.onTableTap(id, { long: true, toggle: true, at: start });
           }
         }, 450);
       }
@@ -531,7 +543,11 @@ export function FloorCanvas(p: FloorCanvasProps) {
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
         onPointerCancel={onPointerUp}
-        onContextMenu={(e) => e.preventDefault()}
+        onContextMenu={(e) => {
+          e.preventDefault();
+          const hitEl = (e.target as Element).closest("[data-item]") as SVGElement | null;
+          if (hitEl?.dataset.kind === "table" && hitEl.dataset.item && mode !== "design") p.onTableMenu?.(hitEl.dataset.item, { x: e.clientX, y: e.clientY });
+        }}
         role="application"
         aria-label={p.ariaLabel}
       >
@@ -583,6 +599,10 @@ export function FloorCanvas(p: FloorCanvasProps) {
             <DecorGlyph key={d.id} d={d} selected={selected.has(d.id)} designing={designing} />
           ))}
 
+          {p.sectionsOverlay?.map((sec) => (
+            <SectionHull key={sec.id} sec={sec} tables={tables} k={k} />
+          ))}
+
           {groups.map((g) => (
             <GroupMark key={g.id} ids={g.tableIds} tables={tables} physical={g.physical} chip={mode !== "live" || !g.tableIds.some((id) => views.get(id)?.check)} merging={newEdges.some((e) => e.split("|").every((x) => g.tableIds.includes(x))) && g.tableIds.some((id) => views.get(id)?.check)} k={k} capacity={g.tableIds.reduce((s, id) => s + (geo.get(id)?.capacity ?? 0), 0)} />
           ))}
@@ -590,12 +610,13 @@ export function FloorCanvas(p: FloorCanvasProps) {
           {tables.map((t) => {
             const tv = views.get(t.id);
             const g = geo.get(t.id)!;
-            return <TableGlyph key={t.id} onActivate={() => (mode === "design" ? p.onSelect([t.id]) : p.onTableTap(t.id, { long: false, toggle: false }))} label={`${t.label}${tv ? ` · ${tv.state}` : ""}`} t={t} chairs={g.chairs} state={designing ? "design" : tv?.state ?? "free"} taken={taken.get(t.id) ?? 0} selected={selected.has(t.id)} multi={!designing && p.selected.length > 1 && selected.has(t.id)} overlap={designing && !!tv?.overlaps} />;
+            const heatV = !designing && p.heat ? p.intel?.get(t.id)?.heat[p.heat] ?? 0 : null;
+            return <TableGlyph key={t.id} onActivate={() => (mode === "design" ? p.onSelect([t.id]) : p.onTableTap(t.id, { long: false, toggle: false }))} label={`${t.label}${tv ? ` · ${tv.state}` : ""}`} t={t} chairs={g.chairs} state={designing ? "design" : tv?.state ?? "free"} taken={taken.get(t.id) ?? 0} selected={selected.has(t.id)} multi={!designing && p.selected.length > 1 && selected.has(t.id)} overlap={designing && !!tv?.overlaps} heat={heatV} dim={!designing && !!p.dimmed?.has(t.id)} pulse={!!p.highlight?.has(t.id)} />;
           })}
 
           {tables.map((t) => {
             const tv = views.get(t.id);
-            return <TableInfo key={t.id} t={t} tv={tv} capacity={geo.get(t.id)!.capacity} k={k} designing={designing} fmtMoney={p.fmtMoney} fmtElapsed={p.fmtElapsed} fmtTime={p.fmtTime} />;
+            return <TableInfo key={t.id} t={t} tv={tv} intel={p.intel?.get(t.id)} capacity={geo.get(t.id)!.capacity} k={k} designing={designing} dim={!designing && !!p.dimmed?.has(t.id)} fmtMoney={p.fmtMoney} fmtElapsed={p.fmtElapsed} fmtTime={p.fmtTime} />;
           })}
 
           {p.suggestions?.map((s) => (
@@ -681,17 +702,21 @@ function ChairGlyph({ x, y, angle, taken }: { x: number; y: number; angle: numbe
   );
 }
 
-function TableGlyph({ t, chairs, state, taken, selected, multi, overlap, onActivate, label }: { t: DiningTable; chairs: ReturnType<typeof chairsFor>; state: FloorState | "design"; taken: number; selected: boolean; multi: boolean; overlap: boolean; onActivate: () => void; label: string }) {
+/** heat hue: cool teal (0) → warm amber → hot red (1); the light/dark shades come from floor.css (.fl-heat) */
+export const heatHue = (v: number) => Math.round(170 - Math.max(0, Math.min(1, v)) * 165);
+
+function TableGlyph({ t, chairs, state, taken, selected, multi, overlap, onActivate, label, heat = null, dim = false, pulse = false }: { t: DiningTable; chairs: ReturnType<typeof chairsFor>; state: FloorState | "design"; taken: number; selected: boolean; multi: boolean; overlap: boolean; onActivate: () => void; label: string; heat?: number | null; dim?: boolean; pulse?: boolean }) {
   let seated = 0;
   const round = t.shape === "round" || t.shape === "oval";
-  const pattern = state === "reserved" || state === "dirty" || state === "bill" || state === "blocked" || state === "long" ? `url(#fl-pat-${state})` : null;
+  const pattern = heat == null && (state === "reserved" || state === "dirty" || state === "bill" || state === "blocked" || state === "long") ? `url(#fl-pat-${state})` : null;
   const ring = 12;
   return (
     <g
       data-hit="1"
       data-item={t.id}
       data-kind="table"
-      className={cn("fl-table", `fl-st-${state}`, overlap && "fl-overlap")}
+      className={cn("fl-table", `fl-st-${state}`, overlap && "fl-overlap", heat != null && "fl-heat", dim && "fl-dim", pulse && "fl-pulse")}
+      style={heat != null ? ({ "--hh": heatHue(heat), "--hs": heat < 0.02 ? "12%" : "72%" } as CSSProperties) : undefined}
       aria-label={t.label}
       role="button"
       tabIndex={0}
@@ -728,7 +753,7 @@ function TableGlyph({ t, chairs, state, taken, selected, multi, overlap, onActiv
   );
 }
 
-function TableInfo({ t, tv, capacity, k, designing, fmtMoney, fmtElapsed, fmtTime }: { t: DiningTable; tv: TableView | undefined; capacity: number; k: number; designing: boolean; fmtMoney: (u: Units) => string; fmtElapsed: (m: number) => string; fmtTime: (iso: string) => string }) {
+function TableInfo({ t, tv, intel, capacity, k, designing, dim = false, fmtMoney, fmtElapsed, fmtTime }: { t: DiningTable; tv: TableView | undefined; intel?: TableIntel; capacity: number; k: number; designing: boolean; dim?: boolean; fmtMoney: (u: Units) => string; fmtElapsed: (m: number) => string; fmtTime: (iso: string) => string }) {
   const fb = bbox(t);
   const ox = (fb.x1 + fb.x2) / 2;
   const oy = (fb.y1 + fb.y2) / 2;
@@ -754,12 +779,12 @@ function TableInfo({ t, tv, capacity, k, designing, fmtMoney, fmtElapsed, fmtTim
   const primary = check && check.tableIds[0] === t.id;
   const elapsed = !designing && tv?.elapsed != null && primary ? fmtElapsed(tv.elapsed) : null;
   const money = !designing && primary && check && check.total > 0 ? fmtMoney(check.total) : null;
-  const calls = !designing ? tv?.calls.filter((c) => c.status === "open").length ?? 0 : 0;
+  const calls = !designing ? Math.max(tv?.calls.filter((c) => c.status === "open").length ?? 0, intel?.calls ?? 0) : 0;
   const acked = !designing ? tv?.calls.filter((c) => c.status === "ack").length ?? 0 : 0;
   const waiter = !designing && primary ? tv?.waiter ?? null : null;
   const r = (px >= 40 ? 13 : 10) / k;
   return (
-    <g className={cn("fl-move", `fl-st-${state}`)} pointerEvents="none" style={{ transform: `translate(${ox}px, ${oy}px)` }}>
+    <g className={cn("fl-move", `fl-st-${state}`, dim && "fl-dim")} pointerEvents="none" style={{ transform: `translate(${ox}px, ${oy}px)` }}>
       <text x={cx} y={tiny ? cy + fs * 0.35 : cy - sub * 0.15} fontSize={tiny ? Math.min(small * 0.5, Math.max(fs, 11 / k)) : fs} textAnchor="middle" className="fl-label" direction="ltr">
         {t.label}
       </text>
@@ -798,6 +823,30 @@ function TableInfo({ t, tv, capacity, k, designing, fmtMoney, fmtElapsed, fmtTim
           <text y={r * 0.36} fontSize={r * 0.95} textAnchor="middle">
             {initials(waiter.name)}
           </text>
+        </g>
+      ) : null}
+      {showChips && intel && primary && intel.progress.total > 0 && px >= 72 ? (
+        <ProgressBar x={cx} y={b.y2 - 10 / k} w={Math.min(b.x2 - b.x1 - 16 / k, 140)} k={k} p={intel.progress} />
+      ) : null}
+      {showChips && intel && primary && intel.freeAt != null && (state === "occupied" || state === "long" || state === "bill") ? (
+        <Chip x={cx} y={b.y2 + 30 + chip * 0.6 + (money ? chip * 2.3 : 0)} fs={chip * 0.92} k={k} className={cn("fl-chip fl-free-in", intel.freeIn <= 15 && "soon")} icon={Timer}>
+          {`~${intel.freeIn}′`}
+        </Chip>
+      ) : null}
+      {!designing && intel && (intel.vip || intel.allergies) && px >= 30 ? (
+        <g transform={`translate(${b.x2 - 2 / k} ${b.y2 - 2 / k})`}>
+          {intel.vip ? (
+            <g className="fl-flag vip">
+              <circle r={r} strokeWidth={2.5 / k} />
+              <Crown x={-r * 0.58} y={-r * 0.6} width={r * 1.16} height={r * 1.16} strokeWidth={2.6} />
+            </g>
+          ) : null}
+          {intel.allergies ? (
+            <g className="fl-flag allergy" transform={`translate(${intel.vip ? -r * 2.3 : 0} 0)`}>
+              <circle r={r} strokeWidth={2.5 / k} />
+              <ShieldAlert x={-r * 0.58} y={-r * 0.6} width={r * 1.16} height={r * 1.16} strokeWidth={2.6} />
+            </g>
+          ) : null}
         </g>
       ) : null}
       {calls || acked ? (
@@ -961,3 +1010,49 @@ function SizeBubble({ d, k }: { d: FloorDecor; k: number }) {
 
 export { edgeKey };
 export type { Membership };
+
+function ProgressBar({ x, y, w, k, p }: { x: number; y: number; w: number; k: number; p: TableIntel["progress"] }) {
+  const h = 5 / k;
+  const seg = (n: number) => (p.total ? (n / p.total) * w : 0);
+  const served = seg(p.served);
+  const ready = seg(p.ready);
+  const cooking = seg(p.cooking);
+  return (
+    <g className="fl-progress" transform={`translate(${x - w / 2} ${y})`}>
+      <rect width={w} height={h} rx={h / 2} className="track" />
+      <rect width={served} height={h} rx={h / 2} className="served" />
+      <rect x={served} width={ready} height={h} className="ready" />
+      <rect x={served + ready} width={cooking} height={h} className="cooking" />
+    </g>
+  );
+}
+
+function SectionHull({ sec, tables, k }: { sec: { id: string; color: string; name: string; tableIds: string[]; active?: boolean }; tables: DiningTable[]; k: number }) {
+  const ts = tables.filter((t) => sec.tableIds.includes(t.id));
+  if (!ts.length) return null;
+  const pad = 46;
+  const pts = ts.flatMap((t) => {
+    const b = bbox(t);
+    return [
+      { x: b.x1 - pad, y: b.y1 - pad },
+      { x: b.x2 + pad, y: b.y1 - pad },
+      { x: b.x2 + pad, y: b.y2 + pad },
+      { x: b.x1 - pad, y: b.y2 + pad },
+    ];
+  });
+  const h = hull(pts);
+  const top = h.reduce((a, p) => (p.y < a.y || (p.y === a.y && p.x < a.x) ? p : a), h[0]);
+  const fs = 12 / k;
+  const w = sec.name.length * fs * 0.8 + fs * 2;
+  return (
+    <g pointerEvents="none" className={cn("fl-section", sec.active && "active")} style={{ "--sc": sec.color } as CSSProperties}>
+      <path d={`M${h.map((p) => `${p.x} ${p.y}`).join("L")}Z`} strokeWidth={(sec.active ? 4 : 2.5) / Math.max(k, 0.5)} strokeLinejoin="round" />
+      <g transform={`translate(${top.x + w / 2} ${top.y})`} className="fl-section-chip">
+        <rect x={-w / 2} y={-fs * 1.05} width={w} height={fs * 2.1} rx={fs * 1.05} />
+        <text y={fs * 0.36} fontSize={fs} textAnchor="middle">
+          {sec.name}
+        </text>
+      </g>
+    </g>
+  );
+}

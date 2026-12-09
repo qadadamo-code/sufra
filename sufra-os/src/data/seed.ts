@@ -23,6 +23,7 @@ import { demoInventoryRows } from "@/modules/inventory/seed";
 import { demoOpsRows } from "@/modules/ops/seed";
 import { demoHrRows } from "@/modules/hr/seed";
 import { addCostControl } from "./ccSeed";
+import { addCustodyDemo } from "./custodySeed";
 
 import { DEMO_PASSWORD, DEMO_SLUG, DEMO_STAFF } from "./demoStaff";
 export { DEMO_PASSWORD, DEMO_SLUG };
@@ -52,6 +53,7 @@ const L = (ar: string, en: string): Localized => ({ ar, en });
 const id = (k: string) => seedId(`sufra-zamalek:${k}`);
 
 import { DEMO_BRANCH_ID, DEMO_RESTAURANT_ID, staffId, userId } from "./seedIds";
+import { addFloorDemo } from "./floorSeed";
 export { DEMO_BRANCH_ID, DEMO_RESTAURANT_ID, staffId, userId };
 
 export { DEMO_STAFF };
@@ -569,8 +571,9 @@ export function buildSeed(now: Date = new Date()): Seed {
       ...ops.audit,
     ],
     shifts: [], cashMovements: [], receipts: [],
-    mfgProducts: [], mfgBatches: [], mfgSettings: [], checklistTemplates: [], checklistRuns: [], stockRequests: [], finAccounts: [], finEntries: [], finCentres: [], finSettings: [], finDocs: [], hrDocs: [],
+    mfgProducts: [], mfgBatches: [], mfgSettings: [], checklistTemplates: [], checklistRuns: [], stockRequests: [], finAccounts: [], finEntries: [], finCentres: [], finSettings: [], finDocs: [], hrDocs: [], ccDocs: [],
     zatcaEgsUnits: [], zatcaInvoices: [],
+    floorSections: [], sectionShifts: [], floorTemplates: [], tableCombos: [], busserTasks: [],
     ...demoAccountingRows({ restaurantId: R, branchId: B, now, id, staffId: S, staffCompensation }),
     ...delivery,
     ...demoMessagingRows({ restaurantId: R, T, id, customerId: cid, staffId: S, orderId: (k) => id(`order:${k}`) }),
@@ -583,6 +586,10 @@ export function buildSeed(now: Date = new Date()): Seed {
   data.ledgerEntries = [...(data.ledgerEntries ?? []), ...hr.ledgerEntries];
   // the Cost Control layer: constants & user types, raw material cards, the books, shift checklists (./ccSeed.ts)
   addCostControl(data, now);
+  // العهد والنثرية وعهد الأصول وأماكن التخزين والفحص وجدولة الجرد والطباعة (./custodySeed.ts, 0108)
+  addCustodyDemo(data, now);
+  // floor command center: sections, today's waiters, saved combos and layouts (local demo only, ./floorSeed.ts)
+  addFloorDemo(data, now);
   addKsaDemo(data, { created, userId });
   return { data, users, pins, pinHashes };
 }

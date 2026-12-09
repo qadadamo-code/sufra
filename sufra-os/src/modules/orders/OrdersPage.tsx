@@ -5,7 +5,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { addDay, workDayOf, workDayRange } from "@/lib/workDay";
 import { closePaidOrders } from "../kitchen/ops";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { motion } from "motion/react";
 import { Bike, ClipboardList, FileSpreadsheet, Printer, ReceiptText, RotateCcw, Search, ShoppingBag, Store, Trash2, Utensils, Wallet } from "lucide-react";
 import { useApproval } from "@/auth/approval";
@@ -24,7 +24,7 @@ import { formatMoney, UNITS_PER_MAJOR } from "@/lib/money";
 import { clock, startOfDay } from "@/lib/time";
 import { METHOD_LABEL, type ReceiptModel } from "@/lib/receipt/model";
 import { PageHeader } from "@/shell/PageHeader";
-import { AnimatedMoney, Badge, Button, Card, Dialog, EmptyState, Segmented, Select, Sheet, StatTile, Table, useToast, type Tone } from "@/ui";
+import { AnimatedMoney, Badge, Button, Card, DataTable, Dialog, EmptyState, KpiStrip, Segmented, Select, Sheet, StatusSegments, useToast, type Tone } from "@/ui";
 import { ReceiptDialog } from "../pos/components/ReceiptDialog";
 import { useChannelName } from "../pos/channelName";
 import { STATUS_LABEL } from "../pos/components/TicketPanel";
@@ -125,7 +125,9 @@ export default function OrdersPage() {
   const items = useLive("orderItems", { where: { orderId: itemOrderIds } }, { enabled: itemOrderIds.length > 0 }).data;
   const tables = useLive("tables").data;
   const customers = useLive("customers").data;
-  const [q, setQ] = useState("");
+  // ⌘K "Order #123" opens the list on that number (?q=)
+  const [qp] = useSearchParams();
+  const [q, setQ] = useState(() => qp.get("q") ?? "");
   // نوع الطلب بأسامي أنواع الطلبات المعرفة، وفلتر طريقة الدفع
   const [kind, setKind] = useState<string>("all");
   const [payF, setPayF] = useState<string>("all");
@@ -210,12 +212,15 @@ export default function OrdersPage() {
           <Button size="sm" variant="brass" onClick={showActive}>{L("اعرضهم", "Show them")}</Button>
         </div>
       ) : null}
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <StatTile index={0} icon={<ClipboardList />} label={L("عدد الطلبات", "Orders")} value={orders.length} sub={`${active} ${L("شغالين", "active")}`} />
-        <StatTile index={1} icon={<Wallet />} tone="brass" label={L("مبيعات مقفولة", "Closed sales")} value={<AnimatedMoney value={sales} whole />} sub={`${paid.length} ${L("شيك", "checks")}`} />
-        <StatTile index={2} icon={<ReceiptText />} tone="info" label={L("متوسط الشيك", "Average check")} value={<AnimatedMoney value={paid.length ? Math.round(sales / paid.length) : 0} whole />} />
-        <StatTile index={3} icon={<RotateCcw />} tone="danger" label={L("فيها مرتجع", "With refunds")} value={[...payInfo.values()].filter((x) => x.refund.length).length} />
-      </div>
+      <KpiStrip
+        cols={4}
+        items={[
+          { key: "n", icon: <ClipboardList />, label: L("عدد الطلبات", "Orders"), value: String(orders.length), hint: `${active} ${L("شغالين", "active")}`, onClick: () => setStatus(status === "active" ? "all" : "active"), active: status === "active", title: L("اعرض الشغالين بس", "Show active only") },
+          { key: "s", icon: <Wallet />, tone: "brass", label: L("مبيعات مقفولة", "Closed sales"), value: <AnimatedMoney value={sales} whole />, hint: `${paid.length} ${L("شيك", "checks")}` },
+          { key: "a", icon: <ReceiptText />, tone: "info", label: L("متوسط الشيك", "Average check"), value: <AnimatedMoney value={paid.length ? Math.round(sales / paid.length) : 0} whole /> },
+          { key: "r", icon: <RotateCcw />, tone: "danger", label: L("فيها مرتجع", "With refunds"), value: String([...payInfo.values()].filter((x) => x.refund.length).length) },
+        ]}
+      />
 
       <Card className="overflow-hidden">
         <div className="flex flex-wrap items-center gap-2 border-b border-line p-3">
@@ -233,7 +238,18 @@ export default function OrdersPage() {
               <input type="date" value={until} max={isoDay(new Date())} onChange={(e) => setUntil(e.target.value)} aria-label={L("إلى تاريخ", "To date")} className="num h-11 rounded-xl border border-line bg-surface px-3 outline-none focus:border-primary" dir="ltr" />
             </div>
           ) : null}
-          <Segmented size="sm" label={L("الحالة", "Status")} value={status} onChange={setStatus} options={[{ value: "all", label: L("الكل", "All") }, { value: "active", label: L("شغال", "Active") }, { value: "closed", label: L("مقفول", "Closed") }, { value: "void", label: L("ملغي", "Void") }]} />
+          <StatusSegments
+            size="sm"
+            label={L("الحالة", "Status")}
+            value={status}
+            onChange={setStatus}
+            options={[
+              { key: "all", label: L("الكل", "All"), count: orders.length },
+              { key: "active", label: L("شغال", "Active"), count: active, tone: "brass" },
+              { key: "closed", label: L("مقفول", "Closed"), count: orders.filter((o) => o.status === "closed").length, tone: "ok" },
+              { key: "void", label: L("ملغي", "Void"), count: orders.filter((o) => o.status === "void").length, tone: "danger" },
+            ]}
+          />
         </div>
         <div className="flex flex-wrap items-center gap-2 border-b border-line px-3 py-2.5">
           <Segmented size="sm" label={L("النوع", "Type")} value={kind} onChange={setKind} options={[{ value: "all", label: L("كل الأنواع", "All types") }, ...typeNames.map((t) => ({ value: t, label: t }))]} />
@@ -242,16 +258,25 @@ export default function OrdersPage() {
           <Button size="sm" variant="outline" icon={<FileSpreadsheet className="size-4" />} disabled={!rows.length} onClick={exportRows}>{L("تصدير إكسل", "Export to Excel")}</Button>
         </div>
         {rows.length ? (
-          <Table
+          <DataTable
             rows={rows}
             rowKey={(o) => o.id}
             onRowClick={(o) => setOpenId(o.id)}
             selectedKey={openId}
+            maxHeight="max-h-[68vh]"
+            cardBreakpoint="never"
+            minWidth={0}
+            className="[&>div]:rounded-none [&>div]:border-0 [&>div]:shadow-none"
+            rowTone={(o) => (o.status === "void" ? "danger" : o.status === "ready" ? "info" : undefined)}
             rowClassName={(o) => o.status === "void" && "bg-danger-soft text-danger [&_td]:text-danger"}
+            rowMenu={(o) => [
+              { id: "open", label: L(`افتح طلب #${o.number}`, `Open order #${o.number}`), icon: <ReceiptText />, perform: () => setOpenId(o.id) },
+              { id: "copy", label: L("انسخ رقم الطلب", "Copy order number"), icon: <ClipboardList />, perform: () => void navigator.clipboard?.writeText(String(o.number)) },
+            ]}
             columns={[
               { key: "n", header: "#", width: "64px", cell: (o) => <span className="num font-bold">{o.number}</span> },
-              { key: "d", header: L("التاريخ", "Date"), cell: (o) => <span className="num text-[13px] text-muted" dir="ltr">{new Date(o.openedAt).toLocaleDateString("en-GB", { day: "2-digit", month: "2-digit", year: "numeric" })}</span>, hideOnMobile: true },
-              { key: "t", header: L("الوقت", "Time"), cell: (o) => <span className="num text-[13px] text-muted">{clock(o.openedAt, lang)}</span>, hideOnMobile: true },
+              { key: "d", header: L("التاريخ", "Date"), cell: (o) => <span className="num text-[13px] text-muted" dir="ltr">{new Date(o.openedAt).toLocaleDateString("en-GB", { day: "2-digit", month: "2-digit", year: "numeric" })}</span>, hideBelow: "md" },
+              { key: "t", header: L("الوقت", "Time"), cell: (o) => <span className="num text-[13px] text-muted">{clock(o.openedAt, lang)}</span>, hideBelow: "md" },
               {
                 key: "k",
                 header: L("النوع", "Type"),
@@ -267,12 +292,12 @@ export default function OrdersPage() {
                   );
                 },
               },
-              { key: "i", header: L("أصناف", "Items"), align: "center", hideOnMobile: true, cell: (o) => <span className="num">{itemOrderIds.includes(o.id) ? items.filter((i) => i.orderId === o.id && i.status !== "void").reduce((a, i) => a + i.qty, 0) : "—"}</span> },
+              { key: "i", header: L("أصناف", "Items"), align: "center", hideBelow: "md", cell: (o) => <span className="num">{itemOrderIds.includes(o.id) ? items.filter((i) => i.orderId === o.id && i.status !== "void").reduce((a, i) => a + i.qty, 0) : "—"}</span> },
               { key: "s", header: L("الحالة", "Status"), cell: (o) => <Badge size="sm" dot tone={ORDER_TONE[o.status]}>{ORDER_LABEL[o.status][lang]}</Badge> },
               {
                 key: "p",
                 header: L("الدفع", "Payment"),
-                hideOnMobile: true,
+                hideBelow: "md",
                 cell: (o) => {
                   const c = o.checkId ? checkById.get(o.checkId) : null;
                   if (!c) return "—";
@@ -286,7 +311,7 @@ export default function OrdersPage() {
                   );
                 },
               },
-              { key: "r", header: L("إيصال", "Receipt"), hideOnMobile: true, cell: (o) => <span className="num text-[12.5px] text-muted">{(o.checkId && checkById.get(o.checkId)?.receiptNo) || "—"}</span> },
+              { key: "r", header: L("إيصال", "Receipt"), hideBelow: "md", cell: (o) => <span className="num text-[12.5px] text-muted">{(o.checkId && checkById.get(o.checkId)?.receiptNo) || "—"}</span> },
               { key: "tot", header: L("الإجمالي", "Total"), align: "end", cell: (o) => <span className="num font-semibold">{o.checkId && checkById.get(o.checkId) ? formatMoney(checkById.get(o.checkId)!.total, { lang }) : "—"}</span> },
             ]}
           />

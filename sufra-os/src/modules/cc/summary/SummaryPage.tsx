@@ -12,7 +12,7 @@ import { PageHeader } from "@/shell/PageHeader";
 import { ViewBranchPicker } from "@/shell/ViewBranchPicker";
 import { BarList } from "@/modules/marketing/ui";
 import { channelFor } from "@/data/channels";
-import { BarChart, Card, CardHeader, Segmented, StatTile, type BarDatum } from "@/ui";
+import { AnimatedNumber, BarChart, Card, CardHeader, Segmented, StatTile, type BarDatum } from "@/ui";
 import { requestOpen } from "../lib";
 import { useCc } from "../useCc";
 import { FINANCE_ON } from "../finance/flag";
@@ -108,14 +108,14 @@ function SummaryPageBody() {
     <div className="grid gap-5">
       <PageHeader icon={<BarChart3 />} title="الملخص" actions={<ViewBranchPicker />} />
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <StatTile index={0} icon={<Wallet />} label="مبيعات اليوم" value={<span className="num">{money(s.salesToday)}</span>} sub={`${s.paidToday.length} فاتورة مدفوعة`} />
-        <StatTile index={1} tone="brass" icon={<Receipt />} label="طلبات اليوم" value={<span className="num">{s.live.length}</span>} sub={`متوسط الفاتورة ${money(avg)}`} />
-        <StatTile index={2} tone="info" icon={<Utensils />} label="فواتير مفتوحة" value={<span className="num">{s.open.length}</span>} sub={money(s.open.reduce((a, c) => a + c.total, 0))} />
-        <StatTile index={3} tone="info" icon={<ShoppingCart />} label="طلبات شراء قيد التنفيذ" value={<span className="num">{openReq("purchase")}</span>} sub={<span><Truck className="inline size-3.5" /> طلبات توريد قيد التنفيذ: {openReq("supply")}</span>} />
-        <StatTile index={4} tone="brass" icon={<Warehouse />} label="قيمة المخزون" value={<span className="num">{money(f.total)}</span>} sub={`خامات ${money(f.rawValue)} · مصنعات ${money(f.madeValue)}`} />
-        <StatTile index={5} tone={f.low.length ? "danger" : "ok"} icon={<AlertTriangle />} label="أصناف تحت الحد الأدنى" value={<span className="num">{f.low.length}</span>} sub={`خامات رصيدها صفر: ${f.empty}`} />
-        <StatTile index={6} tone="info" icon={<BookOpenCheck />} label="أصناف المنيو" value={<span className="num">{menuItems.filter((i) => i.active).length}</span>} sub={`مواد خام: ${cc.raws.filter((r) => r.active).length}`} />
-        <StatTile index={7} icon={<Users />} label="الموظفين النشطين" value={<span className="num">{members.length}</span>} sub={`المخازن: ${cc.viewWarehouses.length} · الفروع: ${cc.branches.filter((b) => cc.inView(b.id)).length}`} />
+        <StatTile index={0} icon={<Wallet />} label="مبيعات اليوم" value={<AnimatedNumber className="num" text={String(money(s.salesToday))} />} sub={`${s.paidToday.length} فاتورة مدفوعة`} />
+        <StatTile index={1} tone="brass" icon={<Receipt />} label="طلبات اليوم" value={<AnimatedNumber className="num" text={String(s.live.length)} />} sub={`متوسط الفاتورة ${money(avg)}`} />
+        <StatTile index={2} tone="info" icon={<Utensils />} label="فواتير مفتوحة" value={<AnimatedNumber className="num" text={String(s.open.length)} />} sub={money(s.open.reduce((a, c) => a + c.total, 0))} />
+        <StatTile index={3} tone="info" icon={<ShoppingCart />} label="طلبات شراء قيد التنفيذ" value={<AnimatedNumber className="num" text={String(openReq("purchase"))} />} sub={<span><Truck className="inline size-3.5" /> طلبات توريد قيد التنفيذ: {openReq("supply")}</span>} />
+        <StatTile index={4} tone="brass" icon={<Warehouse />} label="قيمة المخزون" value={<AnimatedNumber className="num" text={String(money(f.total))} />} sub={`خامات ${money(f.rawValue)} · مصنعات ${money(f.madeValue)}`} />
+        <StatTile index={5} tone={f.low.length ? "danger" : "ok"} icon={<AlertTriangle />} label="أصناف تحت الحد الأدنى" value={<AnimatedNumber className="num" text={String(f.low.length)} />} sub={`خامات رصيدها صفر: ${f.empty}`} />
+        <StatTile index={6} tone="info" icon={<BookOpenCheck />} label="أصناف المنيو" value={<AnimatedNumber className="num" text={String(menuItems.filter((i) => i.active).length)} />} sub={`مواد خام: ${cc.raws.filter((r) => r.active).length}`} />
+        <StatTile index={7} icon={<Users />} label="الموظفين النشطين" value={<AnimatedNumber className="num" text={String(members.length)} />} sub={`المخازن: ${cc.viewWarehouses.length} · الفروع: ${cc.branches.filter((b) => cc.inView(b.id)).length}`} />
       </div>
       <Card>
         <CardHeader icon={<TrendingUp />} title="المبيعات" subtitle="صافي المبيعات المرحّلة في الحسابات، والقيمة عند الوقوف على العمود"

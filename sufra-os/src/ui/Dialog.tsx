@@ -4,7 +4,8 @@ import { AnimatePresence, motion, type PanInfo } from "motion/react";
 import { X } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { useT } from "@/i18n/i18n";
-import { HotkeyScope, useHotkeys } from "./hotkeys";
+import { HotkeyScope } from "./hotkeys";
+import { useOverlayKeys } from "./useOverlay";
 import { IconButton } from "./Button";
 import { spring, useReduced } from "./motion";
 import { useIsMobile } from "./useMedia";
@@ -52,11 +53,6 @@ function useFocusTrap(open: boolean, ref: React.RefObject<HTMLElement | null>) {
   }, [open, ref]);
 }
 
-function EscToClose({ onClose }: { onClose: () => void }) {
-  useHotkeys({ escape: onClose });
-  return null;
-}
-
 export interface DialogProps {
   open: boolean;
   onClose: () => void;
@@ -71,11 +67,14 @@ export interface DialogProps {
   className?: string;
   /** false = clicking the backdrop does nothing (e.g. PIN approval) */
   dismissible?: boolean;
+  /** ← → move between records (a viewer): RTL-aware, never while typing (src/lib/ux/overlayStack) */
+  onPrev?: () => void;
+  onNext?: () => void;
 }
 
 const WIDTH = { sm: "sm:max-w-sm", md: "sm:max-w-lg", lg: "sm:max-w-2xl", xl: "sm:max-w-4xl" };
 
-export function Dialog({ open, onClose, title, description, children, footer, size = "md", variant = "auto", hideClose, className, dismissible = true }: DialogProps) {
+export function Dialog({ open, onClose, title, description, children, footer, size = "md", variant = "auto", hideClose, className, dismissible = true, onPrev, onNext }: DialogProps) {
   const isMobile = useIsMobile();
   const reduced = useReduced();
   const { t } = useT();
@@ -84,6 +83,8 @@ export function Dialog({ open, onClose, title, description, children, footer, si
   const panel = useRef<HTMLDivElement>(null);
   useScrollLock(open);
   useFocusTrap(open, panel);
+  // Esc closes this dialog only when it is the top overlay (a dialog over a dialog closes one at a time)
+  useOverlayKeys(open, { onClose, dismissible, onPrev, onNext }, panel);
 
   const mode = variant === "sheet-end" ? (isMobile ? "bottom" : "end") : variant === "bottom" || isMobile ? "bottom" : "center";
   const rtl = typeof document !== "undefined" && document.documentElement.dir === "rtl";
@@ -94,7 +95,7 @@ export function Dialog({ open, onClose, title, description, children, footer, si
       ? { initial: { y: "100%" }, animate: { y: 0 }, exit: { y: "100%" } }
       : mode === "end"
         ? { initial: { x: offX }, animate: { x: 0 }, exit: { x: offX } }
-        : { initial: { opacity: 0, scale: 0.96, y: 8 }, animate: { opacity: 1, scale: 1, y: 0 }, exit: { opacity: 0, scale: 0.97, y: 4 } };
+        : { initial: { opacity: 0, scale: 0.94, y: 10, filter: "blur(8px)" }, animate: { opacity: 1, scale: 1, y: 0, filter: "blur(0px)" }, exit: { opacity: 0, scale: 0.97, y: 4, filter: "blur(2px)" } };
 
   const onDragEnd = (_: unknown, info: PanInfo) => {
     if (info.offset.y > 120 || info.velocity.y > 600) onClose();
@@ -105,7 +106,6 @@ export function Dialog({ open, onClose, title, description, children, footer, si
     <AnimatePresence>
       {open ? (
         <HotkeyScope>
-          <EscToClose onClose={dismissible ? onClose : () => {}} />
           <div className={cn("fixed inset-0 z-[80] flex", mode === "center" ? "items-center justify-center p-4" : mode === "bottom" ? "items-end" : "justify-end")}>
             <motion.div
               className="absolute inset-0 bg-[var(--sf-overlay)] backdrop-blur-[2px]"

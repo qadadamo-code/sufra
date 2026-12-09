@@ -20,7 +20,8 @@ export interface SelectProps extends Omit<SelectHTMLAttributes<HTMLSelectElement
   hint?: ReactNode;
   error?: ReactNode;
   options: SelectOption[];
-  size?: "md" | "lg";
+  /** sm = 36px for dense toolbars (filter bars) */
+  size?: "sm" | "md" | "lg";
   value?: string;
   onChange?: (e: ChangeEvent<HTMLSelectElement>) => void;
 }
@@ -157,7 +158,7 @@ export function Select({ label, hint, error, options, size = "md", className, id
         autoFocus={autoFocus}
         onClick={() => (open ? close() : show())}
         onKeyDown={onKey}
-        className={cn(FIELD, "flex items-center gap-2 ps-3.5 pe-3 text-start", size === "lg" ? "h-13 text-[16px]" : "h-11 text-[15px]", open && "border-primary shadow-[var(--sf-glow)]", disabled ? "cursor-not-allowed" : "cursor-pointer", className)}
+        className={cn(FIELD, "flex items-center gap-2 ps-3.5 pe-3 text-start", size === "lg" ? "h-13 text-[16px]" : size === "sm" ? "h-9 rounded-[10px] text-[13.5px]" : "h-11 text-[15px]", open && "border-primary shadow-[var(--sf-glow)]", disabled ? "cursor-not-allowed" : "cursor-pointer", className)}
       >
         <span className={cn("min-w-0 flex-1 truncate", !current && "text-faint")}>{current?.label ?? "—"}</span>
         <ChevronDown className={cn("size-4 shrink-0 text-muted transition-transform duration-150", open && "rotate-180")} aria-hidden />

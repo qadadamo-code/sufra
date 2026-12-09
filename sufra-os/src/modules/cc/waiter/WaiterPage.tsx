@@ -9,6 +9,7 @@ import { PageHeader } from "@/shell/PageHeader";
 import { Badge, Button, Dialog, EmptyState, Money, useToast } from "@/ui";
 import { HALL_LABEL } from "@/modules/cc/hall/setup";
 import { AlertToggle, CallServiceDialog, TableGrid, age, handOver, minsLeft, placeOf, useCallAlarm, useHall } from "@/modules/cc/hall/staffUi";
+import { MySection } from "@/modules/floor/MySection";
 
 const STAGE: Record<string, { label: string; tone: "warn" | "info" | "ok" | "neutral" }> = {
   received: { label: "اتبعت للمطبخ", tone: "neutral" },
@@ -70,6 +71,8 @@ export default function WaiterPage() {
           </div>
         }
       />
+
+      {full ? <MySection title="ترابيزات قسمي" /> : null}
 
       <section aria-label="نداءات الباس" className="grid gap-2">
         <h2 className="flex items-center gap-2 text-[17px] font-bold"><BellRing className="size-5 text-brass-text" /> نداءات الباس <span className="font-mono text-muted">({passCalls.length})</span></h2>

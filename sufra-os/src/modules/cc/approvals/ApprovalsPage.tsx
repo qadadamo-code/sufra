@@ -19,6 +19,7 @@ import { approvalOf, fresh } from "./remote";
 import { requestOf } from "../staffbuy/model";
 import { answerRequest } from "../staffbuy/ops";
 import { formatMoney } from "@/lib/money";
+import { CustodyApprovals } from "../custody/CustodyApprovals";
 
 const hm = (iso: string) => new Intl.DateTimeFormat("ar-EG", { timeZone: "Africa/Cairo", day: "2-digit", month: "2-digit", hour: "numeric", minute: "2-digit" }).format(new Date(iso));
 const since = () => new Date(Date.now() - 24 * 3600_000).toISOString();
@@ -167,6 +168,8 @@ export default function ApprovalsPage() {
         <h3 className="text-[15px] font-bold">مستنية الموافقة ({pending.length})</h3>
         {pending.length ? pending.map((r) => <Item key={r.id} r={r} />) : <EmptyState compact icon={<ShieldCheck />} title="مفيش طلبات مستنية" body="لما كاشير يطلب موافقة على موبايل المدير، الطلب بيظهر هنا وبيرن." />}
       </Card>
+      {/* العهد والنثرية: طلبات العهد وفواتير التسوية وسندات النثرية اللي مستنية الاعتماد */}
+      <CustodyApprovals />
       {buyPending.length || buys.some((r) => r.memberId === staff?.id) ? (
         <Card className="grid gap-3 p-4">
           <h3 className="text-[15px] font-bold">شراء على حساب موظف ({buyPending.length})</h3>

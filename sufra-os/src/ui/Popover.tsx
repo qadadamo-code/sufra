@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "motion/react";
 import { cn } from "@/lib/cn";
 import { HotkeyScope, useHotkeys } from "./hotkeys";
+import { useOverlayKeys } from "./useOverlay";
 import { spring, useReduced } from "./motion";
 
 /**
@@ -32,6 +33,8 @@ export function Popover({ trigger, children, align = "start", side = "bottom", c
     return () => document.removeEventListener("pointerdown", on);
   }, [open]);
   const close = () => setOpen(false);
+  // in the overlay stack: Esc closes this popover, not the dialog it sits in
+  useOverlayKeys(open, { onClose: close }, panel);
   // The panel floats over the page (never cut by a card, a dialog or a scrolling side bar), anchored to the trigger
   // and kept inside the screen.
   const [pos, setPos] = useState<CSSProperties | null>(null);
@@ -73,8 +76,8 @@ export function Popover({ trigger, children, align = "start", side = "bottom", c
                     id={id}
                     ref={panel}
                     dir={root.current ? getComputedStyle(root.current).direction : undefined}
-                    initial={reduced ? { opacity: 0 } : { opacity: 0, scale: 0.96, y: side === "bottom" ? -6 : 6 }}
-                    animate={{ opacity: 1, scale: 1, y: 0 }}
+                    initial={reduced ? { opacity: 0 } : { opacity: 0, scale: 0.96, y: side === "bottom" ? -6 : 6, filter: "blur(4px)" }}
+                    animate={{ opacity: 1, scale: 1, y: 0, filter: "blur(0px)" }}
                     exit={{ opacity: 0, scale: 0.97, transition: { duration: 0.12 } }}
                     transition={spring.snappy}
                     style={{ position: "fixed", transformOrigin: side === "bottom" ? "top" : "bottom", visibility: pos ? "visible" : "hidden", ...pos }}

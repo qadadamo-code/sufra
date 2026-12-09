@@ -14,6 +14,7 @@ import Requests from "./Requests";
 import Purchases from "./Purchases";
 import RawMaterials from "../catalog/RawMaterials";
 import StoresSummary from "./StoresSummary";
+import { Bins, CountPlans, Lots, QcReceiving, Reorder } from "./StoreExtras";
 
 export default function StoresPage() {
   const { tabs, first } = useStoresTabs();
@@ -33,6 +34,11 @@ export default function StoresPage() {
         <Route path="branches" element={<AreaGate id="stores.branches" fallback={first}><Branches /></AreaGate>} />
         <Route path="supply" element={<AreaGate id="stores.supply" fallback={first}><Requests /></AreaGate>} />
         <Route path="purchase" element={<AreaGate id="stores.purchase" fallback={first}><Purchases /></AreaGate>} />
+        <Route path="lots" element={<AreaGate id="stores.lots" fallback={first}><Lots /></AreaGate>} />
+        <Route path="bins" element={<AreaGate id="stores.bins" fallback={first}><Bins /></AreaGate>} />
+        <Route path="qc" element={<AreaGate id="stores.qc" fallback={first}><QcReceiving /></AreaGate>} />
+        <Route path="count-plan" element={<AreaGate id="stores.plan" fallback={first}><CountPlans /></AreaGate>} />
+        <Route path="reorder" element={<AreaGate id="stores.reorder" fallback={first}><Reorder /></AreaGate>} />
         <Route path="*" element={<Navigate to="/stores" replace />} />
       </Routes>
     </div>

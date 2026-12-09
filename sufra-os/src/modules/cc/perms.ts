@@ -67,7 +67,23 @@ export const KITCHEN_PERMS = [
 export const APPROVAL_PERMS = [
   { id: "approve.remote", label: "يستقبل طلبات الموافقة على موبايله", help: "لما حد يطلب موافقة (خصم، إلغاء صنف أو طلب، تعديل، مرتجع) ويدوس «اطلب من المدير على موبايله»، موبايله يرن ويطلع إشعار كل 3 ثواني، ويشوف مين طلب والسبب، ويوافق بالرقم السري أو يرفض. لازم الدور يكون مستوى مدير أو أعلى. لو مفيش ولا دور متعلم عليها، الطلب بيروح لكل المديرين." },
 ] as const;
-export type SupplyPerm = (typeof APPROVAL_PERMS)[number]["id"] | (typeof SUPPLY_PERMS)[number]["id"] | (typeof PURCHASE_PERMS)[number]["id"] | (typeof HR_PERMS)[number]["id"] | (typeof POS_PERMS)[number]["id"] | (typeof KITCHEN_PERMS)[number]["id"];
+/** العهد والنثرية وعهد الأصول (cc-custody) */
+export const CUSTODY_PERMS = [
+  { id: "custody.issue", label: "صرف العهد النقدية ورد النقدية", help: "يطلب أو يصرف عهدة نقدية لموظف من الخزينة ويستلم رد النقدية. العهدة اللي فوق حد الاعتماد في قواعد العهد بتستنى حد عنده «اعتماد العهد والمصروفات»." },
+  { id: "custody.approve", label: "اعتماد العهد والمصروفات", help: "يعتمد طلبات العهد اللي فوق الحد، ويعتمد أو يرفض فواتير تسوية العهد وسندات النثرية الكبيرة فتتقيد في الحسابات على طول، ويحمّل الموظف قيمة أصل مفقود، ويعدل قواعد العهد." },
+  { id: "custody.assets", label: "تسليم واستلام عهد الأصول والمعدات", help: "يسلّم الموظف يونيفورم أو تابلت أو مفاتيح أو أدوات بتوقيعه أو رقمه السري مع الحالة والصور، ويستلمها منه تاني، ويضيف أصناف العهد." },
+  { id: "petty.manage", label: "أمين صندوق النثرية", help: "يصرف من صندوق النثرية بسند فيه الفاتورة والصورة، ويطلب تعويض الصندوق. السند اللي فوق حد النثرية بيستنى الاعتماد." },
+] as const;
+/** المخازن: الصلاحية والفحص وأماكن التخزين */
+export const STOCKX_PERMS = [
+  { id: "stores.qc", label: "الاستلام بفحص الجودة", help: "يستلم البضاعة من المورد بفحص (درجة الحرارة، الصلاحية، الشكل) ويقبل أو يرفض كل بند، والبنود المقبولة بتتسجل دفعات بصلاحيتها." },
+  { id: "stores.lots", label: "سحب الدفعات وطباعة ملصقات الصلاحية", help: "يطلع قائمة سحب بالأقدم صلاحية (FEFO) ويأكد السحب، ويطبع ملصقات الدفعات وأماكن التخزين." },
+] as const;
+/** الطباعة */
+export const PRINT_PERMS = [
+  { id: "print.reprint", label: "إعادة طباعة فاتورة أو طلبية", help: "من سجل الطباعة يعيد طباعة أي شغل اتطبع قبل كده بسبب بيتسجل (مين وإمتى وليه). من غيرها يشوف السجل بس." },
+] as const;
+export type SupplyPerm = (typeof APPROVAL_PERMS)[number]["id"] | (typeof SUPPLY_PERMS)[number]["id"] | (typeof PURCHASE_PERMS)[number]["id"] | (typeof HR_PERMS)[number]["id"] | (typeof POS_PERMS)[number]["id"] | (typeof KITCHEN_PERMS)[number]["id"] | (typeof CUSTODY_PERMS)[number]["id"] | (typeof STOCKX_PERMS)[number]["id"] | (typeof PRINT_PERMS)[number]["id"];
 
 /** what each screen lets its users do: the line under the screen's tick */
 export const SCREEN_HELP: Record<string, string> = {
@@ -79,6 +95,8 @@ export const SCREEN_HELP: Record<string, string> = {
   "cc-finance": "يفتح الحسابات. اللي يقدر يعمله جوه بيتحدد من صلاحيات الحسابات تحت.",
   "cc-hr": "يفتح الموارد البشرية: الموظفين، الهيكل والوظائف، التوظيف، العقود، الورديات والحضور، الطلبات، التقييم، التدريب، الإنذارات، نهاية الخدمة.",
   "cc-menu": "يفتح المنيو: الفئات والأصناف والإضافات والملاحظات وأسعارها اللي بتظهر للكاشير.",
+  "cc-custody": "يفتح العهد: العهد النقدية وتسويتها بالفواتير، صندوق النثرية، وعهد الأصول والمعدات مع الموظفين.",
+  "cc-printing": "يفتح الطباعة: حالة الطابعات، سجل الطباعة وإعادة الطباعة، قواعد توجيه الطلبيات، وملصقات المخزون.",
   "cc-delivery": "يفتح خدمة التوصيل: طرق التوصيل ونسبة تحصيل الرسوم، ومندوبو التوصيل وحساباتهم.",
 };
 
@@ -110,6 +128,9 @@ export function permGroups(financeOn: boolean): PermGroup[] {
     { id: "pos", title: "الكاشير", items: POS_PERMS.map((p) => ({ id: p.id, label: p.label, help: p.help })) },
     { id: "approval", title: "موافقة المدير من موبايله", note: "مدة الرنين واللي بيحصل لو محدش رد بيتحددوا تحت لكل دور (للطلبات اللي بيعملها مستخدمين الدور).", items: APPROVAL_PERMS.map((p) => ({ id: p.id, label: p.label, help: p.help })) },
     { id: "kitchen", title: "المطبخ", items: KITCHEN_PERMS.map((p) => ({ id: p.id, label: p.label, help: p.help })) },
+    { id: "custody", title: "العهد والنثرية وعهد الأصول", note: "تشتغل لما شاشة العهد تكون متعلم عليها. أي موظف يقدر يشوف عهدته ويرفع فواتيرها من «عهدتي».", items: CUSTODY_PERMS.map((p) => ({ id: p.id, label: p.label, help: p.help })) },
+    { id: "stockx", title: "المخازن: الصلاحية والفحص", items: STOCKX_PERMS.map((p) => ({ id: p.id, label: p.label, help: p.help })) },
+    { id: "print", title: "الطباعة", items: PRINT_PERMS.map((p) => ({ id: p.id, label: p.label, help: p.help })) },
     { id: "money", title: "الأسعار والتكاليف", items: [{ id: "prices", label: "رؤية الأسعار والتكاليف", help: "يشوف أسعار الشراء وتكلفة الوصفات والتشغيلات. من غيرها الأرقام دي بتظهر مخفية." }] },
     ...(financeOn ? [{ id: "finance", title: "الحسابات", note: "تشتغل لما شاشة الحسابات تكون متعلم عليها.", items: FIN_PERMS.map((p) => ({ id: `fin:${p.id}`, label: p.label, help: FIN_HELP[p.id] ?? "" })) }] : []),
     { id: "admin", title: "الإدارة", items: [{ id: "restore", label: "الاسترجاع من السجل", help: "يرجع عن إضافة أو تعديل أو حذف من السجل والاسترجاع. تحتاج شاشة المستخدمين." }] },
@@ -117,9 +138,9 @@ export function permGroups(financeOn: boolean): PermGroup[] {
 }
 
 const LEVEL_PERMS: Record<MfgUserType["role"], SupplyPerm[]> = {
-  admin: ["supply.branch", "supply.handle", "purchase.handle", "hr.approve", "hr.salary", "hr.branches", "hr.jobs", "pos.sellOut", "pos.customerCredit", "kitchen.review", "pos.print", "pos.expected", "pos.ordersRange", "pos.discount", "pos.void", "pos.safeMove", "pos.safeReceive", "pos.safePost", "pos.boxView", "approve.remote", "pos.closedPay", "pos.closedRefund", "kitchen.interact", "pos.dayClose", "pos.shiftSales"],
-  manager: ["supply.branch", "supply.handle", "purchase.handle", "hr.approve", "pos.sellOut", "pos.customerCredit", "kitchen.review", "pos.print", "pos.expected", "pos.ordersRange", "pos.discount", "pos.void", "pos.safeMove", "pos.safeReceive", "pos.safePost", "pos.boxView", "approve.remote", "pos.closedPay", "pos.closedRefund", "kitchen.interact", "pos.dayClose", "pos.shiftSales"],
-  chef: ["kitchen.interact"],
+  admin: ["supply.branch", "supply.handle", "purchase.handle", "hr.approve", "hr.salary", "hr.branches", "hr.jobs", "pos.sellOut", "pos.customerCredit", "kitchen.review", "pos.print", "pos.expected", "pos.ordersRange", "pos.discount", "pos.void", "pos.safeMove", "pos.safeReceive", "pos.safePost", "pos.boxView", "approve.remote", "pos.closedPay", "pos.closedRefund", "kitchen.interact", "pos.dayClose", "pos.shiftSales", "custody.issue", "custody.approve", "custody.assets", "petty.manage", "stores.qc", "stores.lots", "print.reprint"],
+  manager: ["supply.branch", "supply.handle", "purchase.handle", "hr.approve", "pos.sellOut", "pos.customerCredit", "kitchen.review", "pos.print", "pos.expected", "pos.ordersRange", "pos.discount", "pos.void", "pos.safeMove", "pos.safeReceive", "pos.safePost", "pos.boxView", "approve.remote", "pos.closedPay", "pos.closedRefund", "kitchen.interact", "pos.dayClose", "pos.shiftSales", "custody.issue", "custody.assets", "petty.manage", "stores.qc", "stores.lots", "print.reprint"],
+  chef: ["kitchen.interact", "stores.qc", "stores.lots"],
   kitchen: ["kitchen.interact"],
   cashier: ["pos.print"],
 };
@@ -146,7 +167,7 @@ export function rolePatch(ids: Set<string>): Pick<MfgUserType, "access" | "acces
     access: areas().flatMap((a) => a.acts.map((x) => accessKey(a.id, x))).filter((k) => ids.has(`acc:${k}`)),
     accessVer: 2,
     screens: screensFromAccess([...ids].filter((k) => k.startsWith("acc:")).map((k) => k.slice(4))),
-    perms: [...APPROVAL_PERMS, ...SUPPLY_PERMS, ...PURCHASE_PERMS, ...HR_PERMS, ...POS_PERMS, ...KITCHEN_PERMS].map((p) => p.id).filter((p) => ids.has(p)),
+    perms: [...APPROVAL_PERMS, ...SUPPLY_PERMS, ...PURCHASE_PERMS, ...HR_PERMS, ...POS_PERMS, ...KITCHEN_PERMS, ...CUSTODY_PERMS, ...STOCKX_PERMS, ...PRINT_PERMS].map((p) => p.id).filter((p) => ids.has(p)),
     seePrices: ids.has("prices"),
     finance: FIN_PERMS.map((p) => p.id).filter((p) => ids.has(`fin:${p}`)),
     restore: ids.has("restore"),
