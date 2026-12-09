@@ -8,7 +8,7 @@
 import { useLinkedStores } from "../finance/linkedStores";
 import { useArea } from "../useAccess";
 import { useEffect, useMemo, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { useLocation, useSearchParams } from "react-router-dom";
 import { CalendarClock, PackageCheck, Pencil, Play, Plus, ShoppingCart, Trash2 } from "lucide-react";
 import { useSession } from "@/auth/session";
 import { useDb, useLive } from "@/data/hooks";
@@ -61,6 +61,13 @@ export default function Purchases() {
   const [show, setShow] = useState<string | null>(null);
   // the message on opening links straight to the request
   const [params, setParams] = useSearchParams();
+  // حدود الطلب ← «طلب شراء بالمقترح»: opens a new request with the suggested quantities
+  const nav = useLocation();
+  const [initial, setInitial] = useState<QtyLine[] | null>(null);
+  useEffect(() => {
+    const s = (nav.state as { suggest?: QtyLine[] } | null)?.suggest;
+    if (s?.length && area.add) { setInitial(s.map((l) => ({ itemId: l.itemId, qty: Math.ceil(l.qty * 100) / 100 }))); setEdit("new"); window.history.replaceState({}, ""); }
+  }, [nav.key]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     const open = params.get("open");
     if (!open || !rows.length) return;
@@ -88,19 +95,19 @@ export default function Purchases() {
       <Card className="overflow-hidden">
         <Table columns={columns} rows={shown} rowKey={(r) => r.id} onRowClick={(r) => setShow(r.id)} empty={<EmptyState compact icon={<ShoppingCart />} title={onlyOpen ? "لا توجد طلبات شراء مفتوحة" : "لا توجد طلبات شراء"} />} />
       </Card>
-      {edit ? <PurchaseDialog cc={cc} row={edit === "new" ? null : edit} number={Math.max(0, ...rows.map((r) => r.number)) + 1} onClose={() => setEdit(null)} /> : null}
+      {edit ? <PurchaseDialog cc={cc} row={edit === "new" ? null : edit} initial={edit === "new" ? initial : null} number={Math.max(0, ...rows.map((r) => r.number)) + 1} onClose={() => { setEdit(null); setInitial(null); }} /> : null}
       {current ? <PurchaseView cc={cc} row={current} onClose={() => setShow(null)} onEdit={() => { setShow(null); setEdit(current); }} /> : null}
     </div>
   );
 }
 
-function PurchaseDialog({ cc, row, number, onClose }: { cc: Cc; row: StockRequest | null; number: number; onClose: () => void }) {
+function PurchaseDialog({ cc, row, number, onClose, initial }: { cc: Cc; row: StockRequest | null; number: number; onClose: () => void; initial?: QtyLine[] | null }) {
   const db = useDb();
   const { toast } = useToast();
   const [at, setAt] = useState(() => (row ? toLocal(row.at) : nowLocal()));
   const [dueTyped, setDueTyped] = useState<string | null>(row?.dueDate ?? null);
   const due = dueTyped ?? nextDay(at);
-  const [lines, setLines] = useState<QtyLine[]>(() => row?.lines.map((l) => ({ itemId: l.itemId, qty: l.qty })) ?? []);
+  const [lines, setLines] = useState<QtyLine[]>(() => row?.lines.map((l) => ({ itemId: l.itemId, qty: l.qty })) ?? initial ?? []);
   const [note, setNote] = useState(row?.note ?? "");
   const [busy, setBusy] = useState(false);
   const items = useMemo(() => cc.raws.filter((i) => i.active), [cc.raws]);

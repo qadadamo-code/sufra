@@ -68,9 +68,9 @@ export interface TableUse {
   perSeatHour: number;
 }
 
-/** occupancy of each table over the open window [from, to) */
-export function utilization(visits: ClosedVisit[], tables: { id: string; capacity: number }[], from: number, to: number): TableUse[] {
-  const span = Math.max(1, to - from);
+/** occupancy of each table over [from, to); `openMinutes` = hours the floor was actually open in that window (default: all of it) */
+export function utilization(visits: ClosedVisit[], tables: { id: string; capacity: number }[], from: number, to: number, openMinutes?: number): TableUse[] {
+  const span = Math.max(1, openMinutes ?? to - from);
   return tables.map((t) => {
     const mine = visits.filter((v) => v.tableIds.includes(t.id));
     const busy = busyMinutes(mine.map((v) => [v.openedAt, v.closedAt]), from, to);

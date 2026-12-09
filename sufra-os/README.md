@@ -40,7 +40,7 @@ module ships only when listed, so the navigation never has two entries for the s
 | Constants, operating settings, print station | `cc-constants`, `cc-opsset` (`/ops-settings`), `cc-station` (`/print-station`) | |
 | Users, roles & permissions; HR; my page | `cc-users` (`/users`, `/settings/history`), `cc-hr` (`/hr`), `cc-me` (`/me`) | |
 | Radio | `cc-talk` (`/radio`), `cc-radio` (`/radio-settings`) | |
-| Live floor plan + layout | `floor` (`/floor`) | |
+| Live floor plan + layout | `floor` (`/floor`) | command center (predicted free time, heat map, needs-attention, 3-h forecast, quick actions with undo), waiter sections per shift + auto-balance, layouts / combos / event mode, floor reports; host stand + busser board reuse it (`src/modules/floor/command.ts`, `core/predict.ts`, `core/sections.ts`, `core/host.ts`; 0107) |
 | Guest QR menu, online ordering, tracking, pay links | `guest` (`/r/:slug/…`), `payments` | |
 | Bookings | `reservations` (`/reservations`, `/r/:slug/book`) | |
 | Online-order inbox & delivery apps | `delivery` (`/online-orders`, `/settings/delivery`) | |

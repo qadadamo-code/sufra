@@ -9,7 +9,7 @@
  *  • Everything is controlled by the page (search, values): the filtering logic stays in the page; this only draws.
  *  • `children` go next to the search (quick controls: a PeriodPicker, a Segmented…); `trailing` goes to the end (count, export).
  */
-import { useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Check, ChevronDown, ListFilter, Plus, Search, X } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { useT } from "@/i18n/i18n";
@@ -34,6 +34,22 @@ export interface FilterField {
 }
 export type FilterValues = Record<string, string | string[] | undefined>;
 
+/** focus once the floating panel is visible (it is hidden for a frame while it measures itself) */
+function useLateFocus<T extends HTMLElement>(on = true) {
+  const ref = useRef<T>(null);
+  useEffect(() => {
+    if (!on) return;
+    const t = setTimeout(() => ref.current?.focus({ preventScroll: true }), 40);
+    return () => clearTimeout(t);
+  }, [on]);
+  return ref;
+}
+
+function LateInput({ value, onChange, onKeyDown, placeholder }: { value: string; onChange: (v: string) => void; onKeyDown: (e: React.KeyboardEvent<HTMLInputElement>) => void; placeholder: string }) {
+  const r = useLateFocus<HTMLInputElement>();
+  return <input ref={r} value={value} onChange={(e) => onChange(e.target.value)} onKeyDown={onKeyDown} placeholder={placeholder} className="h-9 w-full rounded-lg border border-line bg-surface-2 ps-9 pe-2 text-[13.5px] outline-none focus:border-primary" />;
+}
+
 const asList = (v: string | string[] | undefined) => (Array.isArray(v) ? v : v ? [v] : []);
 /** how many filters are on (pure) */
 export const activeFilterCount = (fields: FilterField[], values: FilterValues) => fields.filter((f) => asList(values[f.key]).length > 0).length;
@@ -44,13 +60,14 @@ function OptionList({ field, selected, onPick, autoFocus = true }: { field: Filt
   const [sel, setSel] = useState(0);
   const list = useMemo(() => (q.trim() ? field.options.filter((o) => searchScore(q, o.label) > 0) : field.options), [q, field.options]);
   const long = field.options.length > 7;
+  const inputRef = useLateFocus<HTMLInputElement>(autoFocus && long);
   return (
     <div className="grid gap-1" role="listbox" aria-multiselectable={field.multi || undefined} aria-label={field.label}>
       {long ? (
         <div className="relative px-1 pt-1">
           <Search className="pointer-events-none absolute start-3.5 top-1/2 size-4 -translate-y-1/2 text-faint" aria-hidden />
           <input
-            autoFocus={autoFocus}
+            ref={inputRef}
             value={q}
             onChange={(e) => (setQ(e.target.value), setSel(0))}
             onKeyDown={(e) => {
@@ -169,17 +186,15 @@ function AddFilter({ fields, values, onChange, label }: { fields: FilterField[];
           <div className="grid gap-1">
             <div className="relative px-1 pt-1">
               <Search className="pointer-events-none absolute start-3.5 top-1/2 size-4 -translate-y-1/2 text-faint" aria-hidden />
-              <input
-                autoFocus
+              <LateInput
                 value={q}
-                onChange={(e) => (setQ(e.target.value), setSel(0))}
+                onChange={(v) => (setQ(v), setSel(0))}
                 onKeyDown={(e) => {
                   if (e.key === "ArrowDown") (e.preventDefault(), setSel((s) => Math.min(list.length - 1, s + 1)));
                   else if (e.key === "ArrowUp") (e.preventDefault(), setSel((s) => Math.max(0, s - 1)));
                   else if (e.key === "Enter" && list[sel]) (e.preventDefault(), setField(list[sel]));
                 }}
                 placeholder={L("فلتر بـ…", "Filter by…")}
-                className="h-9 w-full rounded-lg border border-line bg-surface-2 ps-9 pe-2 text-[13.5px] outline-none focus:border-primary"
               />
             </div>
             <div className="max-h-72 overflow-y-auto p-0.5 thin-scrollbar" role="listbox">

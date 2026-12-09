@@ -20,7 +20,7 @@ export function FloorReports({ data, fmtMoney, fmtElapsed }: { data: ReturnType<
   const c = useDict(cmdDict);
   const { loc, t } = useT();
   const branch = useBranch();
-  const [range, setRange] = useState<Range>("7");
+  const [range, setRange] = useState<Range>("today");
   const since = useMemo(() => {
     const d = new Date();
     d.setHours(0, 0, 0, 0);
@@ -48,10 +48,10 @@ export function FloorReports({ data, fmtMoney, fmtElapsed }: { data: ReturnType<
   const bySize = useMemo(() => turnBySize(visits), [visits]);
   const util = useMemo(() => {
     const open = Date.parse(since) / 60000;
-    const close = Math.min(Date.now() / 60000, open + days * 1440);
-    // the floor is open ~13 h a day; scale the window so a full table reads 100%
-    const span = Math.max(60, Math.min(close - open, days * 13 * 60));
-    return utilization(visits, [...data.view.tables.values()].map((tv) => ({ id: tv.table.id, capacity: tv.capacity })), open, open + span);
+    const close = Date.now() / 60000;
+    // the floor is open ~13 h a day: a table busy all service long reads 100%
+    const openMinutes = Math.max(60, Math.min(close - open, days * 13 * 60));
+    return utilization(visits, [...data.view.tables.values()].map((tv) => ({ id: tv.table.id, capacity: tv.capacity })), open, close, openMinutes);
   }, [visits, data.view, since, days]);
   const memberById = new Map(data.members.map((m) => [m.id, m]));
   const waiterStats = useMemo(

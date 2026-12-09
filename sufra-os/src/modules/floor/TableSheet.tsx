@@ -420,6 +420,14 @@ export function TableSheet({ tv, zoneName, labels, waiters, onClose, onPick, fmt
         )}
         <p className="pb-2 text-center text-[12px] text-faint">
           QR · <span className="num ltr">{table.code}</span> · {lang === "ar" ? "الكود المطبوع على الترابيزة" : "printed on the table"}
+          {session.restaurant?.slug ? (
+            <>
+              {" · "}
+              <a className="font-semibold text-primary underline-offset-2 hover:underline" href={`${import.meta.env.BASE_URL}r/${session.restaurant.slug}/t/${table.code}`} target="_blank" rel="noreferrer">
+                {L("افتح صفحة الزبون (نادي · اطلب · ادفع)", "Open the guest page (call · order · pay)")}
+              </a>
+            </>
+          ) : null}
         </p>
       </div>
     </Sheet>

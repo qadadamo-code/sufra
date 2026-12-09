@@ -51,6 +51,7 @@ export function ReservationDialog({ open, onClose, editing, init, layout, tables
   const [tableIds, setTableIds] = useState<string[]>([]);
   const [tags, setTags] = useState<ReservationTag[]>([]);
   const [note, setNote] = useState("");
+  const [allergies, setAllergies] = useState("");
   const [deposit, setDeposit] = useState("");
   const [depositPaid, setDepositPaid] = useState(false);
   const [status, setStatus] = useState<ReservationStatus>("confirmed");
@@ -77,6 +78,7 @@ export function ReservationDialog({ open, onClose, editing, init, layout, tables
       setTableIds(editing.tableIds);
       setTags(editing.tags);
       setNote(editing.note);
+      setAllergies(editing.allergies ?? "");
       setDeposit(editing.deposit ? String(editing.deposit / 100_000) : "");
       setDepositPaid(!!editing.depositPaid);
       setStatus(editing.status === "waiting" ? "confirmed" : editing.status);
@@ -93,6 +95,7 @@ export function ReservationDialog({ open, onClose, editing, init, layout, tables
       setTableIds(init.tableId ? [init.tableId] : []);
       setTags([]);
       setNote("");
+      setAllergies("");
       setDeposit("");
       setDepositPaid(false);
       setStatus("confirmed");
@@ -152,7 +155,7 @@ export function ReservationDialog({ open, onClose, editing, init, layout, tables
     setBusy(true);
     try {
       const base = {
-        name: name.trim(), phone: normalizePhone(phone), party, startsAt, durationMin: duration, tableIds, tags, note: note.trim(), status, source,
+        name: name.trim(), phone: normalizePhone(phone), party, startsAt, durationMin: duration, tableIds, tags, note: note.trim(), status, source, allergies: allergies.trim() || null,
         deposit: deposit ? major(deposit) : 0, depositPaid: deposit ? depositPaid : false,
       };
       if (editing) {
@@ -292,6 +295,9 @@ export function ReservationDialog({ open, onClose, editing, init, layout, tables
 
         <div className="sm:col-span-2">
           <Textarea label={r("form.note")} value={note} onChange={(e) => setNote(e.target.value)} rows={2} />
+        </div>
+        <div className="sm:col-span-2">
+          <Input label={L("حساسية من أكل؟ (بتظهر على الترابيزة)", "Food allergies? (shown on the table)")} value={allergies} onChange={(e) => setAllergies(e.target.value)} placeholder={L("مثلًا: فول سوداني، جلوتين", "e.g. peanuts, gluten")} />
         </div>
 
         <div className="space-y-2 rounded-2xl border border-line p-3 sm:col-span-2">
