@@ -1,7 +1,7 @@
 import Supercluster from "supercluster";
 import type { LatLng } from "@/lib/geo";
 
-export type MapPoint = { id: string; lat: number; lng: number; label: string; tone?: "open" | "closed" | "offer" | "courier" };
+export type MapPoint = { id: string; lat: number; lng: number; label: string; tone?: "open" | "closed" | "offer" | "courier"; kind?: "restaurant" | "cafe" | "hotel" };
 export type UserDot = LatLng & { accuracy?: number | null };
 
 export interface MapProps {
@@ -35,7 +35,8 @@ export interface EngineProps extends MapProps {
   touchDrag: boolean;
   dark: boolean;
   rtl: boolean;
-  labels: { cluster: (n: number) => string; you: string; home: string };
+  labels: { cluster: (n: number) => string; you: string; home: string; coopWheel: string; coopWheelMac: string; coopTouch: string };
+  lang: "ar" | "en";
   onReady: () => void;
   onFail: (reason: string) => void;
   /** a gesture the map won't take (one-finger drag on touch, plain wheel) → show the hint */
@@ -53,13 +54,29 @@ export function makeIndex(points: MapPoint[]) {
 
 export const toneColor = (t?: MapPoint["tone"]) => (t === "offer" || t === "courier" ? "var(--sf-brass)" : t === "closed" ? "var(--sf-muted)" : "var(--sf-primary)");
 
-/** Pin markup (HTML string — Leaflet divIcon and Google AdvancedMarker both take it). */
+/** Hotels get their own pin colour (like Google's pink lodging pins), in the Sufra palette. */
+// category colour stays constant (like Google); an offer adds a brass dot, closed places go grey
+const kindColor = (p: MapPoint) => (p.kind === "hotel" ? "var(--sf-hotel, #7a4e9c)" : p.kind && p.tone === "offer" ? "var(--sf-primary)" : toneColor(p.tone));
+/** Category glyphs (Lucide-style, 12 px, drawn inside the pin head at 8,8.5). */
+const GLYPH: Record<string, string> = {
+  // fork & knife
+  restaurant: `<path d="M3 2v4.5a1.5 1.5 0 0 0 3 0V2M4.5 2v10M10 12V2c-1.4 0-2.5 1.6-2.5 3.6V8H10" fill="none" stroke="var(--card)" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>`,
+  // cup
+  cafe: `<path d="M2 4.5h7.5v3.2A3.3 3.3 0 0 1 6.2 11h-.9A3.3 3.3 0 0 1 2 7.7zM9.5 5.5h.8a1.6 1.6 0 0 1 0 3.2h-.8M4 1.5v1.2M6.5 1.5v1.2" fill="none" stroke="var(--card)" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>`,
+  // bed
+  hotel: `<path d="M1.5 3v8M1.5 8.5h10V11M11.5 8.5V7a2 2 0 0 0-2-2H6v3.5M3.8 6.2a1.1 1.1 0 1 0 0 .01" fill="none" stroke="var(--card)" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>`,
+};
+/** Pin markup (HTML string — MapLibre markers, Leaflet divIcon and Google AdvancedMarker all take it). */
 export function pinHtml(p: MapPoint, selected: boolean): string {
-  const c = toneColor(p.tone);
+  const c = kindColor(p);
   const s = selected ? 1.3 : 1;
   const esc = p.label.replace(/[&<>"]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[ch]!);
-  const icon = p.tone === "courier" ? `<path d="M9 18a2 2 0 1 1-4 0 2 2 0 0 1 4 0zm14 0a2 2 0 1 1-4 0 2 2 0 0 1 4 0z" fill="var(--card)"/>` : `<circle cx="14" cy="14.5" r="4.2" fill="var(--card)"/>`;
-  return `<div class="sf-pin${selected ? " is-sel" : ""}" style="--s:${s}"><svg width="28" height="36" viewBox="0 0 28 36" aria-hidden="true"><path d="M14 35s11-11.2 11-20A11 11 0 0 0 3 15c0 8.8 11 20 11 20z" fill="${c}" stroke="var(--card)" stroke-width="2"/>${icon}</svg>${selected ? `<span class="sf-pin-label">${esc}</span>` : ""}</div>`;
+  const icon =
+    p.tone === "courier"
+      ? `<path d="M9 18a2 2 0 1 1-4 0 2 2 0 0 1 4 0zm14 0a2 2 0 1 1-4 0 2 2 0 0 1 4 0z" fill="var(--card)"/>`
+      : `<g transform="translate(7.5 8)">${GLYPH[p.kind ?? "restaurant"] ?? GLYPH.restaurant}</g>`;
+  const dot = p.tone === "offer" && p.kind !== "hotel" ? `<circle cx="23" cy="6" r="4" fill="var(--sf-brass)" stroke="var(--card)" stroke-width="1.5"/>` : "";
+  return `<div class="sf-pin${selected ? " is-sel" : ""}${p.tone === "closed" ? " is-closed" : ""}" style="--s:${s}"><svg width="28" height="36" viewBox="0 0 28 36" aria-hidden="true"><path d="M14 35s11-11.2 11-20A11 11 0 0 0 3 15c0 8.8 11 20 11 20z" fill="${c}" stroke="var(--card)" stroke-width="2"/>${icon}${dot}</svg>${selected ? `<span class="sf-pin-label">${esc}</span>` : ""}</div>`;
 }
 export function clusterHtml(n: number): string {
   const d = Math.round(Math.min(44, 26 + Math.sqrt(n) * 2.6));

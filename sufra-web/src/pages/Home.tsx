@@ -11,7 +11,9 @@ import { OpenBadge, RestaurantCard, SectionHead } from "@/components/sufra/bits"
 import { Photo } from "@/components/sufra/Photo";
 import { LocateButton } from "@/components/sufra/LocateButton";
 import { SmartSearch } from "@/components/sufra/SmartSearch";
-import { anyGoogle, areaName, areas, cuisineName, cuisines, GROUPS, MOODS, restaurants, type CuisineGroup, type Mood, type Restaurant } from "@/lib/data";
+import { anyGoogle, areaName, areas, cityById, cityOf, cuisineName, cuisines, GROUPS, hotels, MOODS, restaurants as allRestaurants, type CuisineGroup, type Mood, type Restaurant } from "@/lib/data";
+import { useCity } from "@/lib/city";
+import { CitySwitcher } from "@/components/sufra/CitySwitcher";
 import { haversineKm } from "@/lib/geo";
 import { isOpenNow, openState } from "@/lib/hours";
 import { askSufra, toolLabel } from "@/lib/ask";
@@ -103,12 +105,17 @@ export default function Home() {
     return out;
   }, []);
 
-  const withKm = useMemo(() => restaurants.map((r) => ({ r, km: haversineKm(home, r) })), [home]);
+  // everything below is for the chosen city (القاهرة / الجيزة / الإسكندرية)
+  const city = useCity(areaId, source === "gps");
+  const cityInfo = cityById[city];
+  const restaurants = useMemo(() => allRestaurants.filter((r) => cityOf(r) === city), [city]);
+  const cityHotels = useMemo(() => hotels.filter((r) => cityOf(r) === city).map((r) => ({ r, km: haversineKm(home, r) })).sort((a, b) => Number(!!b.r.stars) - Number(!!a.r.stars) || a.km - b.km).slice(0, 12).map((x) => x.r), [city, home]);
+  const withKm = useMemo(() => restaurants.map((r) => ({ r, km: haversineKm(home, r) })), [home, restaurants]);
   const openNow = useMemo(() => withKm.filter((x) => isOpenNow(x.r, now)).sort((a, b) => a.km - b.km).slice(0, 12).map((x) => x.r), [withKm, now]);
   const nearest = useMemo(() => [...withKm].sort((a, b) => a.km - b.km).slice(0, 12).map((x) => x.r), [withKm]);
-  const visited = useMemo(() => [...restaurants].sort((a, b) => b.visits - a.visits).slice(0, 12), []);
+  const visited = useMemo(() => [...restaurants].sort((a, b) => b.visits - a.visits).slice(0, 12), [restaurants]);
   // only when the data carries real Google ratings (the OSM data doesn't)
-  const google = useMemo(() => (anyGoogle ? [...restaurants].filter((r) => r.google).sort((a, b) => (b.google ?? 0) - (a.google ?? 0) || (b.googleCount ?? 0) - (a.googleCount ?? 0)).slice(0, 12) : []), []);
+  const google = useMemo(() => (anyGoogle ? [...restaurants].filter((r) => r.google).sort((a, b) => (b.google ?? 0) - (a.google ?? 0) || (b.googleCount ?? 0) - (a.googleCount ?? 0)).slice(0, 12) : []), [restaurants]);
   // time-aware: breakfast in the morning, late-night after 11pm…
   const moment = dayMoment(now);
   const momentInfo = MOMENT[moment];
@@ -122,21 +129,21 @@ export default function Home() {
       .map((x) => x.r);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [withKm, moment, affinity, now.getHours()]);
-  const sufra = useMemo(() => [...restaurants].sort((a, b) => b.rating - a.rating || b.ratingCount - a.ratingCount).slice(0, 12), []);
-  const offers = useMemo(() => restaurants.filter((r) => r.offers.length).sort((a, b) => b.offers[0].value - a.offers[0].value).slice(0, 12), []);
-  const fresh = useMemo(() => restaurants.filter((r) => r.isNew), []);
+  const sufra = useMemo(() => [...restaurants].sort((a, b) => b.rating - a.rating || b.ratingCount - a.ratingCount).slice(0, 12), [restaurants]);
+  const offers = useMemo(() => restaurants.filter((r) => r.offers.length).sort((a, b) => b.offers[0].value - a.offers[0].value).slice(0, 12), [restaurants]);
+  const fresh = useMemo(() => restaurants.filter((r) => r.isNew), [restaurants]);
   const forMood = useMemo(() => withKm.filter((x) => x.r.moods.includes(mood)).sort((a, b) => b.r.rating - a.r.rating - (a.km - b.km) * 0.05).slice(0, 12).map((x) => x.r), [withKm, mood]);
   const groupCuisines = useMemo(() => Object.entries(cuisines).filter(([, c]) => c.group === group).map(([id]) => id), [group]);
   const forCuisine = useMemo(() => {
     const ids = cuisine ? [cuisine] : groupCuisines;
     return restaurants.filter((r) => ids.includes(r.cuisine)).sort((a, b) => b.rating - a.rating).slice(0, 12);
-  }, [cuisine, groupCuisines]);
+  }, [cuisine, groupCuisines, restaurants]);
   const suggested = useMemo(() => {
     if (!acc) return [];
-    const favCuisines = [...acc.favourites, ...acc.orders.map((o) => o.rid)].map((id) => restaurants.find((r) => r.id === id)?.cuisine).filter(Boolean) as string[];
+    const favCuisines = [...acc.favourites, ...acc.orders.map((o) => o.rid)].map((id) => allRestaurants.find((r) => r.id === id)?.cuisine).filter(Boolean) as string[];
     const ctx = { home, likedMoods: acc.profile.moods, favCuisines, favourites: acc.favourites, affinity };
     return [...restaurants].sort((a, b) => personalScore(b, ctx) - personalScore(a, ctx)).slice(0, 12);
-  }, [acc, home, affinity]);
+  }, [acc, home, affinity, restaurants]);
   // editor's picks: the best-rated verified place per cuisine (works with any dataset, ids not hard-coded)
   const picks = useMemo(() => {
     const seen = new Set<string>();
@@ -145,7 +152,7 @@ export default function Home() {
       .sort((a, b) => b.rating - a.rating || b.visits - a.visits)
       .filter((r) => (seen.has(r.cuisine) ? false : (seen.add(r.cuisine), true)))
       .slice(0, 10);
-  }, []);
+  }, [restaurants]);
 
   const examples = [
     L("كافيه هادي فيه واي فاي في الزمالك أشتغل منه", "A quiet café with Wi-Fi in Zamalek to work from"),
@@ -171,10 +178,11 @@ export default function Home() {
       <TiltedGridHero images={heroImages} className="h-[min(74svh,640px)] min-h-[540px] border-b sm:h-[min(82svh,860px)] sm:min-h-[600px]" aspectRatio={narrow ? 1.15 : 16 / 9} tileHeight={narrow ? 32 : 26} axis={narrow ? 52 : 54} curve={narrow ? 60 : 70} speed={4.5}>
         <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(80%_55%_at_50%_54%,transparent_55%,var(--background)_100%)]" aria-hidden />
         <div className="absolute inset-x-0 top-0 z-10 px-4 pt-10 text-center sm:pt-14">
-          <p className="sf-kicker">{L("اكتشف · احجز · اطلب — في القاهرة", "Discover · book · order — in Cairo")}</p>
+          <p className="sf-kicker">{L("اكتشف · احجز · اطلب — في القاهرة والجيزة والإسكندرية", "Discover · book · order — in Cairo, Giza & Alexandria")}</p>
           <h1 className="mx-auto mt-3 max-w-4xl font-display text-[40px] font-bold leading-[1.1] sm:text-[72px]">
-            {L("القاهرة كلها", "All of Cairo,")} <span className="text-primary">{L("على سُفرة واحدة", "on one table")}</span>
+            {L(`${cityInfo.ar} كلها`, `All of ${cityInfo.en},`)} <span className="text-primary">{L("على سُفرة واحدة", "on one table")}</span>
           </h1>
+          <CitySwitcher city={city} className="pointer-events-auto mt-5" />
         </div>
         <div className="absolute inset-x-0 bottom-0 z-10 px-4 pb-8 sm:pb-12">
           <SmartSearch
@@ -203,7 +211,7 @@ export default function Home() {
                   <label className="inline-flex items-center gap-2">
                     {L("المسافات من", "Distances from")}
                     <select value={guestArea} onChange={(e) => setGuestArea(e.target.value)} className="rounded-full border bg-card px-3 py-1 font-semibold text-foreground">
-                      {areas.map((a) => (
+                      {areas.filter((a) => (a.city ?? "cairo") === city).map((a) => (
                         <option key={a.id} value={a.id}>
                           {a[lang]}
                         </option>
@@ -352,6 +360,7 @@ export default function Home() {
         </ParallaxStrip>
       </section>
 
+      <Rail kicker={L(`للإقامة في ${cityInfo.ar}`, `Stay in ${cityInfo.en}`)} title={L("فنادق", "Hotels")} items={cityHotels} now={now} more="#/explore?type=hotel" empty={L("لسه مفيش فنادق هنا.", "No hotels here yet.")} />
       <Rail kicker={L("الناس رايحة فين", "Where people go")} title={L("الأكثر زيارة", "Most visited")} items={visited} now={now} more="#/explore?sort=visits" />
       {google.length ? <Rail kicker="Google" title={L("الأعلى تقييمًا على جوجل", "Top rated on Google")} items={google} now={now} more="#/explore?sort=google" /> : null}
       <Rail kicker={L("رأي مستخدمين سُفرة", "Sufra diners say")} title={L("الأعلى تقييمًا على سُفرة", "Top rated on Sufra")} items={sufra} now={now} more="#/explore?sort=rating" />

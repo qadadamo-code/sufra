@@ -1,6 +1,11 @@
 // Builds data/restaurants.json from REAL places in data/osm-places.json
-// (produced by fetch-osm.mjs). Real: names, location, area, address, cuisine,
-// opening hours, phone, website, instagram, brand and the amenities OSM tags.
+// (produced by fetch-osm.mjs) and data/enrichment.json (enrich-media.mjs).
+// Egyptian restaurants & cafés plus hotels in Cairo, Giza and Alexandria.
+// Real: names, location, area/city, address, cuisine, opening hours, phone,
+// website, socials, brand, stars/rooms (hotels), the amenities OSM tags, and —
+// from enrichment — Wikimedia Commons photos (with author/licence), logos
+// (Wikidata P154 or the site's own icon) and the menu link on the place's site.
+// International food chains are dropped (scripts/chains.mjs + brand:wikidata).
 // Everything OSM does not hold (price, ratings, menus, photos, offers, reviews,
 // busy hours, delivery terms, moods...) is deterministic SAMPLE data made with
 // the gen-data.mjs helpers and flagged in `sample`.
@@ -8,8 +13,9 @@
 // Restaurant data © OpenStreetMap contributors, ODbL 1.0. The output is a
 // derived database: keep the attribution and share it under ODbL (README.md).
 //
-// Usage: node scripts/build-real-data.mjs [--max=360]
-import { readFileSync, writeFileSync } from 'node:fs'
+// Usage: node scripts/build-real-data.mjs [--max=400] [--maxHotels=90]
+import { readFileSync, writeFileSync, existsSync } from 'node:fs'
+import { chainOf, hostOf, SOCIAL_HOST, AGGREGATOR_HOST } from './chains.mjs'
 import {
   AREAS, CUISINES, MOODS_BY_CUISINE, AMENITY_ODDS, REVIEW_POOL, REVIEWERS, HOURS, DESC,
   VENUE_VARIANTS, GENERIC_VENUE, SCENIC, EXTERIOR,
@@ -17,17 +23,41 @@ import {
 } from './gen-data.mjs'
 
 const args = Object.fromEntries(process.argv.slice(2).map((a) => a.replace(/^--/, '').split('=')).map(([k, v]) => [k, v ?? true]))
-const MAX = Number(args.max ?? 360)
-const PER_AREA_CAP = Number(args.perArea ?? 40)
+const MAX = Number(args.max ?? 400) // restaurants + cafés
+const MAX_HOTELS = Number(args.maxHotels ?? 90)
+const PER_AREA_CAP = Number(args.perArea ?? 32)
+const PER_AREA_HOTELS = Number(args.perAreaHotels ?? 10)
 const PER_NAME_CAP = 3 // branches of one chain kept overall
 
 // Extra food districts fetched by fetch-osm.mjs (beyond the original 12).
 const EXTRA_AREAS = [
-  { id: 'manial', ar: 'المنيل', en: 'El Manial', lat: 30.0205, lng: 31.2264 },
-  { id: 'mokattam', ar: 'المقطم', en: 'Mokattam', lat: 30.0175, lng: 31.3045 },
-  { id: 'sheraton', ar: 'مساكن شيراتون', en: 'Sheraton Heliopolis', lat: 30.1005, lng: 31.3745 },
+  { id: 'manial', ar: 'المنيل', en: 'El Manial', lat: 30.0205, lng: 31.2264, city: 'cairo' },
+  { id: 'mokattam', ar: 'المقطم', en: 'Mokattam', lat: 30.0175, lng: 31.3045, city: 'cairo' },
+  { id: 'sheraton', ar: 'مساكن شيراتون', en: 'Sheraton Heliopolis', lat: 30.1005, lng: 31.3745, city: 'cairo' },
+  // Giza
+  { id: 'haram', ar: 'الهرم والأهرامات', en: 'Haram & Pyramids', lat: 29.9885, lng: 31.158, city: 'giza' },
+  { id: 'giza-nile', ar: 'كورنيش الجيزة', en: 'Giza Corniche', lat: 30.0165, lng: 31.2125, city: 'giza' },
+  // Alexandria (west → east)
+  { id: 'anfoushi', ar: 'الأنفوشي وبحري', en: 'Anfoushi & Bahary', lat: 31.2085, lng: 29.8815, city: 'alex' },
+  { id: 'mansheya', ar: 'محطة الرمل والمنشية', en: 'Raml Station & Mansheya', lat: 31.199, lng: 29.9, city: 'alex' },
+  { id: 'sporting', ar: 'سبورتنج والإبراهيمية', en: 'Sporting & Ibrahimia', lat: 31.212, lng: 29.925, city: 'alex' },
+  { id: 'smouha', ar: 'سموحة', en: 'Smouha', lat: 31.2085, lng: 29.946, city: 'alex' },
+  { id: 'stanley', ar: 'ستانلي', en: 'Stanley', lat: 31.2335, lng: 29.947, city: 'alex' },
+  { id: 'gleem', ar: 'جليم', en: 'Gleem', lat: 31.2415, lng: 29.962, city: 'alex' },
+  { id: 'san-stefano', ar: 'سان ستيفانو', en: 'San Stefano', lat: 31.2465, lng: 29.976, city: 'alex' },
+  { id: 'sidi-bishr', ar: 'سيدي بشر', en: 'Sidi Bishr', lat: 31.257, lng: 29.992, city: 'alex' },
+  { id: 'miami', ar: 'ميامي', en: 'Miami', lat: 31.265, lng: 30.008, city: 'alex' },
+  { id: 'montaza', ar: 'المنتزه', en: 'Montaza', lat: 31.281, lng: 30.022, city: 'alex' },
 ]
-const ALL_AREAS = [...AREAS.map(({ streets, ...a }) => a), ...EXTRA_AREAS]
+// Dokki, Mohandessin, Sheikh Zayed and 6th of October are in Giza governorate.
+const CITY_OF = { dokki: 'giza', mohandessin: 'giza', zayed: 'giza', october: 'giza' }
+const ALL_AREAS = [...AREAS.map(({ streets, ...a }) => ({ ...a, city: CITY_OF[a.id] ?? 'cairo' })), ...EXTRA_AREAS]
+export const CITIES = [
+  { id: 'cairo', ar: 'القاهرة', en: 'Cairo', lat: 30.0444, lng: 31.2357, home: 'downtown' },
+  { id: 'giza', ar: 'الجيزة', en: 'Giza', lat: 30.0131, lng: 31.2089, home: 'dokki' },
+  { id: 'alex', ar: 'الإسكندرية', en: 'Alexandria', lat: 31.2001, lng: 29.9187, home: 'mansheya' },
+]
+const HOTEL_CUISINE = { ar: 'فنادق وإقامة', en: 'Hotels & stays', group: 'stay' }
 
 // ---------------------------------------------------------------- helpers
 const AR = /[؀-ۿ]/
@@ -225,14 +255,48 @@ function phoneOf(t) {
   const p = first(t.phone || t['contact:phone'] || t['contact:mobile'] || t['phone:mobile']).split(/[,/]|\s(?=\+)/)[0]
   return p.replace(/[^\d+ ]/g, '').replace(/\s+/g, ' ').trim()
 }
-function websiteOf(t) {
-  let w = first(t.website || t['contact:website'])
+const normUrl = (v) => {
+  let w = first(v)
   if (!w) return null
+  if (/^@/.test(w)) return null
   if (!/^https?:\/\//i.test(w)) w = `https://${w}`
-  return w
+  try { return new URL(w).href } catch { return null }
 }
-function instagramOf(t) {
-  const v = first(t['contact:instagram'])
+/**
+ * The place's own website (never a social or aggregator URL) and its social links.
+ * Sources: OSM website / contact:website / url, then Wikidata P856 (via enrichment).
+ */
+function websitesOf(t, e = {}) {
+  const socials = {}
+  let website = null
+  for (const raw of [t.website, t['contact:website'], t.url, e.wdWebsite]) {
+    const u = normUrl(raw)
+    if (!u) continue
+    const h = hostOf(u)
+    if (SOCIAL_HOST.test(h)) {
+      const k = /facebook|fb\./.test(h) ? 'facebook' : /instagr/.test(h) ? 'instagram' : /tiktok/.test(h) ? 'tiktok' : /twitter|^x\.com/.test(h) ? 'twitter' : null
+      if (k && !socials[k]) socials[k] = u
+      continue
+    }
+    if (AGGREGATOR_HOST.test(h)) continue
+    website ||= u
+  }
+  const fb = first(t['contact:facebook'] || t.facebook)
+  if (fb && !socials.facebook) socials.facebook = /^https?:/i.test(fb) ? fb : /facebook\.com/i.test(fb) ? `https://${fb.replace(/^\/+/, '')}` : `https://www.facebook.com/${fb.replace(/^@/, '')}`
+  const ig = first(t['contact:instagram'] || t.instagram)
+  if (ig && !socials.instagram) {
+    const m = ig.match(/instagram\.com\/([A-Za-z0-9_.]+)/i) || ig.match(/^@?([A-Za-z0-9_.]+)$/)
+    if (m) socials.instagram = `https://www.instagram.com/${m[1].replace(/\.$/, '')}`
+  }
+  const tw = first(t['contact:twitter'])
+  if (tw && !socials.twitter) { const m = tw.match(/(?:twitter|x)\.com\/([A-Za-z0-9_]+)/i) || tw.match(/^@?([A-Za-z0-9_]+)$/); if (m) socials.twitter = `https://x.com/${m[1]}` }
+  const tt = first(t['contact:tiktok'])
+  if (tt && !socials.tiktok) { const m = tt.match(/tiktok\.com\/@?([A-Za-z0-9_.]+)/i) || tt.match(/^@?([A-Za-z0-9_.]+)$/); if (m) socials.tiktok = `https://www.tiktok.com/@${m[1]}` }
+  for (const [k, v] of Object.entries(socials)) if (!/^https:\/\/[^\s]+$/.test(v)) delete socials[k]
+  return { website, socials }
+}
+function instagramOf(t, socials = {}) {
+  const v = socials.instagram || first(t['contact:instagram'])
   if (!v) return ''
   const m = v.match(/instagram\.com\/([A-Za-z0-9_.]+)/i) || v.match(/^@?([A-Za-z0-9_.]+)$/)
   return m ? `@${m[1].replace(/\.$/, '')}` : ''
@@ -302,67 +366,189 @@ const LEVELS = { cafe: [2, 3], egyptian: [1, 2], levant: [2, 3], grill: [2, 3], 
 
 // ---------------------------------------------------------------- main
 const src = JSON.parse(readFileSync('data/osm-places.json', 'utf8'))
+const enr = existsSync('data/enrichment.json') ? JSON.parse(readFileSync('data/enrichment.json', 'utf8')) : { places: {}, brands: {} }
 const near = streetIndex(src.streets)
-const dropped = { nameless: 0, closed: 0, nonFood: 0, outside: 0, duplicate: 0, chainCap: 0, areaCap: 0, total: 0 }
+const dropped = { nameless: 0, closed: 0, nonFood: 0, outside: 0, duplicate: 0, chain: 0, chainCap: 0, areaCap: 0, total: 0 }
+const droppedChains = {}
 
 const CLOSED = /\b(closed|disused|abandoned|permanently)\b|مغلق|مقفول|اتقفل/i
 const NON_FOOD = /^(food court|قاعة الطعام)$|playstation|بلاي ستيشن|\b(supermarket|market|pharmacy|kiosk|grocery|butcher|hotel|club|bank|atm|school|mosque|church|office|company)\b|سوبر ?ماركت|صيدلية|بقالة|جزارة|كشك/i
+const NON_HOTEL = /\b(apartment|apartments|flat|furnished|residence club|real estate|clinic|hospital|sweets|cafe|café|restaurant|pastry)\b|شقق مفروشة|شقة|حلويات|مطعم|كافيه/i
+// personal/vague names some mappers put on tourism=* points
+const JUNK_STAY = /^(home|work|hotel|house|my home|المنزل|الشغل|البيت|منزل.*|فندق)$|'s home$/i
+const STAY_WORD = /hostel|hotel|inn\b|house|villa|lodge|suites|resort|pension|b&b|bed and breakfast|فندق|هوستل|نزل|بنسيون|استراحة|فيلا/i
+const FOOD_COURT = /^(food court|قاعة الطعام|فود كورت)$/i
+const STAY = new Set(['hotel', 'guest_house', 'hostel'])
+// default/platform favicons that are not the place's logo
+const GENERIC_ICON = /pfavico\.ico|pwa-app\/logo-default|gotoeat\.net\/public\/media|wordpress\.com\/i\/webclip|\/wix-logo|squarespace-cdn\.com\/universal\/default-favicon/i
+
+const brandForeign = (t) => {
+  for (const q of [t['brand:wikidata'], t['operator:wikidata']].filter(Boolean).flatMap((v) => v.split(';').map((x) => x.trim()))) {
+    const b = enr.brands?.[q]
+    if (b?.foreign) return b.label
+  }
+  return null
+}
 
 let cands = []
 for (const p of src.places) {
   const t = p.tags
+  const hotel = STAY.has(t.tourism)
   if (!(t.name || t['name:ar'] || t['name:en'] || t.brand)) { dropped.nameless++; continue }
   if (Object.keys(t).some((k) => /^(disused|was|abandoned|demolished|closed)(:|$)/.test(k)) || CLOSED.test(`${t.name ?? ''} ${t['name:en'] ?? ''}`) || t.opening_hours === 'closed' || t.opening_hours === 'off') { dropped.closed++; continue }
   const nm = names(t)
-  if (NON_FOOD.test(`${nm.en} ${nm.ar}`) && !t.cuisine) { dropped.nonFood++; continue }
+  if (!hotel && [nm.en, nm.ar].some((x) => NON_FOOD.test(x)) && !t.cuisine) { dropped.nonFood++; continue }
+  if (!hotel && [nm.en, nm.ar].some((x) => FOOD_COURT.test(x))) { dropped.nonFood++; continue }
+  if (hotel && (NON_HOTEL.test(`${nm.en} ${nm.ar}`) || JUNK_STAY.test(nm.en) || JUNK_STAY.test(nm.ar) || (!STAY_WORD.test(`${nm.en} ${nm.ar}`) && (t.tourism !== 'hotel' || !(t.stars || t.website || t['contact:website'] || t.phone || t['contact:phone'] || t.wikidata))))) { dropped.nonFood++; continue }
   if (nm.ar.length < 2 || /^\d+$/.test(nm.en)) { dropped.nameless++; continue }
+  if (!hotel) {
+    // Egyptian places only: international food/coffee chains are out (hotels may be international chains)
+    const chain = chainOf(nm.en, nm.ar, t.name, t.brand, t['brand:en'], t['name:en']) ?? brandForeign(t)
+    if (chain) { dropped.chain++; droppedChains[chain] = (droppedChains[chain] ?? 0) + 1; continue }
+  }
   const pos = { lat: p.lat, lng: p.lng }
   // area = nearest centre among the fetch boxes containing the point (so e.g. Cairo
   // Festival City stays in New Cairo although Nasr City's centre is closer), else nearest overall
   const inside = new Set(src.boxes.filter(([, a, b, c, d]) => p.lng >= a && p.lng <= c && p.lat >= b && p.lat <= d).map(([id]) => id.replace(/-[nsew]$/, '')))
-  let area = ALL_AREAS[0], best = Infinity
-  for (const a of ALL_AREAS) { const d = km(pos, a); if ((!inside.size || inside.has(a.id)) && d < best) { best = d; area = a } }
+  const pool = ALL_AREAS.some((a) => inside.has(a.id)) ? ALL_AREAS.filter((a) => inside.has(a.id)) : ALL_AREAS
+  let area = pool[0], best = Infinity
+  for (const a of pool) { const d = km(pos, a); if (d < best) { best = d; area = a } }
   if (best > 9) { dropped.outside++; continue }
+  const e = enr.places?.[`${p.type}/${p.id}`] ?? {}
   const hasAddr = Boolean(t['addr:street'] || t['addr:full'] || t['addr:housenumber'])
-  const phone = phoneOf(t), website = websiteOf(t)
-  const realCount = [t.cuisine, t.opening_hours, phone, website, hasAddr].filter(Boolean).length
-  const score = realCount * 2 + (t['name:ar'] && t['name:en'] ? 1.5 : 0) + (t.brand ? 0.5 : 0) + (t.amenity === 'restaurant' || t.amenity === 'cafe' ? 0.5 : 0) + Object.keys(t).length * 0.05
-  cands.push({ p, t, nm, area, dist: best, phone, website, hasAddr, realCount, score, key: normName(nm.en) || normName(nm.ar), keyAr: normName(nm.ar) })
+  const phone = phoneOf(t), web = websitesOf(t, e)
+  const realCount = [t.cuisine, t.opening_hours, phone, web.website, hasAddr].filter(Boolean).length
+  const media = (e.photos?.length ? 2 : 0) + (e.logo && !GENERIC_ICON.test(e.logo.url) ? 1 : 0) + (e.menu ? 1 : 0)
+  const score = realCount * 2 + media + (t['name:ar'] && t['name:en'] ? 1.5 : 0) + (t.brand ? 0.5 : 0) + (t.amenity === 'restaurant' || t.amenity === 'cafe' ? 0.5 : 0) + Object.keys(t).length * 0.05 +
+    (hotel ? (t.tourism === 'hotel' ? 2 : 0) + (t.stars ? 1.5 : 0) + (t.wikidata ? 1 : 0) : 0)
+  // chain key for the branch cap: brand, else the name before " - Branch"
+  const chainKey = normName(t['brand:en'] || t.brand || '') || normName(nm.en.split(/\s[-–|(]\s?/)[0]) || normName(nm.ar)
+  cands.push({ p, t, e, nm, area, hotel, dist: best, phone, ...web, hasAddr, realCount, score, key: normName(nm.en) || normName(nm.ar), keyAr: normName(nm.ar), chainKey })
 }
 
 // duplicates: same name within 150 m (node + building way, or double-mapped)
 cands.sort((a, b) => b.score - a.score)
 const kept = []
 for (const c of cands) {
-  if (kept.some((k) => (k.key === c.key || k.keyAr === c.keyAr) && km(k.p, c.p) < 0.15)) { dropped.duplicate++; continue }
+  if (kept.some((k) => k.hotel === c.hotel && (k.key === c.key || k.keyAr === c.keyAr) && km(k.p, c.p) < 0.15)) { dropped.duplicate++; continue }
   kept.push(c)
 }
 cands = kept
 
-// quality-first selection with per-area and per-chain caps
-const perArea = {}, perName = {}, perNameArea = {}
-const chosen = []
-for (const c of cands) {
-  if (chosen.length >= MAX) break
-  const nk = c.key, nak = `${nk}|${c.area.id}`
-  if ((perName[nk] ?? 0) >= PER_NAME_CAP || perNameArea[nak]) { dropped.chainCap++; continue }
-  if ((perArea[c.area.id] ?? 0) >= PER_AREA_CAP) { dropped.areaCap++; continue }
-  perName[nk] = (perName[nk] ?? 0) + 1
-  perNameArea[nak] = 1
-  perArea[c.area.id] = (perArea[c.area.id] ?? 0) + 1
-  chosen.push(c)
+// quality-first selection with per-area and per-chain caps (food and hotels separately)
+function select(list, max, perAreaCap) {
+  const perArea = {}, perName = {}, perNameArea = {}
+  const out = []
+  for (const c of list) {
+    if (out.length >= max) break
+    const nk = c.chainKey, nak = `${nk}|${c.area.id}`
+    if ((perName[nk] ?? 0) >= PER_NAME_CAP || perNameArea[nak]) { dropped.chainCap++; continue }
+    if ((perArea[c.area.id] ?? 0) >= perAreaCap) { dropped.areaCap++; continue }
+    perName[nk] = (perName[nk] ?? 0) + 1
+    perNameArea[nak] = 1
+    perArea[c.area.id] = (perArea[c.area.id] ?? 0) + 1
+    out.push(c)
+  }
+  return out
 }
+const chosen = [...select(cands.filter((c) => !c.hotel), MAX, PER_AREA_CAP), ...select(cands.filter((c) => c.hotel), MAX_HOTELS, PER_AREA_HOTELS)]
 dropped.total = src.places.length - chosen.length
 const candPerArea = cands.reduce((m, c) => ((m[c.area.id] = (m[c.area.id] ?? 0) + 1), m), {})
 
 // ---------------------------------------------------------------- records
 const slugs = new Set()
+const HOTEL_GALLERY = ['venue-exterior-1', 'venue-exterior-2', 'venue-exterior-3', 'venue-exterior-4', 'venue-nile-1', 'venue-nile-2', 'venue-rooftop-1', 'venue-rooftop-2', 'venue-outdoor-1']
+const intOrNull = (v) => { const n = parseInt(String(v ?? '').replace(/[^\d]/g, ''), 10); return Number.isFinite(n) && n > 0 && n < 5000 ? n : null }
+const starsOf = (v) => { const n = parseFloat(String(v ?? '').replace(',', '.')); return Number.isFinite(n) && n >= 1 && n <= 7 ? Math.round(n * 2) / 2 : null }
+
+function commonFields(c) {
+  const { p, t, e, nm, area } = c
+  const id = `osm-${p.type[0]}${p.id}`
+  let slug = asciiSlug(nm.en) || asciiSlug(nm.ar) || 'place'
+  if (slugs.has(slug)) slug = `${slug}-${area.id}`
+  if (slugs.has(slug)) slug = `${slug}-${p.id}`
+  slugs.add(slug)
+  const logo = e.logo && !GENERIC_ICON.test(e.logo.url) ? e.logo : null
+  const photos = (e.photos ?? []).map(({ url, page, author, license, licenseUrl }) => ({ url, page, author: author || null, license, licenseUrl: licenseUrl || null }))
+  const menuUrl = e.menu && !AGGREGATOR_HOST.test(hostOf(e.menu.url)) && !SOCIAL_HOST.test(hostOf(e.menu.url)) ? e.menu : null
+  return {
+    id, slug, ar: nm.ar, en: nm.en, area: area.id, city: area.city,
+    ...(() => { const a = addressOf({ ...t, __lat: p.lat, __lng: p.lng }, area, near); return { addressAr: a.addressAr, addressEn: a.addressEn, addressSource: a.addressSource } })(),
+    lat: +p.lat.toFixed(6), lng: +p.lng.toFixed(6),
+    phone: c.phone,
+    instagram: instagramOf(t, c.socials),
+    website: c.website,
+    socials: c.socials,
+    email: first(t.email || t['contact:email']).match(/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i) ? first(t.email || t['contact:email']) : null,
+    logo: logo ? { url: logo.url, source: logo.source, ...(logo.page ? { page: logo.page, license: logo.license, author: logo.author ?? null } : {}) } : null,
+    photos,
+    menuUrl: menuUrl ? menuUrl.url : null,
+    menuUrlSource: menuUrl ? (menuUrl.source === 'osm' ? 'osm' : 'website') : null,
+    wikidata: t.wikidata ?? null,
+    brand: clean(t.brand) || null,
+    lastEdited: (t.check_date || p.timestamp || '').slice(0, 4) || null,
+    source: { kind: 'osm', type: p.type, id: p.id, url: `https://www.openstreetmap.org/${p.type}/${p.id}` },
+  }
+}
+
 const restaurants = chosen.map((c) => {
   const { p, t, nm, area } = c
-  const id = `osm-${p.type[0]}${p.id}`
+  const base = commonFields(c)
+  const id = base.id
   setSeed(hash(id)) // per-place deterministic sample data
-  const { cuisine, from: cuisineFrom } = cuisineOf(t, nm)
 
+  if (c.hotel) {
+    const parsed = parseOpeningHours(t.opening_hours)
+    const stars = starsOf(t.stars)
+    const amen = new Set()
+    if (YES(t.internet_access)) amen.add('wifi')
+    if (/^(yes|limited)$/.test(t.wheelchair ?? '')) amen.add('wheelchair')
+    if (YES(t.outdoor_seating)) amen.add('outdoor')
+    const amenitiesReal = [...amen]
+    const cover = (c.e.photos?.length ? null : null) ?? pick(HOTEL_GALLERY)
+    const price = stars ? Math.min(4, Math.max(1, Math.round(stars) - 1)) : int(2, 3)
+    return {
+      ...base,
+      kind: 'hotel',
+      cuisine: 'hotel',
+      price,
+      avg: 0,
+      hours: parsed ?? Array.from({ length: 7 }, () => [0, 1440]),
+      rating: Math.round(between(3.7, 4.8) * 10) / 10,
+      ratingCount: int(15, 600),
+      google: null,
+      googleCount: null,
+      visits: Math.round(Math.pow(rnd(), 2.2) * 3000) + 50,
+      moods: ['family', 'date', 'celebrate'],
+      amenities: amenitiesReal,
+      delivery: null,
+      cover,
+      gallery: [...new Set([cover, ...shuffle(HOTEL_GALLERY).slice(0, 3)])],
+      descAr: t.tourism === 'hostel' ? 'هوستل — إقامة اقتصادية.' : t.tourism === 'guest_house' ? 'بيت ضيافة — إقامة صغيرة.' : stars ? `فندق ${stars} نجوم في ${area.ar}.` : `فندق في ${area.ar}.`,
+      descEn: t.tourism === 'hostel' ? 'Hostel — budget stay.' : t.tourism === 'guest_house' ? 'Guest house — a small stay.' : stars ? `${stars}-star hotel in ${area.en}.` : `Hotel in ${area.en}.`,
+      since: 0,
+      isNew: false,
+      offers: [],
+      busy: Array.from({ length: 24 }, () => 0),
+      reviews: [],
+      menu: [],
+      stars,
+      rooms: intOrNull(t.rooms),
+      stayType: t.tourism,
+      osmType: `tourism:${t.tourism}`,
+      osmCuisine: null,
+      cuisineSource: 'osm',
+      hoursSource: parsed ? 'osm' : 'estimated',
+      openingHoursRaw: t.opening_hours ?? null,
+      amenitiesReal,
+      takeaway: null,
+      deliveryReal: null,
+      verified: [t.stars, t.opening_hours, c.phone, c.website, c.hasAddr, t.rooms].filter(Boolean).length >= 3,
+      sample: { menu: false, ratings: true, offers: false, reviews: false, photos: !base.photos.length, price: true, busy: true, moods: true, description: false, since: true, amenities: false, delivery: false },
+    }
+  }
+
+  const { cuisine, from: cuisineFrom } = cuisineOf(t, nm)
   // hours
   const parsed = parseOpeningHours(t.opening_hours)
   let hours = parsed
@@ -384,7 +570,7 @@ const restaurants = chosen.map((c) => {
     const hit = chance(odds[cuisine] ?? odds._)
     if (hit && !denied.has(k) && !['outdoor', 'wheelchair'].includes(k)) amen.add(k)
   }
-  const riverside = ['zamalek', 'garden-city', 'maadi', 'manial'].includes(area.id)
+  const riverside = ['zamalek', 'garden-city', 'maadi', 'manial', 'giza-nile'].includes(area.id)
   if (riverside && chance(0.15)) amen.add('nile-view')
   if (chance(0.08)) amen.add('rooftop')
   if (!['shisha', 'dessert', 'bakery'].includes(cuisine) && t.amenity !== 'fast_food' && chance(0.85)) amen.add('reservations')
@@ -414,23 +600,10 @@ const restaurants = chosen.map((c) => {
   const rating = Math.round(between(3.6, 4.9) * 10) / 10
   const reviews = shuffle(REVIEW_POOL).slice(0, 4).map(([text, stars], i) => ({ name: REVIEWERS[(hash(id) + i * 3) % REVIEWERS.length], text, stars: Math.min(5, Math.max(2, stars + (rating < 4 && i === 0 ? -1 : 0))), daysAgo: int(1, 90) }))
 
-  let slug = asciiSlug(nm.en) || asciiSlug(nm.ar) || 'place'
-  if (slugs.has(slug)) slug = `${slug}-${area.id}`
-  if (slugs.has(slug)) slug = `${slug}-${p.id}`
-  slugs.add(slug)
-
-  const start = (t.check_date || p.timestamp || '').slice(0, 4)
-  const verified = c.realCount >= 3
   return {
-    id,
-    slug,
-    ar: nm.ar,
-    en: nm.en,
+    ...base,
+    kind: t.amenity === 'cafe' ? 'cafe' : 'restaurant',
     cuisine,
-    area: area.id,
-    ...(() => { const a = addressOf({ ...t, __lat: p.lat, __lng: p.lng }, area, near); return { addressAr: a.addressAr, addressEn: a.addressEn, _addr: a.addressSource } })(),
-    lat: +p.lat.toFixed(6),
-    lng: +p.lng.toFixed(6),
     price,
     avg,
     hours,
@@ -448,15 +621,10 @@ const restaurants = chosen.map((c) => {
     descEn: DESC[cuisine][1],
     since: int(2005, 2024),
     isNew: false,
-    phone: c.phone,
-    instagram: instagramOf(t),
     offers: chance(0.35) ? Array.from({ length: chance(0.25) ? 2 : 1 }, (_, i) => makeOffer(id, i)) : [],
     busy: popularTimes(cuisine),
     reviews,
     menu,
-    // ---- added fields (real-data provenance)
-    website: c.website,
-    brand: clean(t.brand) || null,
     osmType: t.amenity ?? `shop:${t.shop}`,
     osmCuisine: t.cuisine ?? null,
     cuisineSource: cuisineFrom,
@@ -465,28 +633,28 @@ const restaurants = chosen.map((c) => {
     amenitiesReal: real,
     takeaway: YES(t.takeaway) ? true : NO(t.takeaway) ? false : null,
     deliveryReal: delivReal,
-    verified,
-    lastEdited: start || null,
-    source: { kind: 'osm', type: p.type, id: p.id, url: `https://www.openstreetmap.org/${p.type}/${p.id}` },
-    sample: { menu: true, ratings: true, offers: true, reviews: true, photos: true, price: true, busy: true, moods: true, description: true, since: true, amenities: real.length !== amenities.length, delivery: delivery !== null },
+    verified: c.realCount >= 3,
+    sample: { menu: true, ratings: true, offers: true, reviews: true, photos: !base.photos.length, price: true, busy: true, moods: true, description: true, since: true, amenities: real.length !== amenities.length, delivery: delivery !== null },
   }
 })
 
-// addressSource as a real field (kept after the core fields for readability)
-for (const r of restaurants) { r.addressSource = r._addr; delete r._addr }
-restaurants.sort((a, b) => a.area.localeCompare(b.area) || Number(b.verified) - Number(a.verified) || a.en.localeCompare(b.en))
+const CITY_ORDER = Object.fromEntries(CITIES.map((c, i) => [c.id, i]))
+restaurants.sort((a, b) => CITY_ORDER[a.city] - CITY_ORDER[b.city] || a.area.localeCompare(b.area) || Number(b.verified) - Number(a.verified) || a.en.localeCompare(b.en))
 
 const usedAreas = new Set(restaurants.map((r) => r.area))
 const areas = ALL_AREAS.filter((a, i) => i < AREAS.length || usedAreas.has(a.id))
 writeFileSync(
   'data/restaurants.json',
   JSON.stringify({
-    attribution: { text: 'Restaurant data © OpenStreetMap contributors (ODbL)', url: 'https://www.openstreetmap.org/copyright', license: 'ODbL-1.0', fetchedAt: src.fetchedAt },
+    attribution: { text: 'Place data © OpenStreetMap contributors (ODbL)', url: 'https://www.openstreetmap.org/copyright', license: 'ODbL-1.0', fetchedAt: src.fetchedAt, enrichedAt: enr.fetchedAt ?? null },
+    cities: CITIES,
     areas,
-    cuisines: CUISINES,
+    cuisines: { ...CUISINES, hotel: HOTEL_CUISINE },
     restaurants,
   }),
 )
-console.log(`${src.places.length} OSM places → ${cands.length} candidates after dedupe → ${restaurants.length} restaurants`)
+const by = (f) => restaurants.reduce((m, r) => ((m[f(r)] = (m[f(r)] ?? 0) + 1), m), {})
+console.log(`${src.places.length} OSM places → ${cands.length} candidates after dedupe → ${restaurants.length} places`, by((r) => `${r.city}/${r.kind}`))
 console.log('dropped:', dropped)
+console.log('dropped chains:', droppedChains)
 console.log('candidates per area:', candPerArea)

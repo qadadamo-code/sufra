@@ -99,3 +99,56 @@
   border: 2px solid var(--card);
   box-shadow: 0 0 0 6px color-mix(in srgb, var(--sf-brass) 25%, transparent);
 }
+
+/* ── MapLibre (OpenFreeMap) ── */
+.sf-map {
+  --sf-hotel: #7a4e9c;
+}
+[data-theme="dark"] .sf-map {
+  --sf-hotel: #b58ad6;
+}
+.sf-map .maplibregl-map {
+  font-family: var(--font-sans);
+  background: var(--sf-land);
+}
+.sf-ml-marker {
+  width: 0;
+  height: 0;
+  overflow: visible;
+}
+.sf-ml-marker:focus-within .sf-pin,
+.sf-ml-marker:focus-within .sf-cluster {
+  outline: 3px solid var(--sf-brass);
+  outline-offset: 2px;
+  border-radius: 999px;
+}
+.sf-pin.is-closed {
+  opacity: 0.85;
+}
+.sf-map .maplibregl-ctrl-attrib {
+  font-size: 10px;
+  background: color-mix(in srgb, var(--card) 88%, transparent);
+  color: var(--muted-foreground);
+  border-radius: 8px 8px 0 0;
+  padding: 1px 6px;
+  margin: 0 !important;
+}
+.sf-map .maplibregl-ctrl-attrib a {
+  color: var(--sf-primary);
+}
+.sf-map .maplibregl-ctrl-attrib-button {
+  display: none;
+}
+/* cooperative-gestures hint in the Sufra palette and font, both directions */
+.sf-map .maplibregl-cooperative-gesture-screen {
+  background: rgb(0 0 0 / 0.42);
+  color: #fff;
+  font: 600 15px/1.5 var(--font-sans);
+  padding: 24px;
+  text-align: center;
+  direction: inherit;
+}
+.sf-cluster.sf-cluster-hotel {
+  background: var(--sf-hotel);
+  color: #fff;
+}

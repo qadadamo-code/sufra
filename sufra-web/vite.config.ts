@@ -91,5 +91,5 @@ export default defineConfig({
   plugins: [react(), tailwindcss(), mediaManifest(), devApi()],
   define: { "import.meta.env.VITE_HAS_API": JSON.stringify(hasApi ? "1" : "") },
   resolve: { alias: { "@": path.join(root, "src") } },
-  build: { outDir: "dist", assetsDir: "assets", chunkSizeWarningLimit: 1500 },
+  build: { outDir: "dist", assetsDir: "assets", chunkSizeWarningLimit: 2500 /* data chunk (~2 MB raw, ~280 KB gzip) and the lazy MapLibre chunk */ },
 });

@@ -1,7 +1,8 @@
 /**
  * The one map component the pages use.
- *  - VITE_GOOGLE_MAPS_KEY set → Google Maps; otherwise Leaflet + OpenStreetMap tiles.
- *  - Tiles/Google unreachable (offline, blocked host, static preview) → the stylised offline SVG map, automatically.
+ *  - MapLibre GL + OpenFreeMap vector tiles (keyless, free). No Google key is needed or used: Google Maps appears
+ *    only as keyless links / a click-to-load embed on place pages (see GoogleMapEmbed).
+ *  - No WebGL / tiles unreachable (offline, blocked host, static preview) → the stylised offline SVG map, automatically.
  *  - Cooperative gestures everywhere: the page always scrolls; two fingers / Ctrl+wheel move the map, or tap
  *    "حرّك الخريطة" on a phone to drag with one finger.
  *  - Controls are React buttons positioned with logical (start/end) insets, so they are RTL-safe.
@@ -9,7 +10,6 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Hand, LocateFixed, Maximize2, Minus, Plus } from "lucide-react";
 import { CairoMap } from "@/components/sufra/CairoMap";
-import { hasGoogleKey } from "@/lib/google";
 import type { LatLng } from "@/lib/geo";
 import { useLang } from "@/lib/i18n";
 import { useHome } from "@/lib/store";
@@ -21,8 +21,8 @@ import "./map.css";
 
 export type { MapPoint } from "./types";
 
-const LeafletEngine = lazy(() => import("./LeafletEngine"));
-const GoogleEngine = lazy(() => import("./GoogleEngine"));
+// The Leaflet and Google engines are kept in the repo but not used (Google would need a key + billing).
+const MapLibreEngine = lazy(() => import("./MapLibreEngine"));
 
 /** Once tiles failed in this tab, don't retry on every page (no repeated network errors). */
 let tilesBroken = (() => {
@@ -67,7 +67,17 @@ export function SufraMap({
   }, []);
   useEffect(() => () => window.clearTimeout(hintTimer.current), []);
 
-  const labels = useMemo(() => ({ cluster: (n: number) => L(`${n} أماكن — كبّر`, `${n} places — zoom in`), you: L("إنت هنا", "You are here"), home: L("نقطة البداية", "Your starting point") }), [L]);
+  const labels = useMemo(
+    () => ({
+      cluster: (n: number) => L(`${n} أماكن — كبّر`, `${n} places — zoom in`),
+      you: L("إنت هنا", "You are here"),
+      home: L("نقطة البداية", "Your starting point"),
+      coopWheel: L("استخدم Ctrl مع العجلة للتكبير", "Use Ctrl + scroll to zoom the map"),
+      coopWheelMac: L("استخدم ⌘ مع العجلة للتكبير", "Use ⌘ + scroll to zoom the map"),
+      coopTouch: L("استخدم صباعين لتحريك الخريطة — أو دوس ✋", "Use two fingers to move the map — or tap ✋"),
+    }),
+    [L],
+  );
   const onFail = useCallback(() => {
     tilesBroken = true;
     setFailed(true);
@@ -92,7 +102,6 @@ export function SufraMap({
     );
   }
 
-  const Engine = hasGoogleKey ? GoogleEngine : LeafletEngine;
   const btn = "grid size-10 place-items-center rounded-full border bg-card text-foreground shadow-sm hover:bg-surface-2 aria-pressed:bg-primary aria-pressed:text-primary-foreground";
   const mac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
   const recentre = userDot ?? originPt ?? props.center;
@@ -105,7 +114,7 @@ export function SufraMap({
       aria-label={props.ariaLabel ?? L("خريطة — صباعين أو Ctrl مع العجلة للتحريك والتكبير", "Map — two fingers or Ctrl + wheel to move and zoom")}
     >
       <Suspense fallback={null}>
-        <Engine ref={engine} {...props} user={userDot} origin={originPt} touchDrag={touchDrag} dark={dark} rtl={dir === "rtl"} labels={labels} onReady={onReady} onFail={onFail} onHint={onHint} />
+        <MapLibreEngine key={`${dark ? "d" : "l"}-${lang}`} ref={engine} {...props} user={userDot} origin={originPt} touchDrag={touchDrag} dark={dark} rtl={dir === "rtl"} lang={lang} labels={labels} onReady={onReady} onFail={onFail} onHint={onHint} />
       </Suspense>
       {!ready ? <div className="pointer-events-none absolute inset-0 grid place-items-center text-sm text-muted-foreground paper-grain">{L("بنحمّل الخريطة…", "Loading map…")}</div> : null}
 
@@ -133,7 +142,7 @@ export function SufraMap({
             <Maximize2 className="size-4" aria-hidden />
           </button>
         ) : null}
-        {coarse && !hasGoogleKey ? (
+        {coarse ? (
           <button type="button" className={btn} aria-pressed={touchDrag} aria-label={touchDrag ? L("وقّف تحريك الخريطة", "Stop moving the map") : L("حرّك الخريطة بصباع واحد", "Move the map with one finger")} onClick={() => setTouchDrag((v) => !v)}>
             <Hand className="size-4" aria-hidden />
           </button>
@@ -151,10 +160,11 @@ export function SufraMap({
           <span className="inline-flex items-center gap-1"><i className="size-2 rounded-full bg-primary" />{L("مفتوح", "Open")}</span>
           <span className="inline-flex items-center gap-1"><i className="size-2 rounded-full bg-[var(--sf-muted)]" />{L("مقفول", "Closed")}</span>
           <span className="inline-flex items-center gap-1"><i className="size-2 rounded-full bg-brass" />{L("عرض", "Offer")}</span>
+          {props.points?.some((p) => p.kind === "hotel") ? <span className="inline-flex items-center gap-1"><i className="size-2 rounded-full bg-[var(--sf-hotel)]" />{L("فندق", "Hotel")}</span> : null}
           {userDot ? <span className="inline-flex items-center gap-1"><i className="size-2 rounded-full bg-[#2f80ed]" />{L("إنت", "You")}</span> : null}
         </div>
       ) : null}
-      <span className="sr-only" lang={lang}>{hasGoogleKey ? "Google Maps" : "OpenStreetMap"}</span>
+      <span className="sr-only" lang="en">OpenFreeMap · OpenStreetMap</span>
     </div>
   );
 }

@@ -37,7 +37,8 @@ describe("parseIntent", () => {
     const it = parseIntent("عايز مكان زي كشري ابو طارق");
     expect(it.likeId).toBeTruthy();
     expect(byId[it.likeId!].en.toLowerCase()).toContain("koshary");
-    expect(parseIntent("something like Costa").likeId).toBe(findByName("Costa")?.id);
+    expect(findByName("Cilantro")).toBeTruthy();
+    expect(parseIntent("something like Cilantro").likeId).toBe(findByName("Cilantro")?.id);
   });
 });
 

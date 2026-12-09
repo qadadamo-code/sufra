@@ -65,8 +65,10 @@ export function nearestArea(p: LatLng): Area {
   return best;
 }
 
-/** Greater Cairo, roughly — outside it the distances still work but we say so. */
-export const inCairo = (p: LatLng) => haversineKm(p, { lat: 30.045, lng: 31.235 }) < 60;
+/** Covered cities (Greater Cairo + Giza, Alexandria), roughly — outside them the distances still work but we say so. */
+export const inCoverage = (p: LatLng) => haversineKm(p, { lat: 30.045, lng: 31.235 }) < 60 || haversineKm(p, { lat: 31.22, lng: 29.95 }) < 40;
+/** @deprecated use inCoverage */
+export const inCairo = inCoverage;
 
 /* ───────────── reverse geocoding (Photon, OSM-based, free, no key) ───────────── */
 type PhotonProps = { name?: string; street?: string; housenumber?: string; district?: string; locality?: string; suburb?: string; city?: string; county?: string; state?: string };

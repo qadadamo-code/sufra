@@ -2,6 +2,7 @@
 // (the shape gen-data.mjs produces) plus the real-data provenance fields.
 // Usage: node scripts/validate-data.mjs [path]   — exits 1 on any error.
 import { readFileSync, existsSync } from 'node:fs'
+import { chainOf } from './chains.mjs'
 
 const file = process.argv[2] ?? 'data/restaurants.json'
 const data = JSON.parse(readFileSync(file, 'utf8'))
@@ -13,8 +14,15 @@ const AMENITIES = ['wifi', 'outlets', 'quiet', 'parking', 'outdoor', 'kids', 'wh
 const MOODS = ['work', 'eat', 'drinks', 'friends', 'family', 'date', 'celebrate', 'quick', 'late', 'breakfast']
 const OFFER_KINDS = ['percent', 'happy-hour', 'free-delivery', 'first-visit', 'plus', 'bogo', 'group']
 const TAGS = ['veg', 'spicy', 'new', 'best', 'share']
-// Greater Cairo incl. 6th of October / Sheikh Zayed / New Cairo
-const BOUNDS = { minLat: 29.85, maxLat: 30.25, minLng: 30.8, maxLng: 31.7 }
+// per city (Greater Cairo incl. 6th of October / Sheikh Zayed / New Cairo; Giza; Alexandria)
+const CITY_BOUNDS = {
+  cairo: { minLat: 29.85, maxLat: 30.25, minLng: 31.1, maxLng: 31.7 },
+  giza: { minLat: 29.85, maxLat: 30.15, minLng: 30.8, maxLng: 31.25 },
+  alex: { minLat: 31.1, maxLat: 31.35, minLng: 29.75, maxLng: 30.1 },
+}
+const BOUNDS = { minLat: 29.85, maxLat: 31.35, minLng: 29.75, maxLng: 31.7 }
+const KINDS = ['restaurant', 'cafe', 'hotel']
+const LICENSE_OK = /^(cc0|cc[- ]by(?:[- ]sa)?(?:[- ]\d\.\d)?(?:[- ][a-z]{2,3})?|public domain|pd(?:[- ].*)?|attribution)$/i
 
 const isStr = (v) => typeof v === 'string'
 const isNum = (v) => typeof v === 'number' && Number.isFinite(v)
@@ -25,8 +33,12 @@ if (!Array.isArray(data.areas) || !data.cuisines || !Array.isArray(data.restaura
   process.exit(1)
 }
 const areaIds = new Set(data.areas.map((a) => a.id))
+const areaCity = Object.fromEntries(data.areas.map((a) => [a.id, a.city]))
+const cityIds = new Set((data.cities ?? []).map((c) => c.id))
+for (const c of data.cities ?? []) if (!isStr(c.id) || !isStr(c.ar) || !isStr(c.en) || !isNum(c.lat) || !isNum(c.lng) || !areaIds.has(c.home)) err(c, 'bad city')
+for (const a of data.areas) if (data.cities && !cityIds.has(a.city)) err(a, `area without a known city: ${a.city}`)
 for (const a of data.areas) if (!isStr(a.id) || !isStr(a.ar) || !isStr(a.en) || !isNum(a.lat) || !isNum(a.lng)) err(a, 'bad area')
-for (const [k, c] of Object.entries(data.cuisines)) if (!isStr(c.ar) || !isStr(c.en) || !['eastern', 'western', 'asian', 'sweets', 'drinks'].includes(c.group)) err({ id: k }, 'bad cuisine')
+for (const [k, c] of Object.entries(data.cuisines)) if (!isStr(c.ar) || !isStr(c.en) || !['eastern', 'western', 'asian', 'sweets', 'drinks', 'stay'].includes(c.group)) err({ id: k }, 'bad cuisine')
 
 const ids = new Set(), slugs = new Set(), itemIds = new Set()
 for (const r of data.restaurants) {
@@ -38,7 +50,17 @@ for (const r of data.restaurants) {
   if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(r.slug)) err(r, `slug not ascii-kebab: ${r.slug}`)
   if (!data.cuisines[r.cuisine]) err(r, `unknown cuisine ${r.cuisine}`)
   if (!areaIds.has(r.area)) err(r, `unknown area ${r.area}`)
-  if (!isNum(r.lat) || !isNum(r.lng) || r.lat < BOUNDS.minLat || r.lat > BOUNDS.maxLat || r.lng < BOUNDS.minLng || r.lng > BOUNDS.maxLng) err(r, `lat/lng outside Greater Cairo: ${r.lat},${r.lng}`)
+  if (!isNum(r.lat) || !isNum(r.lng) || r.lat < BOUNDS.minLat || r.lat > BOUNDS.maxLat || r.lng < BOUNDS.minLng || r.lng > BOUNDS.maxLng) err(r, `lat/lng outside Cairo/Giza/Alexandria: ${r.lat},${r.lng}`)
+  const hotel = r.kind === 'hotel'
+  if (r.kind !== undefined && !KINDS.includes(r.kind)) err(r, `bad kind ${r.kind}`)
+  if (r.city !== undefined) {
+    if (!cityIds.has(r.city)) err(r, `unknown city ${r.city}`)
+    if (areaCity[r.area] && areaCity[r.area] !== r.city) err(r, `city ${r.city} ≠ area city ${areaCity[r.area]}`)
+    const b = CITY_BOUNDS[r.city]
+    if (b && (r.lat < b.minLat || r.lat > b.maxLat || r.lng < b.minLng || r.lng > b.maxLng)) err(r, `outside ${r.city}: ${r.lat},${r.lng}`)
+  }
+  if (hotel !== (r.cuisine === 'hotel')) err(r, 'hotel kind and cuisine disagree')
+  if (!hotel && chainOf(r.en, r.ar, r.brand)) err(r, `international chain on the denylist: ${chainOf(r.en, r.ar, r.brand)}`)
   if (![1, 2, 3, 4].includes(r.price)) err(r, 'price must be 1-4')
   for (const k of ['avg', 'rating', 'ratingCount', 'visits', 'since']) if (!isNum(r[k])) err(r, `${k} must be a number`)
   if (r.rating < 0 || r.rating > 5) err(r, 'rating out of range')
@@ -63,8 +85,24 @@ for (const r of data.restaurants) {
     if (!isStr(o.id) || !OFFER_KINDS.includes(o.kind) || !isNum(o.value) || !isStr(o.ar) || !isStr(o.en) || !isStr(o.code) || !Array.isArray(o.days) || !isNum(o.endsInDays)) err(r, `bad offer ${o.id}`)
   }
   if (!Array.isArray(r.busy) || r.busy.length !== 24 || r.busy.some((v) => !isNum(v) || v < 0 || v > 100)) err(r, 'busy must be 24 numbers 0-100')
+  if (r.photos !== undefined) {
+    if (!Array.isArray(r.photos)) err(r, 'photos must be array')
+    else for (const ph of r.photos) {
+      if (!isStr(ph.url) || !ph.url.startsWith('https://commons.wikimedia.org/wiki/Special:FilePath/')) err(r, `photo must be a Commons FilePath URL: ${ph.url}`)
+      if (!isStr(ph.page) || !ph.page.startsWith('https://commons.wikimedia.org/wiki/File:')) err(r, 'photo needs its Commons page')
+      if (!isStr(ph.license) || !LICENSE_OK.test(ph.license)) err(r, `photo licence not reusable: ${ph.license}`)
+    }
+    if (r.sample && r.sample.photos !== !r.photos.length) err(r, 'sample.photos must be true exactly when there is no real photo')
+  }
+  if (r.logo != null && !(isStr(r.logo.url) && /^https:\/\//.test(r.logo.url) && ['website', 'wikidata'].includes(r.logo.source))) err(r, 'bad logo')
+  if (r.menuUrl != null && !(isStr(r.menuUrl) && /^https?:\/\//.test(r.menuUrl) && ['website', 'osm'].includes(r.menuUrlSource))) err(r, 'bad menuUrl')
+  if (r.menuUrl && /elmenus|talabat|instagram|facebook|menuegypt/i.test(r.menuUrl)) err(r, `menu link from an aggregator/social site: ${r.menuUrl}`)
+  if (r.website && /facebook\.com|instagram\.com|elmenus|talabat/i.test(r.website)) err(r, `website is a social/aggregator URL: ${r.website}`)
+  if (r.socials != null) for (const [k, v] of Object.entries(r.socials)) if (!['facebook', 'instagram', 'twitter', 'tiktok'].includes(k) || !/^https:\/\//.test(v)) err(r, `bad social ${k}`)
+  if (hotel && (r.delivery !== null || r.menu.length || r.offers.length)) err(r, 'hotels carry no menu, delivery or offers')
+  if (r.stars != null && !(isNum(r.stars) && r.stars >= 1 && r.stars <= 7)) err(r, 'bad stars')
   if (!Array.isArray(r.reviews) || r.reviews.some((v) => !isStr(v.name) || !isStr(v.text) || !isNum(v.stars) || !isNum(v.daysAgo))) err(r, 'bad reviews')
-  if (!Array.isArray(r.menu) || !r.menu.length) err(r, 'empty menu')
+  if (!Array.isArray(r.menu) || (!r.menu.length && !hotel)) err(r, 'empty menu')
   else for (const s of r.menu) {
     if (!isStr(s.ar) || !isStr(s.en) || !Array.isArray(s.items)) { err(r, 'bad menu section'); continue }
     for (const it of s.items) {
@@ -77,7 +115,7 @@ for (const r of data.restaurants) {
   if (r.source) {
     if (r.source.kind !== 'osm' || !['node', 'way'].includes(r.source.type) || !isInt(r.source.id) || r.source.url !== `https://www.openstreetmap.org/${r.source.type}/${r.source.id}`) err(r, 'bad source')
     if (!['osm', 'estimated'].includes(r.hoursSource)) err(r, 'bad hoursSource')
-    if (!r.sample || !['menu', 'ratings', 'offers', 'reviews', 'photos'].every((k) => r.sample[k] === true)) err(r, 'sample flags missing')
+    if (!r.sample || !(hotel ? ['ratings', 'price'] : ['menu', 'ratings', 'offers', 'reviews']).every((k) => r.sample[k] === true)) err(r, 'sample flags missing')
     if (typeof r.verified !== 'boolean') err(r, 'verified must be boolean')
     if (!(r.website === null || isStr(r.website))) err(r, 'website must be string|null')
   }
@@ -85,24 +123,41 @@ for (const r of data.restaurants) {
 
 // ---- report
 const rs = data.restaurants
-const count = (f) => rs.reduce((m, r) => ((m[f(r)] = (m[f(r)] ?? 0) + 1), m), {})
-const table = (o) => Object.entries(o).sort((a, b) => b[1] - a[1]).map(([k, v]) => `  ${k.padEnd(14)} ${v}`).join('\n')
-console.log(`${file}: ${rs.length} restaurants, ${data.areas.length} areas, ${Object.keys(data.cuisines).length} cuisines`)
-console.log(`per area:\n${table(count((r) => r.area))}`)
-console.log(`per cuisine:\n${table(count((r) => r.cuisine))}`)
+const count = (list, f) => list.reduce((m, r) => ((m[f(r)] = (m[f(r)] ?? 0) + 1), m), {})
+const table = (o) => Object.entries(o).sort((a, b) => b[1] - a[1]).map(([k, v]) => `  ${k.padEnd(18)} ${v}`).join('\n')
+const kindOf = (r) => r.kind ?? (r.cuisine === 'hotel' ? 'hotel' : 'restaurant')
+console.log(`${file}: ${rs.length} places, ${data.areas.length} areas, ${(data.cities ?? []).length} cities, ${Object.keys(data.cuisines).length} cuisines`)
+if (data.cities) {
+  console.log('per city × type:')
+  for (const c of data.cities) {
+    const inCity = rs.filter((r) => r.city === c.id)
+    const k = count(inCity, kindOf)
+    console.log(`  ${c.en.padEnd(11)} ${String(inCity.length).padStart(4)}  restaurants ${k.restaurant ?? 0}, cafés ${k.cafe ?? 0}, hotels ${k.hotel ?? 0}`)
+  }
+}
+const food = rs.filter((r) => kindOf(r) !== 'hotel'), hotels = rs.filter((r) => kindOf(r) === 'hotel')
+console.log(`totals: restaurants+cafés ${food.length}, hotels ${hotels.length}`)
+console.log(`per area:\n${table(count(rs, (r) => r.area))}`)
+console.log(`per cuisine:\n${table(count(rs, (r) => r.cuisine))}`)
 if (rs.some((r) => r.source)) {
-  const n = (f) => `${rs.filter(f).length} (${Math.round((rs.filter(f).length / rs.length) * 100)}%)`
-  console.log('real-data coverage:')
-  console.log(`  real opening hours  ${n((r) => r.hoursSource === 'osm')}`)
-  console.log(`  real phone          ${n((r) => r.phone)}`)
-  console.log(`  real website        ${n((r) => r.website)}`)
-  console.log(`  real instagram      ${n((r) => r.instagram)}`)
-  console.log(`  cuisine from OSM    ${n((r) => r.cuisineSource === 'osm')}`)
-  console.log(`  address from addr:* ${n((r) => r.addressSource === 'osm')}  (nearest street ${n((r) => r.addressSource === 'nearest-street')})`)
-  console.log(`  ar ≠ en name        ${n((r) => r.ar !== r.en)}`)
-  console.log(`  verified (≥3 real)  ${n((r) => r.verified)}`)
-  console.log(`  brand               ${n((r) => r.brand)}`)
-  console.log(`  real amenity tags   ${n((r) => r.amenitiesReal?.length)}`)
+  const pct = (list, f) => `${String(list.filter(f).length).padStart(4)} (${String(Math.round((list.filter(f).length / Math.max(1, list.length)) * 100)).padStart(3)}%)`
+  const row = (label, f) => console.log(`  ${label.padEnd(22)} ${pct(rs, f)}   food ${pct(food, f)}   hotels ${pct(hotels, f)}`)
+  console.log('real-data coverage:            all              food              hotels')
+  row('real opening hours', (r) => r.hoursSource === 'osm')
+  row('real phone', (r) => r.phone)
+  row('real website', (r) => r.website)
+  row('social links', (r) => r.socials && Object.keys(r.socials).length)
+  row('real photo (Commons)', (r) => r.photos?.length)
+  row('logo', (r) => r.logo)
+  row('menu link', (r) => r.menuUrl)
+  row('stars (hotels)', (r) => r.stars)
+  row('cuisine from OSM', (r) => r.cuisineSource === 'osm')
+  row('address from addr:*', (r) => r.addressSource === 'osm')
+  row('ar ≠ en name', (r) => r.ar !== r.en)
+  row('verified (≥3 real)', (r) => r.verified)
+  const chains = food.filter((r) => chainOf(r.en, r.ar, r.brand))
+  console.log(`denylisted international chains among restaurants/cafés: ${chains.length}${chains.length ? ' — ' + chains.map((r) => r.en).join(', ') : ''}`)
+  console.log('still SAMPLE (generated): menus & prices (food), Sufra ratings/reviews/visits, offers, popular times, moods, descriptions (food), delivery fee/ETA, photos where no Commons photo')
 }
 if (errors.length) {
   console.error(`\n${errors.length} error(s):\n${errors.join('\n')}`)
