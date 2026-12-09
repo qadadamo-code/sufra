@@ -8,7 +8,7 @@ import { useSession } from "@/auth/session";
 import { useDb, useLive } from "@/data/hooks";
 import type { MenuCategory, MenuItem, MfgRecipeLine, Recipe } from "@/data/types";
 import { formatMoney } from "@/lib/money";
-import { LinesEditor } from "@/modules/production/ui";
+import { LinesEditor } from "@/modules/cc/costing/ui";
 import { Button, Card, Dialog, EmptyState, Input, Select, Table, useToast, type Column } from "@/ui";
 import { ExportButton, ImageField, Result } from "../ui";
 import { nextCode } from "../menu/codes";

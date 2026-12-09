@@ -3,10 +3,10 @@ import { useMemo } from "react";
 import { useSession } from "@/auth/session";
 import { useLive } from "@/data/hooks";
 import type { MfgMethod } from "@/data/types";
-import { categoriesOf } from "./defaults";
+import { categoriesOf } from "@/lib/costing/defaults";
 import type { Units } from "@/lib/money";
 
-export { categoriesOf, categoryName, DEFAULT_CATEGORIES, DEFAULT_STORAGE_METHODS } from "./defaults";
+export { categoriesOf, categoryName, DEFAULT_CATEGORIES, DEFAULT_STORAGE_METHODS } from "@/lib/costing/defaults";
 
 export const METHOD_LABEL: Record<MfgMethod, { ar: string; en: string }> = {
   weight: { ar: "تصنيع بالوزن", en: "By weight" },

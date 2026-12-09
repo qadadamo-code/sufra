@@ -9,7 +9,7 @@ import { AlertTriangle, ChefHat, CircleDollarSign, Flame, Scale, Utensils } from
 import { useLive } from "@/data/hooks";
 import type { MenuItem } from "@/data/types";
 import { cn } from "@/lib/cn";
-import { useProduction } from "@/modules/production/useProduction";
+import { useProduction } from "@/modules/cc/costing/useProduction";
 import { sameItem } from "../menu/menuBranch";
 import { Badge, Card, EmptyState, Segmented, Table, type Column } from "@/ui";
 import { ExportButton } from "../ui";

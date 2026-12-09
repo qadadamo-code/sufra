@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { LocateFixed, Loader2, MapPin, Radio, X } from "lucide-react";
 import { areaName } from "@/lib/data";
 import { useLang } from "@/lib/i18n";
-import { forgetLocation, inCairo, locate, startLive, stopLive, useLocation, type LocStatus } from "@/lib/location";
+import { forgetLocation, inCoverage, locate, startLive, stopLive, useLocation, type LocStatus } from "@/lib/location";
 import { notify } from "@/lib/notify";
 import { useHome } from "@/lib/store";
 import { cn } from "@/lib/utils";
@@ -37,7 +37,7 @@ export function useLocate() {
     if (t) notify({ title: t.title, detail: t.detail, tone: s === "denied" ? "danger" : "brass", icon: "bell", ttl: 7000 });
     else if (s === "ok") {
       const f = (await import("@/lib/location")).getLocation().fix;
-      if (f && !inCairo(f)) notify({ title: L("إنت شكلك برا القاهرة", "You seem to be outside Cairo"), detail: L("المسافات هتبان كبيرة — سُفرة دلوقتي في القاهرة الكبرى بس.", "Distances will look large — Sufra covers Greater Cairo for now."), tone: "brass", icon: "bell" });
+      if (f && !inCoverage(f)) notify({ title: L("إنت شكلك برا القاهرة والإسكندرية", "You seem to be outside Cairo and Alexandria"), detail: L("المسافات هتبان كبيرة — سُفرة دلوقتي في القاهرة والجيزة والإسكندرية بس.", "Distances will look large — Sufra covers Cairo, Giza and Alexandria for now."), tone: "brass", icon: "bell" });
       else notify({ title: L("تمام، بنحسب من مكانك", "Got it — measuring from where you are"), detail: f?.accuracy ? L(`دقة حوالي ${f.accuracy} م`, `Accurate to about ${f.accuracy} m`) : undefined, ttl: 3000 });
     }
     return s;

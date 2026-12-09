@@ -8,7 +8,7 @@ import { useDb, useLive } from "@/data/hooks";
 import type { RawSpec, StockItem } from "@/data/types";
 import { formatMoney, major } from "@/lib/money";
 import { MoneyInput } from "@/modules/marketing/ui";
-import { Num } from "@/modules/production/ui";
+import { Num } from "@/modules/cc/costing/ui";
 import { Badge, Button, Card, Dialog, EmptyState, Input, Select, Switch, Table, useToast, type Column } from "@/ui";
 import { conversionOf, fmtDay, mfgUnitPrice, nextCodeIn, num, rawRanges, specOf, stockFieldsOf, storeTypeOptions, allStoreTypes, storeType, storeTypeName } from "../lib";
 import { ExportButton, ImageField, Result } from "../ui";

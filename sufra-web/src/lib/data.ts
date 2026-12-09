@@ -5,11 +5,16 @@ export type Mood = "work" | "eat" | "drinks" | "friends" | "family" | "date" | "
 export type Amenity =
   | "wifi" | "outlets" | "quiet" | "parking" | "outdoor" | "kids" | "wheelchair" | "shisha" | "live-music"
   | "prayer" | "sports-screens" | "pet-friendly" | "valet" | "nile-view" | "rooftop" | "reservations";
-export type CuisineGroup = "eastern" | "western" | "asian" | "sweets" | "drinks";
+export type CuisineGroup = "eastern" | "western" | "asian" | "sweets" | "drinks" | "stay";
+export type CityId = "cairo" | "giza" | "alex";
+export type PlaceKind = "restaurant" | "cafe" | "hotel";
 export type ItemTag = "veg" | "spicy" | "new" | "best" | "share";
 export type OfferKind = "percent" | "happy-hour" | "free-delivery" | "first-visit" | "plus" | "bogo" | "group";
 
-export interface Area { id: string; ar: string; en: string; lat: number; lng: number }
+export interface Area { id: string; ar: string; en: string; lat: number; lng: number; city?: CityId }
+export interface City { id: CityId; ar: string; en: string; lat: number; lng: number; home: string }
+/** A real photo from Wikimedia Commons (linked, never rehosted) with its author and licence. */
+export interface RealPhoto { url: string; page: string; author: string | null; license: string; licenseUrl: string | null }
 export interface Cuisine { ar: string; en: string; group: CuisineGroup }
 export interface Offer {
   id: string; kind: OfferKind; value: number; ar: string; en: string; code: string; days: number[]; endsInDays: number;
@@ -39,6 +44,23 @@ export interface Restaurant {
   brand?: string | null;
   website?: string | null;
   lastEdited?: string | null;
+  /* ── Cairo / Giza / Alexandria + hotels + enrichment (all optional) ── */
+  kind?: PlaceKind;
+  city?: CityId;
+  /** hotels: OSM `stars` / `rooms` (null when not mapped) */
+  stars?: number | null;
+  rooms?: number | null;
+  stayType?: string;
+  socials?: Partial<Record<"facebook" | "instagram" | "twitter" | "tiktok", string>>;
+  email?: string | null;
+  /** the place's logo: Wikidata P154 (Commons) or the icon its own website declares — shown small, monogram fallback */
+  logo?: { url: string; source: "website" | "wikidata"; page?: string; license?: string; author?: string | null } | null;
+  photos?: RealPhoto[];
+  /** a menu link found on the place's own website (or its OSM website:menu tag) */
+  menuUrl?: string | null;
+  menuUrlSource?: "website" | "osm" | null;
+  wikidata?: string | null;
+  addressSource?: string;
 }
 export type SampleKey = "menu" | "ratings" | "offers" | "reviews" | "photos" | "price" | "busy" | "moods" | "description" | "since" | "amenities" | "delivery";
 /** Is this part of the record illustrative? (demo data without flags counts as sample everywhere) */
@@ -64,13 +86,31 @@ export const anyGoogle = data.restaurants.some((r) => typeof r.google === "numbe
 
 export const areas: Area[] = data.areas;
 export const cuisines: Record<string, Cuisine> = data.cuisines;
-export const restaurants: Restaurant[] = data.restaurants;
+export const isHotel = (r: Restaurant) => r.kind === "hotel" || r.cuisine === "hotel";
+export const kindOf = (r: Restaurant): PlaceKind => r.kind ?? (isHotel(r) ? "hotel" : cuisines[r.cuisine]?.group === "drinks" ? "cafe" : "restaurant");
+/** Every place: restaurants, cafés and hotels. */
+export const places: Restaurant[] = data.restaurants;
+/** Food & drink only (restaurants + cafés) — what the ordering, booking and concierge features work with. */
+export const restaurants: Restaurant[] = places.filter((r) => !isHotel(r));
+export const hotels: Restaurant[] = places.filter(isHotel);
 
 export const areaById: Record<string, Area> = Object.fromEntries(areas.map((a) => [a.id, a]));
-export const bySlug: Record<string, Restaurant> = Object.fromEntries(restaurants.map((r) => [r.slug, r]));
-export const byId: Record<string, Restaurant> = Object.fromEntries(restaurants.map((r) => [r.id, r]));
+export const bySlug: Record<string, Restaurant> = Object.fromEntries(places.map((r) => [r.slug, r]));
+export const byId: Record<string, Restaurant> = Object.fromEntries(places.map((r) => [r.id, r]));
 export const itemIndex: Record<string, { item: MenuItem; r: Restaurant; section: MenuSection }> = {};
 for (const r of restaurants) for (const s of r.menu) for (const it of s.items) itemIndex[it.id] = { item: it, r, section: s };
+
+const DEFAULT_CITIES: City[] = [
+  { id: "cairo", ar: "القاهرة", en: "Cairo", lat: 30.0444, lng: 31.2357, home: "downtown" },
+  { id: "giza", ar: "الجيزة", en: "Giza", lat: 30.0131, lng: 31.2089, home: "dokki" },
+  { id: "alex", ar: "الإسكندرية", en: "Alexandria", lat: 31.2001, lng: 29.9187, home: "mansheya" },
+];
+/** Cities that actually have places in the dataset (Cairo always). */
+export const cities: City[] = ((data as { cities?: City[] }).cities ?? DEFAULT_CITIES).filter((c) => c.id === "cairo" || places.some((r) => (r.city ?? "cairo") === c.id));
+export const cityById = Object.fromEntries(cities.map((c) => [c.id, c])) as Record<CityId, City>;
+export const cityOf = (r: { city?: CityId; area?: string }): CityId => r.city ?? areaById[r.area ?? ""]?.city ?? "cairo";
+export const areaCity = (areaId: string): CityId => areaById[areaId]?.city ?? "cairo";
+export const cityName = (id: CityId, lang: Lang) => cityById[id]?.[lang] ?? id;
 
 /** Service charge is configurable per restaurant; counter-service places (cafés, bakeries, ahwas) charge 10 %. */
 export function serviceRateOf(r: Restaurant): number {
@@ -132,5 +172,14 @@ export const DAYS_AR = ["الأحد", "الاتنين", "التلات", "الأ�
 export const DAYS_EN = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 
 export const cuisineName = (id: string, lang: Lang) => cuisines[id]?.[lang] ?? id;
+/** "Restaurant" / "Café" / "Hotel ★★★★" style label. */
+export function kindLabel(r: Restaurant, lang: Lang): string {
+  const k = kindOf(r);
+  if (k === "hotel") {
+    const t = r.stayType === "hostel" ? (lang === "ar" ? "هوستل" : "Hostel") : r.stayType === "guest_house" ? (lang === "ar" ? "بيت ضيافة" : "Guest house") : lang === "ar" ? "فندق" : "Hotel";
+    return r.stars ? `${t} ${"★".repeat(Math.round(r.stars))}` : t;
+  }
+  return cuisineName(r.cuisine, lang);
+}
 export const areaName = (id: string, lang: Lang) => areaById[id]?.[lang] ?? id;
 export const name = (x: { ar: string; en: string }, lang: Lang) => x[lang];

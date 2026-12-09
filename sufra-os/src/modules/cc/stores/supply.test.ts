@@ -5,7 +5,7 @@ import { makeDb } from "@/data/hooks";
 import type { MfgBatch, MfgLists } from "@/data/types";
 import { WESTEROS_BRANCH_ID, WESTEROS_RESTAURANT_ID } from "@/data/westeros/seed";
 import { applyMoves, levelId } from "@/modules/inventory/stock";
-import { buildTestKitchen, T } from "@/modules/production/testKitchen";
+import { buildTestKitchen, T } from "@/lib/costing/testKitchen";
 import { DEFAULT_LISTS } from "../lib";
 import { memberCan } from "../perms";
 import { matchScan, mineLine, parseSticker, pendingFor, receiveLines, sendLines, setRequestStatus, supplyCode, supplyLink } from "./supply";

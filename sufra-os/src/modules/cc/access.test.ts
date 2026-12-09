@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { LocalAdapter } from "@/data/local/LocalAdapter";
 import { makeDb } from "@/data/hooks";
 import { WESTEROS_BRANCH_ID, WESTEROS_RESTAURANT_ID } from "@/data/westeros/seed";
-import { buildTestKitchen } from "@/modules/production/testKitchen";
+import { buildTestKitchen } from "@/lib/costing/testKitchen";
 import { accessOf, areas, memberMay, screensFromAccess, screensOfRole } from "./access";
 import { DEFAULT_LISTS, listsOf, userTypesOf } from "./lib";
 import { permsOfRole, rolePatch } from "./perms";

@@ -6,10 +6,10 @@ import { ChefHat, Plus, Search, Trash2 } from "lucide-react";
 import { useSession } from "@/auth/session";
 import { useDb, useLive } from "@/data/hooks";
 import type { MfgChickenMode, MfgCut, MfgMethod, MfgMethodSetup, MfgProduct, MfgStorageTemp } from "@/data/types";
-import { rawCatOf, rawCatsOf, setupOf } from "@/modules/production/methodSetup";
+import { rawCatOf, rawCatsOf, setupOf } from "@/lib/costing/methodSetup";
 import { uuid } from "@/lib/id";
-import { Num } from "@/modules/production/ui";
-import { categoryName } from "@/modules/production/useProduction";
+import { Num } from "@/modules/cc/costing/ui";
+import { categoryName } from "@/modules/cc/costing/useProduction";
 import { Button, Card, Dialog, EmptyState, IconButton, Input, Select, Table, Textarea, useToast, type Column } from "@/ui";
 import { codeRanges, nextCodeIn, num, productStoreType, storeTypeOptions, storeTemp, storeTypeName, tempOfStoreType } from "../lib";
 import { ExportButton, ImageField, ReadOnly } from "../ui";
@@ -18,7 +18,7 @@ import { useCc, type Cc } from "../useCc";
 import { BulkBar, useSelection, type DeleteResult } from "./Bulk";
 import { ExcelImport, type ImportField, type ImportPlan } from "./Import";
 import { HAS_MOVES, IN_REQUEST, stockItemUse } from "./usage";
-import { deleteVoidBatch } from "@/modules/production/ops";
+import { deleteVoidBatch } from "@/lib/costing/ops";
 import { importTick } from "../importProgress";
 
 const FIELDS: ImportField[] = [

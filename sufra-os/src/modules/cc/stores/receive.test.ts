@@ -4,7 +4,7 @@ import { LocalAdapter } from "@/data/local/LocalAdapter";
 import { makeDb } from "@/data/hooks";
 import { WESTEROS_BRANCH_ID, WESTEROS_RESTAURANT_ID } from "@/data/westeros/seed";
 import { levelId } from "@/modules/inventory/stock";
-import { buildTestKitchen, T } from "@/modules/production/testKitchen";
+import { buildTestKitchen, T } from "@/lib/costing/testKitchen";
 import { finishRequest } from "./receive";
 
 const R = WESTEROS_RESTAURANT_ID;

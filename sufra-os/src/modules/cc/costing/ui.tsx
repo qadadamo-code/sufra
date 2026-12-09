@@ -9,7 +9,7 @@ import { cn } from "@/lib/cn";
 import { formatMoney, moneyHidden, type Units } from "@/lib/money";
 import { BASE_NAME } from "@/modules/inventory/units";
 import { Badge, Card, IconButton, Money } from "@/ui";
-import type { BuildError, BuiltBatch } from "./build";
+import type { BuildError, BuiltBatch } from "@/lib/costing/build";
 
 const AR_DIGITS = "٠١٢٣٤٥٦٧٨٩";
 /** "١٢٫٥" / "12,5" / "12.5" → 12.5 */

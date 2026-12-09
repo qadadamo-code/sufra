@@ -10,7 +10,7 @@ import type { Db } from "@/data/hooks";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { MfgBatchOutput, PrintChunk, PrintJob, PrintSetup, PrinterDef } from "@/data/types";
 import { ReceiptView, type ReceiptModel } from "@/lib/receipt";
-import { BatchLabel, type LabelBatch, type LabelSize } from "@/modules/production/Label";
+import { BatchLabel, type LabelBatch, type LabelSize } from "@/modules/cc/costing/Label";
 import { dotsFor, escpos, labelDots, toBase64, toMono, tspl } from "./encode";
 import { KitchenTicketView, SAMPLE_TICKET, type KitchenTicketData } from "./KitchenTicket";
 import { nodeToCanvas, pixelsOf } from "./render";

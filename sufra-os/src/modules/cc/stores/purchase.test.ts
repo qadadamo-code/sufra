@@ -1,6 +1,6 @@
 /** طلب شراء (2026-11-21): bought → the keeper documents the receipt (nothing moves) → the purchase invoice enters it. */
 import { describe, expect, it } from "vitest";
-import { T } from "@/modules/production/testKitchen";
+import { T } from "@/lib/costing/testKitchen";
 import { lineUnit } from "../lib";
 import { financeDb } from "../finance/testDb";
 import { loadDefaultChart, saveSettings } from "../finance/ops";

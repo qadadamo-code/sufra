@@ -68,7 +68,7 @@ describe("category code ranges", () => {
   });
 });
 
-import { labelCopies, labelSizes } from "@/modules/production/Label";
+import { labelCopies, labelSizes } from "@/modules/cc/costing/Label";
 import { seesPrices } from "./lib";
 
 describe("stickers and prices", () => {

@@ -20,7 +20,7 @@ import { WESTEROS_MENU } from "./menu";
 import { WESTEROS_ORIGIN, WESTEROS_ZONES } from "./delivery";
 import { WAREHOUSE_CATEGORIES, WAREHOUSE_STORAGE_UNITS, warehouseItems } from "./warehouse";
 import { DEFAULT_LISTS } from "@/modules/cc/lib";
-import { DEFAULT_CATEGORIES, DEFAULT_STORAGE_METHODS } from "@/modules/production/defaults";
+import { DEFAULT_CATEGORIES, DEFAULT_STORAGE_METHODS } from "@/lib/costing/defaults";
 
 export { WESTEROS_SLUG, WESTEROS_PASSWORD, BRAND, WESTEROS_STAFF } from "./staff";
 import { BRAND, WESTEROS_PASSWORD, WESTEROS_SLUG, WESTEROS_STAFF } from "./staff";

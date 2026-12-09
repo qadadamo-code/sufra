@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { T } from "@/modules/production/testKitchen";
+import { T } from "@/lib/costing/testKitchen";
 import { lineUnit } from "../lib";
 import { loadDefaultChart, saveSettings } from "./ops";
 import { submitEntry } from "./journalOps";

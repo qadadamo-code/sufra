@@ -8,7 +8,7 @@ import { useDb, useLive } from "@/data/hooks";
 import type { MoveKind, StockMove } from "@/data/types";
 import { uuid } from "@/lib/id";
 import { applyMoves } from "@/modules/inventory/stock";
-import { ItemPicker } from "@/modules/production/ui";
+import { ItemPicker } from "@/modules/cc/costing/ui";
 import { Badge, Button, Card, Dialog, EmptyState, Input, Select, Table, useToast, type Column } from "@/ui";
 import { fmtAt, fromLocal, lineUnit, nowLocal, num, toBaseQty, toLine } from "../lib";
 import { ExportButton, ReadOnly, StockLines, type QtyLine } from "../ui";

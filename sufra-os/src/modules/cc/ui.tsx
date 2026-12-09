@@ -5,7 +5,7 @@ import { Camera, Download, Trash2 } from "lucide-react";
 import type { StockItem } from "@/data/types";
 import { Button, Field, useToast } from "@/ui";
 import { readImage } from "@/modules/inventory/bits";
-import { ItemPicker, Num } from "@/modules/production/ui";
+import { ItemPicker, Num } from "@/modules/cc/costing/ui";
 import { lineUnit, num, toLine } from "./lib";
 import { downloadXlsx, type Cell } from "./xlsx";
 

@@ -3,7 +3,7 @@ import { useMemo } from "react";
 import { useSession } from "@/auth/session";
 import { useViewBranch } from "@/auth/viewBranch";
 import { useLive } from "@/data/hooks";
-import { useProduction } from "@/modules/production/useProduction";
+import { useProduction } from "@/modules/cc/costing/useProduction";
 import { fitsStore, listsOf, productStoreType } from "./lib";
 
 export function useCc() {

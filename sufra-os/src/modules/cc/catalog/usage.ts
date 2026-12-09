@@ -2,7 +2,7 @@
 import type { Db } from "@/data/hooks";
 import type { Recipe } from "@/data/types";
 import type { Cc } from "../useCc";
-import { setupItemIds } from "@/modules/production/methodSetup";
+import { setupItemIds } from "@/lib/costing/methodSetup";
 
 export const HAS_MOVES = "له حركات في المخزن";
 export const IN_REQUEST = "موجود في طلب شراء أو توريد";

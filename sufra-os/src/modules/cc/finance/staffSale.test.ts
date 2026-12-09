@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { applyMoves } from "@/modules/inventory/stock";
-import { T } from "@/modules/production/testKitchen";
+import { T } from "@/lib/costing/testKitchen";
 import { WESTEROS_BRANCH_ID as B } from "@/data/westeros/seed";
 import { lineUnit } from "../lib";
 import { loadDefaultChart, saveSettings } from "./ops";

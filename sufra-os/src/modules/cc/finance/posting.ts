@@ -15,7 +15,7 @@ import type { StockItem, StockMove } from "@/data/inventoryTypes";
 import type { MfgLists } from "@/data/productionTypes";
 import type { Valued } from "./valuation";
 
-import { rawCatsOf } from "@/modules/production/methodSetup";
+import { rawCatsOf } from "@/lib/costing/methodSetup";
 export const STOCK_KEYS = ["stock.raw", "stock.product", "stock.packaging", "stock.supplies"] as const;
 export type StockKey = (typeof STOCK_KEYS)[number];
 

@@ -10,7 +10,7 @@ import { useLive } from "@/data/hooks";
 import { PageHeader } from "@/shell/PageHeader";
 import { ViewBranchPicker } from "@/shell/ViewBranchPicker";
 import { BarList } from "@/modules/marketing/ui";
-import { categoryName } from "@/modules/production/useProduction";
+import { categoryName } from "@/modules/cc/costing/useProduction";
 import { BarChart, Card, CardHeader, Segmented, StatTile } from "@/ui";
 import { num, requestOpen, toLine } from "../lib";
 import { useCc } from "../useCc";

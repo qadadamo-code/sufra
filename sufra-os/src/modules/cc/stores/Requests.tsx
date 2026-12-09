@@ -13,7 +13,7 @@ import { useDb, useLive } from "@/data/hooks";
 import type { StockRequest } from "@/data/types";
 import { cn } from "@/lib/cn";
 import { Badge, Button, Card, Dialog, EmptyState, Input, Select, Table, useToast, type Column } from "@/ui";
-import { labelSizes, saveLabelSize, savedLabelSize } from "@/modules/production/Label";
+import { labelSizes, saveLabelSize, savedLabelSize } from "@/modules/cc/costing/Label";
 import { fmtAt, fmtDay, fromLocal, lineUnit, nowLocal, num, REQUEST_STATUS, requestOpen, storeTypeName, toLine } from "../lib";
 import { isManagement, memberCan } from "../perms";
 import { Scanner } from "../Scanner";

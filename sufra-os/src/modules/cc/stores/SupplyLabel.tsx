@@ -3,7 +3,7 @@
  * size as the expiry sticker. The branch scans it to document the receipt; its QR is the request's receipt link.
  */
 import { qrMatrix } from "@/lib/receipt/qr";
-import { printStickers, savedLabelShift, stickerBox, stickerMm, type LabelShift, type LabelSize } from "@/modules/production/Label";
+import { printStickers, savedLabelShift, stickerBox, stickerMm, type LabelShift, type LabelSize } from "@/modules/cc/costing/Label";
 import { supplyCode, supplyLink } from "./supply";
 
 export interface SupplySticker {
