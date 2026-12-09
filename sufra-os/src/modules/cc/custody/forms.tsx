@@ -4,10 +4,10 @@ import { Plus, Trash2 } from "lucide-react";
 import { useDb } from "@/data/hooks";
 import type { CcDoc } from "@/data/ccDocTypes";
 import { Button, Dialog, Input, Select, useToast } from "@/ui";
-import { fmt, fromText, toText } from "../finance/ui";
+import { fromText, toText } from "../finance/ui";
 import { custodyProgress, dataOf, spendTotal, type CustodyData, type FundData, type SpendLine } from "./model";
 import { addVoucher, issueCustody, openFund, requestCustody, returnCash, settleCustody, submitClaim } from "./ops";
-import { fmtDay, MemberSelect, MoneySelect, PhotoField, todayCairo, type CustodyCtx } from "./bits";
+import { fmtDay, MemberSelect, MoneySelect, PhotoField, todayCairo, type CustodyCtx, fmt } from "./bits";
 
 const err = (e: unknown) => (e instanceof Error ? e.message : String(e));
 

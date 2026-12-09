@@ -163,3 +163,5 @@ export function Section({ title, action, children }: { title: ReactNode; action?
   );
 }
 export const fmtDay = (d: string | null | undefined) => (d ? d.split("-").reverse().join("/") : "—");
+/** custody figures are the employee's own money, not costs: always shown (the price permission does not hide them) */
+export const fmt = (u: number, zero = "0.00") => (u === 0 ? zero : new Intl.NumberFormat("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(u / 100_000));

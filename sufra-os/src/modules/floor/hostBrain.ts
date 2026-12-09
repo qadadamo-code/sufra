@@ -19,7 +19,8 @@ export function useHostBrain(data: ReturnType<typeof useFloorData>, cmd: ReturnT
     for (const tv of data.view.tables.values()) {
       if (tv.state === "blocked" || closed.has(tv.table.zoneId)) continue;
       const intel = cmd.intel.get(tv.table.id);
-      const freeIn = tv.state === "free" || tv.state === "reserved" ? 0 : tv.state === "dirty" ? 5 : intel?.freeIn ?? 30;
+      // seated without a bill on this device (status only): we can't predict it, treat it as a long wait
+      const freeIn = tv.state === "free" || tv.state === "reserved" ? 0 : tv.state === "dirty" ? 5 : intel?.freeAt != null ? intel.freeIn : 45;
       const bookingIn = tv.next ? Math.round(toMin(tv.next.startsAt) - nowMin) : null;
       const cand: Candidate = { tableIds: [tv.table.id], capacity: tv.capacity, zoneId: tv.table.zoneId, waiterId: intel?.assignedWaiterId ?? null, freeIn, bookingIn };
       single.set(tv.table.id, cand);

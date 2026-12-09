@@ -5,13 +5,12 @@ import { useDb } from "@/data/hooks";
 import type { CcDoc } from "@/data/ccDocTypes";
 import { Badge, Button, Card, Dialog, EmptyState, Input, Segmented, StatTile, Table, useToast, type Column } from "@/ui";
 import { useArea } from "../useAccess";
-import { fmt } from "../finance/ui";
 import {
   ASSET_CATEGORY_LABEL, custodyProgress, dataOf, daysLate, dueOf, fundStatus, leaverAlerts, memberStatements, overdueCustody, overdueReturns,
   type AssetHandData, type AssetItemData, type ClaimData, type CustodyData, type MemberCustody,
 } from "./model";
 import { approveClaim, postVoucher, rejectClaim, rejectCustody } from "./ops";
-import { fmtDay, Section, StatusBadge, todayCairo, useCustody, type CustodyCtx } from "./bits";
+import { fmtDay, Section, StatusBadge, todayCairo, useCustody, type CustodyCtx, fmt } from "./bits";
 import { ApproveIssueDialog, ClaimDialog, IssueDialog, ReturnDialog } from "./forms";
 
 const err = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -204,6 +203,9 @@ export function CashCustody() {
 
 /* ───────── عهدتي ───────── */
 
+/** the employee's own figures are always shown, even to a role that does not see prices */
+const own = (u: number) => new Intl.NumberFormat("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(u / 100_000);
+
 export function MyCustody() {
   const ctx = useCustody();
   const me = ctx.staff?.id ?? "";
@@ -217,8 +219,8 @@ export function MyCustody() {
   return (
     <div className="grid gap-5">
       <div className="grid gap-3 sm:grid-cols-3">
-        <StatTile index={0} label="معايا دلوقتي" value={<span className="num">{fmt(balance)}</span>} icon={<HandCoins />} />
-        <StatTile index={1} label="فواتير مستنية اعتماد" value={<span className="num">{fmt(pending)}</span>} icon={<ReceiptText />} tone={pending ? "warn" : "ok"} />
+        <StatTile index={0} label="معايا دلوقتي" value={<span className="num">{own(balance)}</span>} icon={<HandCoins />} />
+        <StatTile index={1} label="فواتير مستنية اعتماد" value={<span className="num">{own(pending)}</span>} icon={<ReceiptText />} tone={pending ? "warn" : "ok"} />
         <StatTile index={2} label="أصول معايا" value={<span className="num">{assets.reduce((s, d) => s + dataOf<AssetHandData>(d).qty, 0)}</span>} icon={<BadgeCheck />} tone="info" />
       </div>
       {balance > 0 ? <Button size="lg" icon={<ReceiptText className="size-5" />} onClick={() => setClaim(true)} className="justify-self-start">ارفع فواتير اللي صرفته</Button> : null}
@@ -228,7 +230,7 @@ export function MyCustody() {
             {mine.map((d) => (
               <div key={d.id} className="flex flex-wrap items-center justify-between gap-2 p-3 text-[14px]">
                 <span><b>{label[d.kind]}</b> {d.kind === "custody" ? `· ${dataOf<CustodyData>(d).purpose}` : ""} <span className="num text-muted">· {fmtDay(d.date)}</span></span>
-                <span className="flex items-center gap-2"><b className="num">{fmt(d.amount)}</b><StatusBadge s={d.status} /></span>
+                <span className="flex items-center gap-2"><b className="num">{own(d.amount)}</b><StatusBadge s={d.status} /></span>
               </div>
             ))}
           </Card>

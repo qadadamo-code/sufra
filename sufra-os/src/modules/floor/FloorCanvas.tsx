@@ -600,7 +600,7 @@ export function FloorCanvas(p: FloorCanvasProps) {
           ))}
 
           {p.sectionsOverlay?.map((sec) => (
-            <SectionHull key={sec.id} sec={sec} tables={tables} k={k} />
+            <SectionHull key={sec.id} sec={sec} tables={tables} k={k} part="area" />
           ))}
 
           {groups.map((g) => (
@@ -618,6 +618,10 @@ export function FloorCanvas(p: FloorCanvasProps) {
             const tv = views.get(t.id);
             return <TableInfo key={t.id} t={t} tv={tv} intel={p.intel?.get(t.id)} capacity={geo.get(t.id)!.capacity} k={k} designing={designing} dim={!designing && !!p.dimmed?.has(t.id)} fmtMoney={p.fmtMoney} fmtElapsed={p.fmtElapsed} fmtTime={p.fmtTime} />;
           })}
+
+          {p.sectionsOverlay?.map((sec) => (
+            <SectionHull key={`chip-${sec.id}`} sec={sec} tables={tables} k={k} part="chip" />
+          ))}
 
           {p.suggestions?.map((s) => (
             <g key={s.id} className="fl-suggest" data-hit="1" data-sug={s.id} style={{ cursor: "pointer" }}>
@@ -1027,7 +1031,7 @@ function ProgressBar({ x, y, w, k, p }: { x: number; y: number; w: number; k: nu
   );
 }
 
-function SectionHull({ sec, tables, k }: { sec: { id: string; color: string; name: string; tableIds: string[]; active?: boolean }; tables: DiningTable[]; k: number }) {
+function SectionHull({ sec, tables, k, part }: { sec: { id: string; color: string; name: string; tableIds: string[]; active?: boolean }; tables: DiningTable[]; k: number; part: "area" | "chip" }) {
   const ts = tables.filter((t) => sec.tableIds.includes(t.id));
   if (!ts.length) return null;
   const pad = 46;
@@ -1046,13 +1050,13 @@ function SectionHull({ sec, tables, k }: { sec: { id: string; color: string; nam
   const w = sec.name.length * fs * 0.8 + fs * 2;
   return (
     <g pointerEvents="none" className={cn("fl-section", sec.active && "active")} style={{ "--sc": sec.color } as CSSProperties}>
-      <path d={`M${h.map((p) => `${p.x} ${p.y}`).join("L")}Z`} strokeWidth={(sec.active ? 4 : 2.5) / Math.max(k, 0.5)} strokeLinejoin="round" />
-      <g transform={`translate(${top.x + w / 2} ${top.y})`} className="fl-section-chip">
+      {part === "area" ? <path d={`M${h.map((p) => `${p.x} ${p.y}`).join("L")}Z`} strokeWidth={(sec.active ? 4 : 2.5) / Math.max(k, 0.5)} strokeLinejoin="round" /> : null}
+      {part === "chip" ? <g transform={`translate(${top.x + w / 2} ${top.y})`} className="fl-section-chip">
         <rect x={-w / 2} y={-fs * 1.05} width={w} height={fs * 2.1} rx={fs * 1.05} />
         <text y={fs * 0.36} fontSize={fs} textAnchor="middle">
           {sec.name}
         </text>
-      </g>
+      </g> : null}
     </g>
   );
 }

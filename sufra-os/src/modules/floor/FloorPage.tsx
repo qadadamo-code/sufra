@@ -614,9 +614,10 @@ export default function FloorPage({ embedded = false, initialMode, hideRail = fa
   const sideRail = page === "design" || page === "sections" || (page === "live" && !hideRail);
   const liveToolbar =
     page === "live" ? (
-      <div className="flex flex-wrap items-center gap-2 border-b border-line px-2 py-2 sm:px-3">
+      <div className="flex items-center gap-2 overflow-x-auto border-b border-line px-2 py-2 no-scrollbar sm:flex-wrap sm:px-3">
         <Segmented
           size="sm"
+          className="shrink-0"
           label={c("filter.label")}
           value={filter}
           onChange={setFilter}
@@ -628,23 +629,24 @@ export default function FloorPage({ embedded = false, initialMode, hideRail = fa
         />
         <Segmented
           size="sm"
+          className="shrink-0"
           label={c("view.label")}
           value={heat}
           onChange={setHeat}
           options={HEATS.map((h) => ({ value: h, label: c(`view.${h}`) }))}
         />
-        <button type="button" onClick={() => setShowSections((v) => !v)} aria-pressed={showSections} className={cn("inline-flex h-9 items-center gap-1.5 rounded-xl border px-3 text-[13px] font-semibold transition-colors", showSections ? "border-primary bg-primary-soft text-primary" : "border-line bg-surface text-ink-2 hover:border-line-strong")}>
+        <button type="button" onClick={() => setShowSections((v) => !v)} aria-pressed={showSections} className={cn("inline-flex h-9 shrink-0 items-center gap-1.5 rounded-xl border px-3 text-[13px] font-semibold transition-colors", showSections ? "border-primary bg-primary-soft text-primary" : "border-line bg-surface text-ink-2 hover:border-line-strong")}>
           <UsersRound className="size-4" /> {c("view.sections")}
         </button>
         {heat !== "status" ? (
-          <span className="inline-flex items-center gap-1.5 text-[11.5px] font-semibold text-muted">
+          <span className="inline-flex shrink-0 items-center gap-1.5 text-[11.5px] font-semibold text-muted">
             {c("heat.low")}
             <span className="fl-heat-legend h-2.5 w-20 rounded-full" />
             {c("heat.high")}
           </span>
         ) : null}
         {!hideRail ? (
-          <Button size="sm" variant="secondary" className="ms-auto xl:hidden" icon={<PanelRightOpen />} onClick={() => setRailOpen(true)}>
+          <Button size="sm" variant="secondary" className="ms-auto shrink-0 xl:hidden" icon={<PanelRightOpen />} onClick={() => setRailOpen(true)}>
             {c("rail.attention")}
             {cmd.attentionCount ? ` · ${cmd.attentionCount}` : ""}
           </Button>

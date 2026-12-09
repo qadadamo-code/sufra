@@ -5,13 +5,13 @@ import { useDb } from "@/data/hooks";
 import type { CcDoc } from "@/data/ccDocTypes";
 import { Badge, Button, Card, Dialog, EmptyState, Input, Segmented, Select, Table, Textarea, useToast, type Column } from "@/ui";
 import { useArea } from "../useAccess";
-import { fmt, fromText, toText } from "../finance/ui";
+import { fromText, toText } from "../finance/ui";
 import {
   ASSET_CATEGORY_LABEL, CONDITION_LABEL, dataOf, fundStatus, piecesFree, piecesOut, replenishPlan,
   type AssetCategory, type AssetCondition, type AssetHandData, type AssetItemData, type ClaimData, type CustodyRules, type FundData,
 } from "./model";
 import { handOver, markLost, replenishFund, saveAssetItem, saveRules, takeBack } from "./ops";
-import { fmtDay, MemberSelect, MoneySelect, PhotoField, PinConfirm, Section, SignaturePad, StatusBadge, todayCairo, useCustody, type CustodyCtx } from "./bits";
+import { fmtDay, MemberSelect, MoneySelect, PhotoField, PinConfirm, Section, SignaturePad, StatusBadge, todayCairo, useCustody, type CustodyCtx, fmt } from "./bits";
 import { FundDialog, VoucherDialog } from "./forms";
 
 const err = (e: unknown) => (e instanceof Error ? e.message : String(e));

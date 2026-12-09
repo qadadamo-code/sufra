@@ -35,7 +35,9 @@ module ships only when listed, so the navigation never has two entries for the s
 | Hall: waiter, host, services, pickup screen, kiosk | `cc-waiter`, `cc-host`, `cc-services`, `cc-hall` (`/queue`, `/p/:id`), `cc-kiosk` | host shows in full-service hall mode |
 | Drivers supervisor, rider app | `cc-dispatch` (`/drivers`), `cc-driver` (`/driver`) | |
 | Finance (الحسابات) | `cc-finance` (`/finance`), `cc-delivery` (`/delivery`) | chart, journal, opening balances, treasury, sales, purchases, payroll, assets, tax, budget, reports, day close |
-| Stores & purchasing | `cc-stores` (`/stores`) | raw materials, moves, counts, supply & purchase requests |
+| Stores & purchasing | `cc-stores` (`/stores`) | raw materials, moves, counts, supply & purchase requests, lots & expiry (FEFO), bins, receiving with QC, stocktake schedules & variance, par levels |
+| Custody & petty cash (العهد والنثرية) | `cc-custody` (`/custody`) | cash custody per employee (request → approve → issue → receipts with photos → settle), عهدتي, petty-cash boxes, asset custody with signature/PIN, leaver alerts (`cc_docs`, 0108) |
+| Printing | `cc-printing` (`/printing`) | printer health & test print, print log with reprint-with-reason, routing & backups, stock labels |
 | Recipes & costing | `cc-recipes` (`/recipes`) | sale-item recipes and cost, products made in house and their formulas |
 | Constants, operating settings, print station | `cc-constants`, `cc-opsset` (`/ops-settings`), `cc-station` (`/print-station`) | |
 | Users, roles & permissions; HR; my page | `cc-users` (`/users`, `/settings/history`), `cc-hr` (`/hr`), `cc-me` (`/me`) | |
