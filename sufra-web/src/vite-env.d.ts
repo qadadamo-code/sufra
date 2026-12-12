@@ -18,6 +18,10 @@ interface ImportMetaEnv {
   readonly VITE_GOOGLE_MAP_ID?: string;
   /** set by vite.config: "1" when /api/ask is deployed alongside the site */
   readonly VITE_HAS_API?: string;
+  /** Optional: where Sufra OS guest pages live (default "/app") */
+  readonly VITE_OS_URL?: string;
+  /** Optional: marketplace places that run Sufra OS, "web-slug:os-slug,…" (src/lib/partners.ts) */
+  readonly VITE_SUFRA_PARTNERS?: string;
 }
 interface ImportMeta {
   readonly env: ImportMetaEnv;

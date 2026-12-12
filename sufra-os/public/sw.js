@@ -10,6 +10,8 @@ self.addEventListener("activate", (e) => {
 self.addEventListener("message", (e) => {
   if (e.data === "skip-waiting") self.skipWaiting();
   // موافقة من الإشعار: the open app hands its sign-in to the worker so a notification button can answer
+  // security 2026-12-12: sign-out drops the worker's copy of the sign-in
+  if (e.data && e.data.type === "sb-auth-clear") return e.waitUntil(caches.delete("sw-auth"));
   if (e.data && e.data.type === "sb-auth") e.waitUntil(caches.open("sw-auth").then((c) => c.put("/__sb-auth", new Response(JSON.stringify(e.data)))));
 });
 self.addEventListener("fetch", (e) => {
@@ -19,7 +21,7 @@ self.addEventListener("fetch", (e) => {
   if (url.origin !== location.origin || !url.pathname.startsWith("/app/")) return;
   // Pages: network first so updates show immediately; offline → cached shell.
   if (req.mode === "navigate") {
-    e.respondWith(fetch(req).then((res) => { const copy = res.clone(); caches.open(VERSION).then((c) => c.put(SHELL, copy)); return res; }).catch(() => caches.match(SHELL)));
+    e.respondWith(fetch(req).then((res) => { if (res.ok && res.type === "basic") { const copy = res.clone(); caches.open(VERSION).then((c) => c.put(SHELL, copy)); } return res; }).catch(() => caches.match(SHELL)));
     return;
   }
   // Hashed assets, icons, images: cache first.

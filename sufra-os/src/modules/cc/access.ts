@@ -54,6 +54,14 @@ const LISTED: Area[] = [
   { id: "constants", screen: "cc-constants", label: "ثوابت النظام", acts: ["view", "edit"] },
   { id: "print.station", screen: "cc-opsset", label: "محطة الطباعة", acts: ["view"], note: "تنزيل برنامج محطة الطباعة وفتح شاشة المحطة على كمبيوتر الطباعة." },
 
+  // الفروع والصالة (branches & hall team)
+  { id: "branches.org", screen: "cc-branches", label: "الفروع والبراندات وبياناتها", acts: ["view", "add", "edit", "delete", "export"] },
+  { id: "branches.rules", screen: "cc-branches", label: "قواعد وشروط الفروع", acts: ["view", "edit"], note: "التعديل في حدود القواعد اللي الإدارة سايباها مفتوحة. قفل القواعد ونشر السياسات من صلاحيات الفروع تحت." },
+  { id: "branches.staff", screen: "cc-branches", label: "موظفين الفروع والإعارة", acts: ["view", "add", "edit", "delete", "export"] },
+  { id: "branches.sourcing", screen: "cc-branches", label: "التوريد والتحويلات والميزانيات", acts: ["view", "add", "edit", "export"] },
+  { id: "hq.tower", screen: "cc-hq", label: "برج المراقبة", acts: ["view", "export"] },
+  { id: "hall.board", screen: "cc-hallmgr", label: "إدارة الصالة", acts: ["view", "edit"], note: "التعديل: حالة الترابيزات، الدمج والنقل، قائمة الانتظار، الأقسام." },
+
   { id: "mfg.recipes", screen: "cc-recipes", label: "الوصفات", acts: ["view", "add", "edit", "delete"] },
   { id: "catalog.products", screen: "cc-recipes", was: "cc-catalog", label: "المنتجات المصنعة", acts: ALL },
   { id: "catalog.sale", screen: "cc-recipes", was: "cc-catalog", label: "أصناف البيع", acts: ALL },
@@ -120,6 +128,16 @@ const LISTED: Area[] = [
   { id: "print.routing", screen: "cc-printing", label: "قواعد التوجيه", acts: ["view"] },
   { id: "print.labels", screen: "cc-printing", label: "ملصقات المخزون", acts: ["view"] },
   { id: "delivery", screen: "cc-delivery", label: "خدمة التوصيل", acts: ["view", "edit"], note: "التعديل: إضافة وتعديل وحذف طرق التوصيل والمندوبين." },
+
+  // المكتب الخلفي (back office, docs/spec/back-office.md)
+  { id: "bo.overview", screen: "cc-backoffice", label: "لوحة المكتب الخلفي والتنبيهات الذكية", acts: ["view"], summary: true },
+  { id: "bo.finance", screen: "cc-backoffice", label: "المالية: القوائم والضرائب والموازنة والإقفال", acts: ["view", "edit", "export"], note: "التعديل: الإقفال المبدئي وقفل الشهر (القفل للمحاسب والمالك بس)." },
+  { id: "bo.cash", screen: "cc-backoffice", label: "الصندوق والنقدية", acts: ["view", "add", "export"], note: "الأدراج والجرد الأعمى والعجز والزيادة والخزينة والإيداعات والنثرية." },
+  { id: "bo.custody", screen: "cc-backoffice", label: "أعمار العهد وإخلاء الطرف", acts: ["view", "export"] },
+  { id: "bo.stores", screen: "cc-backoffice", label: "المخازن: التقييم والصلاحية والحرارة والاستلام", acts: ["view", "add", "export"] },
+  { id: "bo.recipes", screen: "cc-backoffice", label: "معادلات التكلفة والتسعير", acts: ["view", "export"] },
+  { id: "bo.printing", screen: "cc-backoffice", label: "توجيه الطباعة وقوالبها والطابور", acts: ["view", "edit"] },
+  { id: "bo.control", screen: "cc-backoffice", label: "لوحة التحكم: الإعدادات والصلاحيات والموافقات والسجل والاستيراد", acts: ["view", "edit", "import", "export"] },
 ];
 
 /** every area of the screens the system has now, in the order of the screens */

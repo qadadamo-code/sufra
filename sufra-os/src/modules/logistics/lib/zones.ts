@@ -72,13 +72,13 @@ export function zoneOf(p: LatLng, zones: Zone[] = DEFAULT_ZONES, maxKm = 15): Zo
   return best;
 }
 
-/** How well a lane end matches a zone: 2 = the zone itself, 1 = its governorate, 0 = anywhere, −1 = no. */
+/** How well a lane end matches a zone: 2 = the zone itself, 1 = its governorate, 0.5 = its region (the Delta), 0 = anywhere, −1 = no. */
 export function endMatch(end: string, zone: Zone | null): number {
   if (end === "*") return 0;
   if (!zone) return -1;
   if (end === zone.id) return 2;
   if (end === `gov:${zone.gov}`) return 1;
-  if (end === "gov:delta" && DELTA.includes(zone.gov)) return 1;
+  if (end === "gov:delta" && DELTA.includes(zone.gov)) return 0.5;
   return -1;
 }
 

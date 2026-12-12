@@ -5,7 +5,7 @@
  */
 import { norm } from "../../../lib/arabic";
 import { ALLERGENS, fitsDiet, type Allergen, type Diet } from "./dietary";
-import { catName, dietFor, defaultOptions, validateSuggestions, type ChatTurn, type Lang, type Suggestion, type WaiterContext, type WaiterItem, type WaiterMenu, type WaiterReply } from "./protocol";
+import { DEFAULT_RULES, catName, dietFor, defaultOptions, validateSuggestions, type ChatTurn, type Lang, type Suggestion, type WaiterContext, type WaiterItem, type WaiterMenu, type WaiterReply } from "./protocol";
 import { searchMenu } from "./tools";
 
 export const detectLang = (s: string, fallback: Lang = "ar"): Lang => (/[؀-ۿ]/.test(s) ? "ar" : /[a-z]/i.test(s) ? "en" : fallback);
@@ -44,7 +44,11 @@ export function mentionedItems(menu: WaiterMenu, text: string): WaiterItem[] {
         // every significant word of the dish name appears (ignoring the article)
         const ws = n.split(" ").map(strip).filter((w) => w.length > 2);
         if (ws.length && ws.every((w) => tWords.some((x) => x === w || (w.length > 3 && x.startsWith(w))))) best = Math.max(best, ws.join("").length);
-        else if (ws[0] && ws[0].length > 3 && tWords.includes(ws[0])) best = Math.max(best, ws[0].length / 2);
+        else {
+          // one distinctive word is enough ("kofta" → "Grilled kofta") when no other dish shares it
+          const w = ws.find((x) => x.length > 3 && tWords.includes(x) && menu.items.filter((o) => norm(`${o.name.ar} ${o.name.en}`).includes(x)).length === 1);
+          if (w) best = Math.max(best, w.length / 2);
+        }
       }
     }
     if (best) hits.push({ i, score: best });
@@ -80,8 +84,8 @@ const money = (v: number, cur: string, lang: Lang) => (lang === "ar" ? `${v.toLo
 const nm = (i: WaiterItem, lang: Lang) => i.name[lang] || i.name.ar || i.name.en;
 
 /** A sensible spread for the table: mains for ~2/3 of the party, a shared starter or salad, drinks, within budget. */
-export function planForParty(menu: WaiterMenu, party: number, budget: number | null): { itemId: string; qty: number }[] {
-  const avail = menu.items.filter((i) => i.available);
+export function planForParty(menu: WaiterMenu, party: number, budget: number | null, excluded: string[] = []): { itemId: string; qty: number }[] {
+  const avail = menu.items.filter((i) => i.available && !excluded.includes(i.id));
   const isCat = (i: WaiterItem, words: string[]) => any(norm(`${catName(menu, i.categoryId).ar} ${catName(menu, i.categoryId).en}`), words);
   const pop = (a: WaiterItem, b: WaiterItem) => Number(b.tags.includes("popular")) - Number(a.tags.includes("popular")) || a.price - b.price;
   const mains = avail.filter((i) => isCat(i, ["مشويات", "طواجن", "محاشي", "grill", "tagine", "main", "stuffed"])).sort(pop);
@@ -109,14 +113,14 @@ export function planForParty(menu: WaiterMenu, party: number, budget: number | n
 }
 
 /** The "goes well with" pick: a drink or a dessert the cart does not have yet. */
-export function pairingFor(menu: WaiterMenu, cart: { itemId: string }[]): WaiterItem | null {
+export function pairingFor(menu: WaiterMenu, cart: { itemId: string }[], excluded: string[] = []): WaiterItem | null {
   const inCart = new Set(cart.map((c) => c.itemId));
   const cats = cart.map((c) => norm(catName(menu, menu.items.find((i) => i.id === c.itemId)?.categoryId ?? "").en + " " + catName(menu, menu.items.find((i) => i.id === c.itemId)?.categoryId ?? "").ar));
   const hasDrink = cats.some((c) => c.includes("drink") || c.includes("مشروبات"));
   const hasDessert = cats.some((c) => c.includes("dessert") || c.includes("حلويات"));
   const want = !hasDrink ? ["drink", "مشروبات"] : !hasDessert ? ["dessert", "حلويات"] : null;
   if (!want) return null;
-  return menu.items.filter((i) => i.available && !inCart.has(i.id) && any(norm(`${catName(menu, i.categoryId).en} ${catName(menu, i.categoryId).ar}`), want)).sort((a, b) => Number(b.tags.includes("popular")) - Number(a.tags.includes("popular")))[0] ?? null;
+  return menu.items.filter((i) => i.available && !inCart.has(i.id) && !excluded.includes(i.id) && any(norm(`${catName(menu, i.categoryId).en} ${catName(menu, i.categoryId).ar}`), want)).sort((a, b) => Number(b.tags.includes("popular")) - Number(a.tags.includes("popular")))[0] ?? null;
 }
 
 export function localAnswer(input: { messages: ChatTurn[]; lang: Lang; menu: WaiterMenu; context: WaiterContext }): WaiterReply {
@@ -127,9 +131,11 @@ export function localAnswer(input: { messages: ChatTurn[]; lang: Lang; menu: Wai
   const t = norm(last);
   const items = mentionedItems(menu, last);
   const cur = menu.currency;
-  const reply = (text: string, suggestions: Suggestion[] = [], itemIds: string[] = []): WaiterReply => ({ ok: true, reply: text, suggestions: validateSuggestions(suggestions, menu, context.mode), itemIds: [...new Set(itemIds)].slice(0, 6), source: "local" });
+  const rules = context.rules ?? DEFAULT_RULES;
+  const upsell = rules.upsell !== "off" && rules.maxUpsell > 0;
+  const reply = (text: string, suggestions: Suggestion[] = [], itemIds: string[] = []): WaiterReply => ({ ok: true, reply: text, suggestions: validateSuggestions(suggestions, menu, context.mode, rules), itemIds: [...new Set(itemIds)].slice(0, 6), source: "local" });
   const allergen = ALLERGEN_WORDS.find(([, ws]) => any(t, ws))?.[0] ?? null;
-  const table = context.mode === "table";
+  const table = context.mode === "table" && rules.services;
 
   // service
   if (any(t, ["الحساب", "الشيك", "حسابنا", "bill", "check please", "the check"])) {
@@ -213,9 +219,9 @@ export function localAnswer(input: { messages: ChatTurn[]; lang: Lang; menu: Wai
   // party / budget
   const party = partyIn(last) ?? context.party ?? null;
   const budget = budgetIn(last) ?? context.budget ?? null;
-  if (partyIn(last) || budgetIn(last)) {
+  if (rules.budgetHelper && (partyIn(last) || budgetIn(last))) {
     const p = party ?? 2;
-    const plan = planForParty(menu, p, budget);
+    const plan = planForParty(menu, p, budget, rules.excluded);
     const total = plan.reduce((a, l) => a + (menu.items.find((i) => i.id === l.itemId)?.price ?? 0) * l.qty, 0);
     const lines = plan.map((l) => `${l.qty}× ${nm(menu.items.find((i) => i.id === l.itemId)!, lang)}`);
     return reply(
@@ -236,7 +242,7 @@ export function localAnswer(input: { messages: ChatTurn[]; lang: Lang; menu: Wai
       d.heat === 2 ? L("حرّاق", "spicy") : "",
       d.allergens.length ? L(`ممكن يكون فيه: ${d.allergens.map((a) => ALLERGENS[a].ar).join("، ")}`, `may contain: ${d.allergens.map((a) => ALLERGENS[a].en.toLowerCase()).join(", ")}`) : "",
     ].filter(Boolean);
-    const pair = pairingFor(menu, [{ itemId: it.id }, ...(context.cart ?? [])]);
+    const pair = upsell ? pairingFor(menu, [{ itemId: it.id }, ...(context.cart ?? [])], rules.excluded) : null;
     return reply(
       `${nm(it, lang)} — ${bits.join(" · ")}.${it.available ? "" : L(" للأسف خلص النهارده.", " Sold out today.")}${pair ? L(` وبيحلى معاه ${nm(pair, lang)}.`, ` Goes well with ${nm(pair, lang)}.`) : ""}`,
       it.available ? [{ kind: "add", itemId: it.id, qty: 1, optionIds: defaultOptions(menu, it), note: "", reason: L("ضيفه للطلب", "Add to your order") }] : [],
@@ -246,8 +252,11 @@ export function localAnswer(input: { messages: ChatTurn[]; lang: Lang; menu: Wai
 
   // recommendations (and pairing with what is in the cart)
   if (any(t, ["ترشح", "رشحلي", "اقترح", "اقتراح", "ايه الحلو", "ايه احسن", "احسن حاجه", "مش عارف", "جعان", "recommend", "suggest", "best", "popular", "what's good", "hungry", "surprise"]) || (context.cart?.length && any(t, ["كمان", "ايه كمان", "more", "else", "with it", "معاه"]))) {
-    const pair = context.cart?.length ? pairingFor(menu, context.cart) : null;
-    const picks = menu.items.filter((i) => i.available && (i.tags.includes("popular") || i.tags.includes("chef")) && (!budget || i.price <= budget)).slice(0, 4);
+    const pair = upsell && context.cart?.length ? pairingFor(menu, context.cart, rules.excluded) : null;
+    const picks = menu.items
+      .filter((i) => i.available && !rules.excluded.includes(i.id) && (rules.promoted.includes(i.id) || i.tags.includes("popular") || i.tags.includes("chef")) && (!budget || i.price <= budget))
+      .sort((a, b) => Number(rules.promoted.includes(b.id)) - Number(rules.promoted.includes(a.id)))
+      .slice(0, 4);
     return reply(
       pair
         ? L(`مع طلبك، ${nm(pair, lang)} (${money(pair.price, cur, lang)}) هيبقى حلو. وكمان الناس بتحب: ${picks.map((i) => nm(i, lang)).join("، ")}.`, `With your order, ${nm(pair, lang)} (${money(pair.price, cur, lang)}) works great. Guests also love: ${picks.map((i) => nm(i, lang)).join(", ")}.`)

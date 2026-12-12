@@ -3,13 +3,13 @@
  * Keyboard: S search · N new · K send · H hold · P pay · D discount · X split · T transfer · O open checks.
  */
 import { useBoxCashWarn } from "./safeMoves";
-import { channelFor, channelsOf, levelPrice, modeOf, onInBranch, soldOn, taxFor, type SalesChannelDef } from "@/data/channels";
+import { channelFor, channelsOf, modeOf, onInBranch, soldOn, taxFor, type SalesChannelDef, priced, channelPrice } from "@/data/channels";
 import { DayCloseLock } from "./components/DayCloseParts";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { onSchedule, scheduleLabel } from "@/modules/menu/rules";
 import { Link, useSearchParams } from "react-router-dom";
 import { motion } from "motion/react";
-import { ArrowLeftRight, BellRing, Bike, Building2, ChefHat, ClipboardList, Hash, LayoutGrid, Maximize2, Minimize2, Minus, Plus, ReceiptText, RotateCcw, Shuffle, UserRound, Users, Wallet } from "lucide-react";
+import { StickyNote, ArrowLeftRight, BellRing, Bike, Building2, ChefHat, ClipboardList, Hash, LayoutGrid, Maximize2, Minimize2, Minus, Plus, ReceiptText, RotateCcw, Shuffle, UserRound, Users, Wallet } from "lucide-react";
 import { useApproval } from "@/auth/approval";
 import { useSession } from "@/auth/session";
 import { useDb, useLive, useRepo, useRow } from "@/data/hooks";
@@ -24,6 +24,10 @@ import type { ReceiptModel } from "@/lib/receipt";
 import { AnimatedMoney, Badge, Button, Dialog, Input, useCommands, useHotkeys, useIsMobile, useToast } from "@/ui";
 import { MenuPanel } from "./components/MenuPanel";
 import { ModifierSheet, type ModifierChoice } from "./components/ModifierSheet";
+import { OrderNoteDialog } from "./components/OrderNoteDialog";
+import { useProfile } from "@/modules/onboarding/useProfile";
+import { notesFor } from "@/modules/onboarding/profile";
+import { incompleteLines, missingGroups } from "./requiredOptions";
 import { TicketPanel } from "./components/TicketPanel";
 import { LineSheet, WasteChoice } from "./components/LineSheet";
 import { useFame } from "@/modules/menu/useFame";
@@ -74,6 +78,8 @@ import { workDayStart } from "@/lib/workDay";
 
 const ACTIVE_KEY = "sufra-os.pos.active";
 type Kind = "dine_in" | "takeaway" | "pickup" | "delivery";
+/** an app order needs its order code: an aggregator channel (unless switched off), or a delivery channel marked to ask */
+const needsCode = (c: SalesChannelDef) => (c.kind === "aggregator" ? c.askCode !== false : !!c.askCode);
 const NEW_DRAFT = (kind: Kind = "dine_in"): TicketDraft => ({ mode: kind === "pickup" ? "takeaway" : kind, pickup: kind === "pickup", tableIds: [], guests: kind === "dine_in" ? 2 : 1, customerId: null, deliveryFee: 0, delivery: null, pickupAt: null });
 
 export default function Register() {
@@ -102,7 +108,6 @@ export default function Register() {
   const captain = thisDev.active && thisDev.data?.deviceKind === "captain";
   const entryOnly = thisDev.active && (thisDev.data?.deviceKind === "entry" || captain);
   const owner = useShiftOwner(shift);
-  const receiptSrc = useReceiptSourceBuilder();
   const searchRef = useRef<HTMLInputElement>(null);
 
   // the cashier opens empty, with no order picked; tapping an item starts a new order
@@ -151,7 +156,10 @@ export default function Register() {
   const payments = activeId ? paymentsLive.filter((p) => p.checkId === activeId) : [];
   const tables = useLive("tables", { where: { active: true }, orderBy: [{ field: "label" }] }).data;
   const zones = useLive("zones", { orderBy: [{ field: "sort" }] }).data;
-  const customers = useLive("customers").data;
+  // only the customers on the open checks and the current order are loaded (not the whole customer list)
+  const custIds = [...new Set([...openChecks.map((c) => c.customerId), ...openOrders.map((o) => o.customerId), draft.customerId].filter((x): x is string => !!x))].sort();
+  const customers = useLive("customers", { where: { id: custIds.length ? custIds : ["-"] } }, { enabled: custIds.length > 0 }).data;
+  const receiptSrc = useReceiptSourceBuilder(customers);
   const staffNames = useStaffNames();
   const openDeliveryOrders = openOrders.filter((o) => o.mode === "delivery" && (!session.branchId || o.branchId === session.branchId));
   const openDeliveries = openDeliveryOrders.length;
@@ -199,6 +207,9 @@ export default function Register() {
   /* ── dialogs ── */
   const [modItem, setModItem] = useState<MenuItem | null>(null);
   const { fame, notes: quickNotes } = useFame();
+  // ملف المطعم: ملاحظات كل فئة + العامة + الأكتر كتابة، وملاحظة الطلب كله
+  const profile = useProfile();
+  const [noteOpen, setNoteOpen] = useState(false);
   const [lineItem, setLineItem] = useState<OrderItem | null>(null);
   const [lineTab, setLineTab] = useState<"edit" | "discount" | "void">("edit");
   // a line reopened in the options sheet to change its size, extras or notes
@@ -209,7 +220,7 @@ export default function Register() {
   const [aggCh, setAggCh] = useState<SalesChannelDef | null>(null);
   const [aggRef, setAggRef] = useState("");
   const [codeVal, setCodeVal] = useState("");
-  const drivers = useLive("finDocs").data.filter((x) => x.kind === DRIVER);
+  const drivers = useLive("finDocs", { where: { kind: DRIVER } }).data;
   // شاشة الدفع: رسوم التوصيل لصالح مين ونصيبه
   const payDelivery = useMemo(() => {
     const o = check ? orders.find((x) => x.mode === "delivery" && x.delivery?.providerId) : null;
@@ -303,7 +314,7 @@ export default function Register() {
   const startChannel = (c: SalesChannelDef, ref?: string) => {
     setChOpen(false);
     // an aggregator order needs the app's order code first
-    if (c.kind === "aggregator" && !ref) {
+    if (needsCode(c) && !ref) {
       setAggRef("");
       setAggCh(c);
       return;
@@ -311,7 +322,7 @@ export default function Register() {
     setAggCh(null);
     setActiveId(null);
     setShares(null);
-    const d: TicketDraft = { ...NEW_DRAFT(modeOf(c.kind)), channelId: c.id, ...(c.kind === "aggregator" ? { source: "aggregator" as const, externalRef: ref ?? null } : {}) };
+    const d: TicketDraft = { ...NEW_DRAFT(modeOf(c.kind)), channelId: c.id, ...(c.kind === "aggregator" ? { source: "aggregator" as const, externalRef: ref ?? null } : ref ? { externalRef: ref } : {}) };
     setDraft(d);
     // نظام الصالة: the cashier picks the table only in خدمة كاملة
     if (c.kind === "dine_in" && cashierPicksTable(hall)) setDlg("table");
@@ -350,10 +361,9 @@ export default function Register() {
   const channel = check ? channelFor(settings, order) : channelsOf(settings).find((c) => c.id === draft.channelId) ?? channelFor(settings, { mode: draft.mode, channelId: null });
   /** the menu of the channel: items switched off for it are gone, and each shows the channel's price */
   const channelItems = useMemo(() => {
-    const lv = channel?.level ?? 1;
     // كل فرع له منيو خاص بيه: items switched off for this branch are gone too
     const br = session.branchId;
-    return menu.items.filter((i) => soldOn(i, channel) && !(br && (i.offBranches ?? []).includes(br))).map((i) => (lv === 1 ? i : { ...i, price: levelPrice(i, lv), discount: 0 as Units }));
+    return menu.items.filter((i) => soldOn(i, channel) && !(br && (i.offBranches ?? []).includes(br))).map((i) => (!priced(channel) ? i : { ...i, price: channelPrice(i, channel), discount: 0 as Units }));
   }, [menu.items, channel, session.branchId]);
   const orderRef = check ? order?.externalRef : draft.externalRef;
 
@@ -452,12 +462,16 @@ export default function Register() {
   const pagerOrders = dayDineIn.filter((o) => o.pager);
   const pagerItems = useLive("orderItems", { where: { orderId: pagerOrders.length ? pagerOrders.map((o) => o.id) : ["-"] } }, { enabled: pagerOn && pagerOrders.length > 0 }).data;
   // ترتيب فئات الكاشير من اعدادات التشغيل; a category not listed goes after, by the menu order
-  const posOrder = printOf(listsOf(mfgSettings), session.branchId).posCatOrder;
+  const posSetup = printOf(listsOf(mfgSettings), session.branchId);
+  const posOrder = posSetup.posCatOrder;
+  // لون الفئة من اعدادات الكاشير
+  const posColors = posSetup.posCatColors;
   const posCats = useMemo(() => {
-    if (!posOrder?.length) return menu.cats;
+    const cats = posColors ? menu.cats.map((c) => (posColors[c.id] ? { ...c, color: posColors[c.id] } : c)) : menu.cats;
+    if (!posOrder?.length) return cats;
     const at = new Map(posOrder.map((id, i) => [id, i]));
-    return [...menu.cats].sort((a, b) => (at.get(a.id) ?? posOrder.length + a.sort) - (at.get(b.id) ?? posOrder.length + b.sort));
-  }, [menu.cats, posOrder]);
+    return [...cats].sort((a, b) => (at.get(a.id) ?? posOrder.length + a.sort) - (at.get(b.id) ?? posOrder.length + b.sort));
+  }, [menu.cats, posOrder, posColors]);
   const stockOf = useBranchStock(session.branchId, menu.items);
   // الوقت المتوقع للأوردر الجديد فوق زر الإرسال: refreshed as lines change and every 20s
   const [eta, setEta] = useState<number | null>(null);
@@ -494,6 +508,8 @@ export default function Register() {
     // a tap adds the item at once, as a line of its own with no extras; its options and notes open by
     // tapping the line in the bill, or by a long press on the item (forceSheet)
     // قناة البيع قبل الخيارات الإضافية: من غير فاتورة مفتوحة، أول صنف بيسأل عن القناة الأول
+    // required options not filled by the defaults: the options sheet opens before the line goes on the bill
+    if (!forceSheet && missingGroups(item, channelMods.filter((m) => item.modifierGroupIds.includes(m.groupId) && m.isDefault && m.available), menu.groups, channelMods.filter((m) => m.available)).length) forceSheet = true;
     if (forceSheet && !(check && live) && !draft.channelId && !draft.tableIds.length && !draft.customerId && visibleChannels.length) {
       pendingSheet.current = item;
       askChannel();
@@ -519,14 +535,18 @@ export default function Register() {
       setActiveId(null);
       setDraft((d) => ({ ...NEW_DRAFT(modeOf(c.kind)), customerId: d.customerId, channelId: c.id, ...(c.kind === "aggregator" ? { source: "aggregator" as const, externalRef: null } : {}) }));
     } else {
-      const t = await loadTicket(db, check.id);
+      // faster: the ticket on screen, the next dialog at once, the writes in parallel
+      const t = live && orders.length ? { check, orders, items } : await loadTicket(db, check.id);
       if (!t) return;
+      if (c.kind === "dine_in" && cashierPicksTable(hall)) setDlg("moveTable");
+      else if (c.kind === "delivery") setDlg("customer");
+      else if (needsCode(c)) (setCodeVal(""), setDlg("code"));
       await run(() => changeChannel(db, t, c, menu.items));
       toast({ title: L(`الطلب اتحول لـ ${c.name}`, `Order moved to ${c.name}`), tone: "success" });
+      return;
     }
-    if (c.kind === "dine_in" && cashierPicksTable(hall)) setDlg(check ? "moveTable" : "table");
-    else if (c.kind === "delivery" && check) setDlg("customer");
-    else if (c.kind === "aggregator") (setCodeVal(""), setDlg("code"));
+    if (c.kind === "dine_in" && cashierPicksTable(hall)) setDlg("table");
+    else if (needsCode(c)) (setCodeVal(""), setDlg("code"));
   };
   const saveCode = async () => {
     const v = codeVal.trim();
@@ -670,7 +690,18 @@ export default function Register() {
   };
   /** توصيل: بيانات الزبون والمندوب بتتطلب بعد تسجيل الأصناف وقبل دخول الطلب للمطبخ */
   const needsDelivery = () => !!check && order?.mode === "delivery" && (order.source ?? "pos") !== "aggregator" && items.some((i) => i.status === "new") && (!order.delivery?.address || (!order.driverId && !deliveryAsked.current.has(check.id)));
+  // lines whose required options are missing: yellow on the bill, no send and no pay until they are filled
+  const incomplete = useMemo(() => incompleteLines(items.filter((i) => i.status === "new"), menu.items, menu.groups, channelMods.filter((m) => m.available)), [items, menu.items, menu.groups, channelMods]);
+  const stopIncomplete = () => {
+    if (!incomplete.size) return false;
+    const line = items.find((i) => incomplete.has(i.id));
+    const mi = line ? menu.items.find((x) => x.id === line.itemId) : undefined;
+    toast({ tone: "warn", title: L("فيه صنف خياراته الإجبارية ناقصة", "A line is missing required options"), description: L("اختار الخيارات الإجبارية للأصناف اللي باللون الأصفر الأول.", "Pick the required options of the yellow lines first.") });
+    if (line && mi) (setEditLine(line), setModItem(mi));
+    return true;
+  };
   const send = async (checked = false) => {
+    if (stopIncomplete()) return;
     if (!checked && needsDelivery()) {
       afterCustomer.current = "send";
       return setDlg("customer");
@@ -786,6 +817,7 @@ export default function Register() {
     // طلب توصيل مقفول: بياناته والمندوب للمشاهدة بس
     const dOrder = os.find((o) => o.mode === "delivery") ?? null;
     setClosedDel(dOrder ? { customerId: c.customerId ?? dOrder.customerId ?? null, delivery: dOrder.delivery, deliveryFee: dOrder.deliveryFee, pickupAt: null, driverId: dOrder.driverId ?? null, channelName: channelFor(settings, dOrder)?.name ?? null } : null);
+    await receiptSrc.need(c.customerId ?? os[0]?.customerId);
     setReceipt({ model: withPickup(receiptSrc.fromReceipt(r, c, os, ps, null, null), os), etaError: null, title: L(`إيصال ${r.receiptNo}`, `Receipt ${r.receiptNo}`) });
     setClosed({ check: c, sale: r, orders: os, payments: ps, returns: rs.filter((x) => x.kind === "RC") });
   };
@@ -800,10 +832,10 @@ export default function Register() {
     setClosedBy(who.id);
     setClosedAct(a);
   };
-  const doClosedRefund = async (picks: { lineId: string; qty: number }[], opt: MethodOpt, reason: string) => {
+  const doClosedRefund = async (picks: { lineId: string; qty: number }[], opt: MethodOpt, reason: string, delivery: boolean) => {
     if (!closed || !receiptSrc) return;
     try {
-      const res = await refundSale(db, closed.sale, picks, opt.method, { shift: shift ?? null, device, approvedBy: closedBy, reason, payMethodId: opt.payMethodId, label: opt.label });
+      const res = await refundSale(db, closed.sale, picks, opt.method, { shift: shift ?? null, device, approvedBy: closedBy, reason, payMethodId: opt.payMethodId, label: opt.label, delivery });
       setClosedAct(null);
       setClosed(null);
       setClosedDel(null);
@@ -900,6 +932,7 @@ export default function Register() {
   };
   const pay = (checked = false) => {
     if (!check || !items.some((i) => i.status !== "void")) return;
+    if (stopIncomplete()) return;
     if (!checked && needsDelivery()) {
       afterCustomer.current = "pay";
       return setDlg("customer");
@@ -939,6 +972,7 @@ export default function Register() {
     setShares(null);
     // بعد الدفع الفاتورة بتتطبع على طول من غير معاينة; the preview stays for an ETA error
     if (fresh) {
+      await receiptSrc.need(fresh.check.customerId ?? fresh.orders[0]?.customerId);
       const model = withPickup(receiptSrc.fromReceipt(res.receipt, fresh.check, fresh.orders, pays, null, res.zatca), fresh.orders);
       if (res.etaError) setReceipt({ model, etaError: res.etaError, title: L(`إيصال ${res.receipt.receiptNo}`, `Receipt ${res.receipt.receiptNo}`) });
       else {
@@ -1130,6 +1164,11 @@ export default function Register() {
           <Bike /> <span className="truncate">{delivery?.address ? [delivery.area || delivery.address, driverName].filter(Boolean).join(" · ") : L("بيانات التوصيل", "Delivery details")}</span>
         </button>
       ) : null}
+      {check && order ? (
+        <button type="button" onClick={() => setNoteOpen(true)} className={cn(chip, order.note ? "border-brass/60 bg-brass-soft text-brass-text" : "text-muted")} aria-label={L("ملاحظة الطلب", "Order note")}>
+          <StickyNote /> <span className="truncate">{order.note || L("ملاحظة للطلب كله", "Note for the whole order")}</span>
+        </button>
+      ) : null}
     </div>
   );
 
@@ -1143,6 +1182,7 @@ export default function Register() {
       className="@container h-full"
       printFailed={kitchenIssues.failedItems}
       eta={eta}
+      incomplete={incomplete}
       onLine={(it) => {
         if (blockedOut()) return;
         // a line not sent yet opens the extras, edits and notes straight away; a sent one opens void/discount
@@ -1190,7 +1230,7 @@ export default function Register() {
       ) : null}
       {/* toolbar */}
       <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-line bg-surface/70 px-3 py-2 backdrop-blur md:px-4">
-        <Button size="sm" variant="soft" icon={<Plus className="size-4" />} onClick={() => leave(askChannel)}>
+        <Button size="sm" variant="brass" icon={<Plus className="size-4" />} onClick={() => leave(askChannel)}>
           {L("طلب جديد", "New")}
         </Button>
         {/* فواتير مفتوحة: القنوات بقت فلتر جوه الشاشة بعددها */}
@@ -1270,11 +1310,13 @@ export default function Register() {
       ) : null}
 
       {/* dialogs */}
+      <OrderNoteDialog open={noteOpen} onClose={() => setNoteOpen(false)} value={order?.note ?? ""} presets={profile.notes.orderNotes}
+        onSave={(v) => { setNoteOpen(false); void ticket().then((t) => t && run(() => setTicketMeta(db, t, { note: v }))); }} />
       <ModifierSheet
         item={modItem}
         groups={menu.groups}
         mods={channelMods}
-        quickNotes={quickNotes}
+        quickNotes={notesFor(profile, menu.cats.find((c) => c.id === modItem?.categoryId)?.name, quickNotes)}
         guests={guests}
         seat={null}
         course={1}
@@ -1547,7 +1589,7 @@ export default function Register() {
               setClosed({ ...closed, sale: r, payments: ps });
               if (receiptSrc) setReceipt((x) => (x ? { ...x, model: withPickup(receiptSrc.fromReceipt(r, closed.check, closed.orders, ps, null, null), closed.orders) } : x));
             }} />
-          <RefundBillDialog open={closedAct === "refund"} onClose={() => setClosedAct(null)} sale={closed.sale} returns={closed.returns} payments={closed.payments} shiftOpen={!!shift} onRefund={(p, o, r) => void doClosedRefund(p, o, r)} />
+          <RefundBillDialog open={closedAct === "refund"} onClose={() => setClosedAct(null)} sale={closed.sale} returns={closed.returns} payments={closed.payments} shiftOpen={!!shift} onRefund={(p, o, r, f) => void doClosedRefund(p, o, r, f)} />
         </>
       ) : null}
       <OpenChecksDialog open={dlg === "checks"} onClose={() => (setDlg(null), setChFilter(null))} rows={rows} channels={openByChannel.map(({ c, n }) => ({ id: c.id, name: c.name, n }))} channelOf={(r) => (r.order ? channelFor(settings, r.order)?.id ?? null : null)} initialChannel={chFilter} title={L("فواتير مفتوحة", "Open bills")} activeId={activeId} onPick={(c) => (setDlg(null), setChFilter(null), c.id === activeId ? undefined : leave(() => setActiveId(c.id)))} />

@@ -335,3 +335,62 @@ describe("/api/pay-refund and /api/pay-status", () => {
     expect(j.webhooks.moyasar).toBe("https://sufra-planet-crm.vercel.app/api/pay-webhook-moyasar");
   });
 });
+
+/* ───────── security (0120 step-up · refund race · webhook amount), docs/security-audit.md ───────── */
+
+describe("payments — security", () => {
+  const MGR = "55555555-5555-4555-8555-555555555555";
+  async function paid(extra: Partial<PayDb> = {}) {
+    const f = fakeDb();
+    Object.assign(f.db, extra);
+    const { d } = deps(f.db);
+    const pi = await (await handleIntent(post("pay-intent", { restaurantId: RID, checkId: CID, amount: 10_000_000, returnUrl: RET }), d)).json();
+    await f.db.record(pi.id, "succeeded", "192036465", null);
+    return { f, d, id: pi.id as string };
+  }
+
+  it("refund: an approvedBy id from the body is refused unless the server can prove the step-up", async () => {
+    const { f, d, id } = await paid({ stepUpOk: async (_jwt, _rid, a) => a === MGR });
+    const forged = await handleRefund(post("pay-refund", { intentId: id, amount: 1_000_000, reason: "x", approvedBy: "66666666-6666-4666-8666-666666666666" }, { authorization: "Bearer manager-jwt" }), d);
+    expect(forged.status).toBe(403);
+    expect(f.refunds).toHaveLength(0);
+    const ok = await handleRefund(post("pay-refund", { intentId: id, amount: 1_000_000, reason: "x", approvedBy: MGR }, { authorization: "Bearer manager-jwt" }), d);
+    expect(ok.status).toBe(200);
+    expect(f.refunds[0].approved_by).toBe(MGR);
+  });
+
+  it("refund: two refunds sent at once can't both pass the refundable check (compare-and-set)", async () => {
+    let refunded = 0;
+    const { f, d, id } = await paid({
+      casRefunded: async (_id, from, to) => {
+        if (refunded !== from) return false;
+        refunded = to;
+        f.intents.set(_id, { ...f.intents.get(_id)!, refunded: to });
+        return true;
+      },
+    });
+    const body = { intentId: id, amount: 8_000_000, reason: "x" };
+    const [a, b] = await Promise.all([
+      handleRefund(post("pay-refund", body, { authorization: "Bearer manager-jwt" }), d),
+      handleRefund(post("pay-refund", body, { authorization: "Bearer manager-jwt" }), d),
+    ]);
+    expect([a.status, b.status].sort()).toEqual([200, 409]);
+    expect(refunded).toBe(8_000_000);
+    expect(f.refunds).toHaveLength(1);
+  });
+
+  it("webhook: a signed 'paid' for less than the bill does not settle it", async () => {
+    const { f, d, id } = await (async () => {
+      const f = fakeDb();
+      const { d } = deps(f.db);
+      const pi = await (await handleIntent(post("pay-intent", { restaurantId: RID, checkId: CID, amount: 10_000_000, returnUrl: RET }), d)).json();
+      return { f, d, id: pi.id as string };
+    })();
+    const obj = { ...PAYMOB_OBJ, amount_cents: 100, order: { id: 217503754, merchant_order_id: id } };
+    const hmac = node("sha512", ENV.PAYMOB_HMAC, paymobHmacString(obj));
+    const res = await handleWebhook("paymob", post(`pay-webhook-paymob?hmac=${hmac}`, { type: "TRANSACTION", obj }), d);
+    expect(res.status).toBe(200);
+    expect(f.intents.get(id)?.status).toBe("failed");
+    expect(f.payments).toHaveLength(0);
+  });
+});

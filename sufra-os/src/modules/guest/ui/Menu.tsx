@@ -6,6 +6,7 @@ import { cn } from "@/lib/cn";
 import { matches } from "@/lib/arabic";
 import { Badge, EmptyState, Money, useReduced } from "@/ui";
 import { itemImage } from "../data/images";
+import { dietOf, fitsDiet, type Diet, type DietInfo } from "../waiter/dietary";
 import type { MenuItemView } from "../cart";
 import { useGuest } from "./context";
 import { Photo } from "./bits";
@@ -34,11 +35,40 @@ export function TagChips({ tags, max = 2 }: { tags: string[]; max?: number }) {
 }
 
 /** Search + sticky category bar with scroll-spy + sections of item cards. */
-export function MenuBrowser({ onOpen, topOffset = 0, header }: { onOpen: (item: MenuItemView) => void; topOffset?: number; header?: React.ReactNode }) {
+const DIET_CHIPS: { id: Diet; ar: string; en: string }[] = [
+  { id: "veg", ar: "🌱 نباتي", en: "🌱 Veggie" },
+  { id: "spicy", ar: "🌶️ حرّاق", en: "🌶️ Spicy" },
+  { id: "mild", ar: "مش حرّاق", en: "Mild" },
+  { id: "light", ar: "خفيف (≤٤٥٠ سعر)", en: "Light (≤450 kcal)" },
+  { id: "no_gluten", ar: "من غير جلوتين", en: "Gluten-free" },
+  { id: "no_dairy", ar: "من غير ألبان", en: "Dairy-free" },
+  { id: "no_nuts", ar: "من غير مكسرات", en: "Nut-free" },
+  { id: "no_egg", ar: "من غير بيض", en: "Egg-free" },
+  { id: "no_sesame", ar: "من غير سمسم", en: "Sesame-free" },
+  { id: "no_fish", ar: "من غير سمك", en: "Fish-free" },
+];
+
+/** dietary facts for every menu item (keyword rules + explicit allergen:/kcal: tags) — estimated, shown as such */
+export function useDietMap(): Map<string, DietInfo> {
+  const { menu } = useGuest();
+  return useMemo(() => {
+    const m = new Map<string, DietInfo>();
+    for (const i of menu.items) {
+      const cat = menu.categories.find((c) => c.id === i.categoryId);
+      const opts = menu.modifiers.filter((x) => i.modifierGroupIds.includes(x.groupId)).map((x) => `${x.name.ar} ${x.name.en}`);
+      m.set(i.id, dietOf(i, cat ? `${cat.name.ar} ${cat.name.en}` : "", opts));
+    }
+    return m;
+  }, [menu]);
+}
+
+export function MenuBrowser({ onOpen, topOffset = 0, header, dietary = true }: { onOpen: (item: MenuItemView) => void; topOffset?: number; header?: React.ReactNode; dietary?: boolean }) {
   const { menu, cart } = useGuest();
   const { t, L, loc } = useT();
   const reduced = useReduced();
   const [q, setQ] = useState("");
+  const [diet, setDiet] = useState<Diet[]>([]);
+  const dietMap = useDietMap();
   const [active, setActive] = useState<string | null>(menu.categories[0]?.id ?? null);
   const sections = useRef(new Map<string, HTMLElement>());
   const bar = useRef<HTMLDivElement>(null);
@@ -50,7 +80,12 @@ export function MenuBrowser({ onOpen, topOffset = 0, header }: { onOpen: (item: 
     return m;
   }, [cart]);
 
-  const filtered = useMemo(() => (q.trim() ? menu.items.filter((i) => matches(`${i.name.ar} ${i.name.en} ${i.description.ar} ${i.description.en}`, q)) : menu.items), [menu.items, q]);
+  const filtered = useMemo(() => {
+    let items = q.trim() ? menu.items.filter((i) => matches(`${i.name.ar} ${i.name.en} ${i.description.ar} ${i.description.en}`, q)) : menu.items;
+    if (diet.length) items = items.filter((i) => fitsDiet(dietMap.get(i.id)!, diet));
+    return items;
+  }, [menu.items, q, diet, dietMap]);
+  const filtering = !!q.trim() || diet.length > 0;
   const byCat = useMemo(() => {
     const m = new Map<string, MenuItemView[]>();
     for (const i of filtered) m.set(i.categoryId, [...(m.get(i.categoryId) ?? []), i]);
@@ -71,7 +106,7 @@ export function MenuBrowser({ onOpen, topOffset = 0, header }: { onOpen: (item: 
     );
     sections.current.forEach((el) => io.observe(el));
     return () => io.disconnect();
-  }, [cats.length, topOffset, q]);
+  }, [cats.length, topOffset, q, diet]);
 
   // keep the active chip visible
   useEffect(() => {
@@ -107,6 +142,24 @@ export function MenuBrowser({ onOpen, topOffset = 0, header }: { onOpen: (item: 
             ) : null}
           </label>
         </div>
+        {dietary ? (
+          <div className="mx-auto flex max-w-2xl gap-1.5 overflow-x-auto px-4 pt-2.5 no-scrollbar" role="group" aria-label={L("فلاتر الأكل", "Dietary filters")}>
+            {DIET_CHIPS.map((d) => {
+              const on = diet.includes(d.id);
+              return (
+                <button
+                  key={d.id}
+                  type="button"
+                  aria-pressed={on}
+                  onClick={() => setDiet((x) => (on ? x.filter((y) => y !== d.id) : [...x.filter((y) => !(d.id === "spicy" && y === "mild") && !(d.id === "mild" && y === "spicy")), d.id]))}
+                  className={cn("h-8 shrink-0 rounded-full border px-3 text-[12.5px] font-semibold transition-colors", on ? "border-brass bg-brass-soft text-ink" : "border-line bg-surface text-ink-2 hover:border-line-strong")}
+                >
+                  {L(d.ar, d.en)}
+                </button>
+              );
+            })}
+          </div>
+        ) : null}
         <div ref={bar} className="mx-auto flex max-w-2xl gap-1.5 overflow-x-auto px-4 py-2.5 no-scrollbar" role="tablist" aria-label={L("الأقسام", "Categories")}>
           {cats.map((c) => (
             <button
@@ -127,7 +180,7 @@ export function MenuBrowser({ onOpen, topOffset = 0, header }: { onOpen: (item: 
 
       <div className="mx-auto max-w-2xl px-4 pt-5">
         {header}
-        {!q && popular.length ? (
+        {!filtering && popular.length ? (
           <section className="mb-8" aria-label={L("الأكثر طلبًا", "Most ordered")}>
             <h2 className="mb-3 flex items-center gap-2 text-[21px]">
               <Star className="size-5 fill-brass text-brass" aria-hidden />
@@ -147,7 +200,15 @@ export function MenuBrowser({ onOpen, topOffset = 0, header }: { onOpen: (item: 
           </section>
         ) : null}
 
-        {!cats.length ? <EmptyState compact icon={<Search />} title={L("مفيش أكلة بالاسم ده", "No dishes match")} body={L("جرّب كلمة تانية", "Try another word")} /> : null}
+        {!cats.length ? (
+          <EmptyState
+            compact
+            icon={<Search />}
+            title={diet.length && !q.trim() ? L("مفيش أطباق بالفلاتر دي", "No dishes fit these filters") : L("مفيش أكلة بالاسم ده", "No dishes match")}
+            body={diet.length ? L("شيل فلتر أو اسأل الجرسون الذكي", "Remove a filter or ask the smart waiter") : L("جرّب كلمة تانية", "Try another word")}
+          />
+        ) : null}
+        {diet.length && cats.length ? <p className="mb-4 text-[11.5px] text-faint">{L("الحساسية والسعرات تقديرية من وصف الأطباق — اتأكد من الجرسون لو الحساسية شديدة.", "Allergens and calories are estimated from the dish descriptions — check with your waiter for severe allergies.")}</p> : null}
 
         <div className="grid gap-9">
           {cats.map((c) => (

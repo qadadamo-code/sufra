@@ -92,7 +92,13 @@ export function PinLoginPage() {
     } catch (e) {
       if ((e as { code?: string }).code === "pin_locked") {
         setTries(0);
-        setCooldown(COOLDOWN_S);
+        // the server says how long (it doubles on repeated misses); never shorter than the local pause
+        setCooldown(Math.max(COOLDOWN_S, Math.min(3600, Number((e as { retryAfter?: number }).retryAfter) || 0)));
+        return false;
+      }
+      const dc = (e as { code?: string }).code;
+      if (dc === "device_pending" || dc === "device_blocked" || dc === "device_unknown") {
+        toast({ tone: "error", title: dc === "device_blocked" ? (lang === "ar" ? "الجهاز ده موقوف" : "This device is blocked") : (lang === "ar" ? "الجهاز ده مستني موافقة المالك" : "This device is waiting for the owner's approval"), description: lang === "ar" ? "المالك يوافق عليه من الإعدادات ← الأمان ← الأجهزة." : "The owner approves it in Settings → Security → Devices." });
         return false;
       }
       if ((e as { code?: string }).code === "pin_shared") {

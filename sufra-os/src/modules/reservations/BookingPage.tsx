@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useParams } from "react-router-dom";
 import { AnimatePresence, motion } from "motion/react";
-import { Baby, CalendarDays, Cake, Check, Clock, MapPin, Phone, Users } from "lucide-react";
+import { Baby, BellRing, CalendarDays, CalendarPlus, Check, Clock, MapPin, MessageCircle, Phone, ShieldCheck, Users } from "lucide-react";
 import { useRepo } from "@/data/hooks";
 import type { ReservationTag } from "@/data/types";
 import { useDict, useT } from "@/i18n/i18n";
@@ -11,6 +11,10 @@ import { Button, EmptyState, Input, Skeleton, Textarea, useReduced } from "@/ui"
 import { Mark } from "@/shell/Logo";
 import { AuthToggles, StarPattern } from "@/pages/AuthChrome";
 import { guestBooking, isoDate, validPhone, type BookingInfo, type PublicSlot } from "./booking";
+import { GuestService } from "@/modules/guest/api/service";
+import { DEFAULT_GUEST_SETTINGS } from "@/data/guestTypes";
+import { bookingNote, confirmationText, depositQuote, icsFor, isPeak, occasionsFor, whatsappLink, type Occasion } from "./bookingExtras";
+import { formatMoney, UNITS_PER_MAJOR } from "@/lib/money";
 import { resDict } from "./dict";
 import { addDays, parseDate } from "./useRes";
 
@@ -35,6 +39,14 @@ export default function BookingPage() {
   const [tried, setTried] = useState(false);
   const [done, setDone] = useState<{ startsAt: string; party: number } | null>(null);
   const details = useRef<HTMLDivElement>(null);
+  const [gs, setGs] = useState(DEFAULT_GUEST_SETTINGS.booking);
+  const [occasion, setOccasion] = useState<Occasion | null>(null);
+  const [agree, setAgree] = useState(false);
+  const [wl, setWl] = useState<"idle" | "busy" | "done" | "error">("idle");
+
+  useEffect(() => {
+    void new GuestService(repo).guestSettings(restaurantSlug).then((g) => setGs(g.booking));
+  }, [repo, restaurantSlug]);
 
   useEffect(() => {
     api.info(restaurantSlug).then(setInfo, () => setInfo(null));
@@ -72,14 +84,30 @@ export default function BookingPage() {
   }, [slots]);
   const anyOpen = (slots ?? []).some((s) => s.ok);
   const phoneOk = validPhone(phone);
+  const maxParty = Math.min(info?.maxParty ?? 8, gs.maxPartyOnline);
+  const quote = slot ? depositQuote(gs, party, new Date(slot)) : null;
+  const needsAgree = !!quote?.amount || !!gs.noShowPolicy.ar.trim();
+  const money = (n: number) => formatMoney(Math.round(n * UNITS_PER_MAJOR), { lang });
+  const joinWaitlist = async () => {
+    setTried(true);
+    if (!name.trim() || !phoneOk) return;
+    setWl("busy");
+    try {
+      await api.waitlist(restaurantSlug, { date, party, name, phone });
+      setWl("done");
+    } catch {
+      setWl("error");
+    }
+  };
 
   const submit = async () => {
     setTried(true);
     setError(null);
-    if (!slot || !name.trim() || !phoneOk) return;
+    if (!slot || !name.trim() || !phoneOk || (needsAgree && !agree)) return;
     setBusy(true);
     try {
-      await api.book(restaurantSlug, { startsAt: slot, party, name, phone, note, tags });
+      const allTags = [...new Set([...tags, ...(occasion?.tag ? [occasion.tag] : [])])] as ReservationTag[];
+      await api.book(restaurantSlug, { startsAt: slot, party, name, phone, note: bookingNote(occasion, [note, quote?.amount ? `${L("عربون", "Deposit")} ${money(quote.amount)}` : ""].filter(Boolean).join(" · ")), tags: allTags, deposit: quote?.amount ?? 0 });
       setDone({ startsAt: slot, party });
     } catch (e) {
       const m = (e as Error).message;
@@ -150,12 +178,39 @@ export default function BookingPage() {
               </div>
               <p className="mt-4 inline-flex items-center gap-1.5 rounded-full bg-brass-soft px-3 py-1 text-[13px] font-semibold text-brass-text">{r("book.pending")}</p>
               <p className="mt-3 text-[12.5px] text-faint">{r("book.policy")}</p>
+              {done && info ? (
+                <div className="mt-4 flex flex-wrap justify-center gap-2">
+                  {(() => {
+                    const link = gs.whatsappConfirm ? whatsappLink(info.restaurant.phone, confirmationText({ restaurant: loc(info.restaurant.name), when: `${parseDate(isoDate(new Date(done.startsAt))).toLocaleDateString(lang === "ar" ? "ar-EG-u-nu-latn" : "en-GB", { weekday: "long", day: "numeric", month: "short" })} ${fmtTime(done.startsAt)}`, party: done.party, name: name.trim(), occasion, lang })) : null;
+                    return link ? (
+                      <a href={link} target="_blank" rel="noopener noreferrer" className="inline-flex h-11 items-center gap-2 rounded-xl bg-[#25D366] px-4 text-[14px] font-bold text-white">
+                        <MessageCircle className="size-4" /> {L("أكّد على واتساب", "Confirm on WhatsApp")}
+                      </a>
+                    ) : null;
+                  })()}
+                  <Button
+                    variant="secondary"
+                    icon={<CalendarPlus className="size-4" />}
+                    onClick={() => {
+                      const blob = new Blob([icsFor({ title: `${loc(info.restaurant.name)} · ${done.party}`, startsAt: new Date(done.startsAt), minutes: 90, location: loc(info.branch.address), id: done.startsAt })], { type: "text/calendar" });
+                      const a = document.createElement("a");
+                      a.href = URL.createObjectURL(blob);
+                      a.download = "sufra-booking.ics";
+                      a.click();
+                      setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+                    }}
+                  >
+                    {L("أضف للتقويم", "Add to calendar")}
+                  </Button>
+                </div>
+              ) : null}
               <Button
                 className="mt-5"
                 variant="secondary"
                 onClick={() => {
                   setDone(null);
                   setSlot(null);
+                  setAgree(false);
                   setTried(false);
                   api.slots(restaurantSlug, date, party).then(setSlots, () => {});
                 }}
@@ -168,7 +223,7 @@ export default function BookingPage() {
           <motion.main key="form" className="mx-auto -mt-6 max-w-2xl space-y-3 px-4 sm:px-6">
             <Step n={1} title={r("book.party")} icon={<Users />}>
               <div className="flex flex-wrap gap-2">
-                {Array.from({ length: info?.maxParty ?? 8 }, (_, i) => i + 1).map((n) => (
+                {Array.from({ length: maxParty }, (_, i) => i + 1).map((n) => (
                   <Pill key={n} on={party === n} onClick={() => setParty(n)} className="num size-12 text-[17px]">
                     {n}
                   </Pill>
@@ -177,7 +232,7 @@ export default function BookingPage() {
               {info ? (
                 <p className="mt-2.5 flex items-center gap-1.5 text-[12.5px] text-muted">
                   <Phone className="size-3.5" />
-                  {r("book.bigParty", { n: info.maxParty, phone: info.restaurant.phone ?? "" })}
+                  {r("book.bigParty", { n: maxParty, phone: info.restaurant.phone ?? "" })}
                 </p>
               ) : null}
             </Step>
@@ -205,7 +260,25 @@ export default function BookingPage() {
                   ))}
                 </div>
               ) : !anyOpen ? (
-                <p className="rounded-2xl bg-surface-2 p-4 text-center text-[14px] text-muted">{r("book.noSlots")}</p>
+                <div className="rounded-2xl bg-surface-2 p-4 text-center">
+                  <p className="text-[14px] text-muted">{r("book.noSlots")}</p>
+                  {gs.waitlistNotify ? (
+                    wl === "done" ? (
+                      <p className="mt-3 inline-flex items-center gap-1.5 text-[13.5px] font-semibold text-ok">
+                        <Check className="size-4" /> {L("هنبلّغك أول ما يفضى مكان", "We'll tell you as soon as a table frees up")}
+                      </p>
+                    ) : (
+                      <div className="mt-3 grid gap-2 text-start sm:grid-cols-[1fr_1fr_auto]">
+                        <Input label={r("form.name")} value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" error={tried && !name.trim() ? r("form.required") : undefined} />
+                        <Input label={r("form.phone")} value={phone} onChange={(e) => setPhone(e.target.value)} inputMode="tel" dir="ltr" className="num" placeholder="01xxxxxxxxx" error={tried && !phoneOk ? r("book.phoneInvalid") : undefined} />
+                        <Button className="self-end" variant="secondary" icon={<BellRing className="size-4" />} loading={wl === "busy"} onClick={joinWaitlist}>
+                          {L("بلّغني لو فضي", "Notify me")}
+                        </Button>
+                        {wl === "error" ? <p className="text-[12.5px] text-danger sm:col-span-3">{r("book.error")}</p> : null}
+                      </div>
+                    )
+                  ) : null}
+                </div>
               ) : (
                 <div className="space-y-3">
                   {(["lunch", "evening", "late"] as const).map((g) =>
@@ -226,6 +299,7 @@ export default function BookingPage() {
                               className="num h-11 min-w-[5.25rem] px-3 text-[14.5px]"
                             >
                               {fmtTime(s.startsAt)}
+                              {s.ok && gs.deposit === "peak" && isPeak(gs, new Date(s.startsAt)) ? <span className="ms-1 text-[10px] opacity-70">●</span> : null}
                             </Pill>
                           ))}
                         </div>
@@ -242,9 +316,17 @@ export default function BookingPage() {
                   <Input label={r("form.name")} value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" error={tried && !name.trim() ? r("form.required") : undefined} />
                   <Input label={r("form.phone")} value={phone} onChange={(e) => setPhone(e.target.value)} inputMode="tel" autoComplete="tel" dir="ltr" className="num" placeholder="01xxxxxxxxx" error={tried && !phoneOk ? r("book.phoneInvalid") : undefined} />
                   <div className="flex flex-wrap gap-1.5 sm:col-span-2">
+                    {occasionsFor(gs).map((o) => {
+                      const on = occasion?.id === o.id;
+                      return (
+                        <button key={o.id} type="button" aria-pressed={on} onClick={() => setOccasion(on ? null : o)} className={cn("inline-flex h-10 items-center gap-1.5 rounded-full border px-3.5 text-[13.5px] font-semibold transition-colors", on ? "border-[var(--brand)] bg-[color-mix(in_srgb,var(--brand)_12%,transparent)] text-[var(--brand)]" : "border-line text-ink-2")}>
+                          <span aria-hidden>{o.emoji}</span>
+                          {L(o.ar, o.en)}
+                        </button>
+                      );
+                    })}
                     {(
                       [
-                        ["birthday", <Cake key="c" />],
                         ["kids", <Baby key="b" />],
                       ] as const
                     ).map(([tg, icon]) => {
@@ -260,6 +342,25 @@ export default function BookingPage() {
                   <div className="sm:col-span-2">
                     <Textarea label={r("book.note")} value={note} onChange={(e) => setNote(e.target.value)} rows={2} maxLength={300} />
                   </div>
+                  {slot && needsAgree ? (
+                    <div className="grid gap-2 rounded-2xl border border-line bg-surface-2 p-3.5 sm:col-span-2">
+                      {quote?.amount ? (
+                        <p className="flex items-start gap-2 text-[14px]">
+                          <ShieldCheck className="mt-0.5 size-4 shrink-0 text-[var(--brand)]" />
+                          <span>
+                            <b>{L("عربون", "Deposit")} <span className="num">{money(quote.amount)}</span></b> ({L(`${money(quote.perGuest)} للفرد`, `${money(quote.perGuest)} per guest`)}) — {L("المطعم هيبعتلك لينك الدفع بعد التأكيد، ويتخصم من الحساب.", "the restaurant sends a payment link after confirming; it comes off your bill.")}
+                            {quote.refundUntil ? <span className="block text-[12.5px] text-muted">{L(`يترد كامل لو لغيت قبلها بـ ${gs.refundHours} ساعة`, `Fully refunded if you cancel ${gs.refundHours}h before`)}</span> : null}
+                          </span>
+                        </p>
+                      ) : null}
+                      {gs.noShowPolicy.ar.trim() ? <p className="text-[12.5px] text-muted">{L(gs.noShowPolicy.ar, gs.noShowPolicy.en || gs.noShowPolicy.ar)}</p> : null}
+                      <label className="flex items-center gap-2 text-[13.5px] font-semibold">
+                        <input type="checkbox" checked={agree} onChange={(e) => setAgree(e.target.checked)} className="size-4 accent-[var(--brand)]" />
+                        {L("موافق على سياسة الحجز", "I agree to the booking policy")}
+                      </label>
+                      {tried && !agree ? <p className="text-[12.5px] font-semibold text-danger">{L("لازم توافق على السياسة الأول", "Please accept the policy first")}</p> : null}
+                    </div>
+                  ) : null}
                 </div>
               </Step>
             </div>

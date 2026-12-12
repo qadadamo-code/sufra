@@ -253,9 +253,17 @@ export function guestSettingsOf(raw: unknown): GuestExperienceSettings {
 }
 
 /** Deposit for a booking under the restaurant's rule (whole currency units; 0 = none). `at` is local time. */
-export function depositFor(s: BookingSettings, party: number, at: Date): number {
+/** weekday (0 = Sunday) and hour of an instant in a venue time zone (default Africa/Cairo) */
+export function zonedDayHour(at: Date, timeZone = "Africa/Cairo"): { day: number; hour: number } {
+  const p = new Intl.DateTimeFormat("en-US", { timeZone, weekday: "short", hour: "numeric", hourCycle: "h23" }).formatToParts(at);
+  const wd = p.find((x) => x.type === "weekday")?.value ?? "Sun";
+  return { day: ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].indexOf(wd), hour: Number(p.find((x) => x.type === "hour")?.value ?? 0) % 24 };
+}
+
+export function depositFor(s: BookingSettings, party: number, at: Date, timeZone = "Africa/Cairo"): number {
   if (s.deposit === "off" || s.depositPerGuest <= 0) return 0;
-  const peak = s.peakDays.includes(at.getDay()) && at.getHours() >= s.peakFromHour;
+  const z = zonedDayHour(at, timeZone);
+  const peak = s.peakDays.includes(z.day) && z.hour >= s.peakFromHour;
   const applies = s.deposit === "always" || (s.deposit === "large_parties" && party >= s.depositMinParty) || (s.deposit === "peak" && (peak || party >= s.depositMinParty));
   return applies ? s.depositPerGuest * party : 0;
 }

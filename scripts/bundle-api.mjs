@@ -18,6 +18,7 @@ const BUNDLES = {
   wa: ["api/_lib/wa-server.ts"],
   zatca: ["api/_lib/zatca-server.ts"],
   waiter: ["api/_lib/ai-waiter.ts"],
+  voice: ["api/_lib/voice-server.ts"],
 };
 const check = process.argv.includes("--check");
 let stale = 0;

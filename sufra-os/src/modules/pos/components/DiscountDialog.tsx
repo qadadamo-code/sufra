@@ -7,7 +7,8 @@ import { cn } from "@/lib/cn";
 import { formatMoney, major, type Units } from "@/lib/money";
 import { AnimatedMoney, Button, Dialog, Segmented } from "@/ui";
 import { discountPct } from "../math";
-import { DISCOUNT_REASONS, ReasonPicker } from "./LineSheet";
+import { DISCOUNT_REASONS, ReasonPicker, profileReasons } from "./LineSheet";
+import { useProfile } from "@/modules/onboarding/useProfile";
 
 export function DiscountDialog({ open, onClose, base, current, currentReason, limitPct, preview, onApply, onReward }: {
   open: boolean;
@@ -22,6 +23,7 @@ export function DiscountDialog({ open, onClose, base, current, currentReason, li
   onReward?: (code: string) => Promise<string | null>;
 }) {
   const { L, lang } = useT();
+  const discountReasons = profileReasons(useProfile(), "discount", DISCOUNT_REASONS);
   const [kind, setKind] = useState<"percent" | "amount">("percent");
   const [val, setVal] = useState("10");
   const [reason, setReason] = useState("");
@@ -74,7 +76,7 @@ export function DiscountDialog({ open, onClose, base, current, currentReason, li
           ))}
           <input value={val} onChange={(e) => setVal(e.target.value.replace(/[^\d.]/g, ""))} inputMode="decimal" aria-label={L("القيمة", "Value")} className="num h-10 w-24 rounded-xl border border-line bg-surface px-3 text-center outline-none focus:border-primary" />
         </div>
-        <ReasonPicker reasons={DISCOUNT_REASONS} value={reason} onChange={setReason} />
+        <ReasonPicker reasons={discountReasons} value={reason} onChange={setReason} />
         {onReward ? (
           <div className="grid gap-1.5 rounded-2xl border border-dashed border-line p-3">
             <span className="text-[13px] font-semibold">{L("كود مكافأة من الزبون", "Customer reward code")}</span>

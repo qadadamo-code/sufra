@@ -45,7 +45,11 @@ do $$ declare rid uuid := (select id from public.restaurants where slug = 'sufra
   assert public.verify_staff_pin(rid, cashier, '4000') ->> 'role' = 'cashier', 'right pin';
   assert public.verify_staff_pin(rid, cashier, '0000') is null, 'wrong pin';
   perform public.verify_staff_pin(rid, cashier, '0000') from generate_series(1, 4);
-  assert public.verify_staff_pin(rid, cashier, '4000') is null, 'locked out after 5 misses';
+  begin  -- locked out after 5 misses (0120: answers with the pin_locked error + seconds to wait)
+    assert public.verify_staff_pin(rid, cashier, '4000') is null, 'locked out after 5 misses';
+  exception when raise_exception then
+    if sqlerrm <> 'pin_locked' then raise; end if;
+  end;
   assert (select count(*) from public.pin_roster(rid)) >= 12, 'roster';
   update public.service_calls set status = 'ack' where status = 'open';
   begin update public.settings set auto_lock_minutes = 1; 

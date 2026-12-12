@@ -4,8 +4,10 @@
  * Nothing biometric ever leaves the device; the server still checks the PIN, so a PIN changed by management
  * simply makes the saved one fail and the person types the new PIN once.
  *
- * The PIN is encrypted with a key from the authenticator itself (WebAuthn "prf") where the device supports it,
- * otherwise with a key the browser keeps and cannot export (IndexedDB).
+ * The PIN is encrypted with a key that only the authenticator itself can produce (WebAuthn "prf", after the face /
+ * fingerprint check). Security 2026-12-12: devices without "prf" are not offered this any more. The old fallback kept
+ * the AES key in IndexedDB, so any script or person with the browser's devtools on a shared POS could decrypt every
+ * saved PIN (including a manager's) without a fingerprint; those records are deleted on first read.
  */
 
 export type BioRecord = { credId: string; memberId: string; name: string; iv: string; ct: string; mode: "prf" | "idb"; salt: string };
@@ -31,7 +33,14 @@ const rand = (n: number) => crypto.getRandomValues(new Uint8Array(n));
 export function bioRecords(rid: string): BioRecord[] {
   try {
     const v = JSON.parse(localStorage.getItem(recKey(rid)) ?? "[]");
-    return Array.isArray(v) ? v : [];
+    const all: BioRecord[] = Array.isArray(v) ? v : [];
+    const safe = all.filter((r) => r?.mode === "prf");
+    if (safe.length !== all.length) {
+      // records protected only by a browser-held key: drop them and their keys (the person turns it on again)
+      for (const r of all) if (r?.mode !== "prf" && r?.credId) void idbDel(r.credId);
+      saveRecords(rid, safe);
+    }
+    return safe;
   } catch {
     return [];
   }
@@ -156,16 +165,10 @@ export async function enrollBio(rid: string, mid: string, name: string, pin: str
     })) as PublicKeyCredential | null;
     out = (got?.getClientExtensionResults() as PrfResults | undefined)?.prf?.results?.first ?? null;
   }
-  let key: CryptoKey;
-  let mode: BioRecord["mode"];
-  if (out) {
-    key = await prfKey(out);
-    mode = "prf";
-  } else {
-    key = await crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
-    await idbOp("readwrite", (s) => s.put(key, credId));
-    mode = "idb";
-  }
+  // no "prf" on this authenticator: refuse rather than keep the PIN under a key any script on the device can use
+  if (!out) throw Object.assign(new Error("bio_unsupported"), { code: "bio_unsupported" });
+  const key = await prfKey(out);
+  const mode: BioRecord["mode"] = "prf";
   const iv = rand(12);
   const ct = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, new TextEncoder().encode(pin));
   dropBio(rid, mid);
@@ -198,10 +201,8 @@ export async function bioUnlock(rid: string): Promise<{ memberId: string; pin: s
   if (!rec) return null;
   try {
     let key: CryptoKey | undefined;
-    if (rec.mode === "prf") {
-      const out = (got.getClientExtensionResults() as PrfResults).prf?.results?.first;
-      if (out) key = await prfKey(out);
-    } else key = await idbOp<CryptoKey>("readonly", (s) => s.get(rec.credId) as IDBRequest<CryptoKey>);
+    const out = (got.getClientExtensionResults() as PrfResults).prf?.results?.first;
+    if (out) key = await prfKey(out);
     if (!key) throw new Error("no key");
     const pin = new TextDecoder().decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv: unb64(rec.iv) }, key, unb64(rec.ct)));
     return { memberId: rec.memberId, pin };

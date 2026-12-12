@@ -682,6 +682,8 @@ export interface Settings extends TenantRow {
   discountApprovalPct: number;
   /** a shared terminal locks back to the PIN screen after this many idle minutes (0 = never) */
   autoLockMinutes: number;
+  /** security centre (0120): device approval, required TOTP, step-up life, idle lock of email sessions */
+  security?: { deviceApproval?: "off" | "required"; mfaRequired?: boolean; stepUpTtlMin?: number; idleLockMin?: number; maxSessionHours?: number };
   tipsEnabled: boolean;
   qrOrdering: { enabled: boolean; requireWaiterConfirm: boolean; allowServiceCalls: boolean };
   /** service-call SLA thresholds (seconds). Optional: defaults in src/lib/service-calls. 0004_kitchen_waiter.sql */
@@ -705,6 +707,14 @@ export interface Settings extends TenantRow {
   inventory?: InventorySettings;
   /** قنوات البيع (الحسابات > المبيعات). 0046; empty = the defaults in src/data/channels.ts */
   salesChannels?: import("./channels").SalesChannelDef[];
+  /** صوت المنيو والجرسون الصوتي وصوت الموظفين. Optional: 0112_voice_conversations.sql (defaults in src/modules/voice/lib/settings.ts) */
+  voice?: import("./voiceTypes").VoiceSettings;
+  /** صندوق واتساب الموحد، SLA، الأتمتة والتحليلات. Optional: 0112_voice_conversations.sql */
+  conversations?: import("./voiceTypes").ConversationSettings;
+  /** ملف المطعم: cashier, menu, notes and kitchen rules from the onboarding preset. 0115_restaurant_profile.sql (defaults in src/modules/onboarding) */
+  profile?: import("./posMenuTypes").RestaurantProfile;
+  /** guest experience: QR table, bookings, online ordering, AI waiter. Optional: 0109_guest_experience.sql (defaults in src/data/guestTypes.ts) */
+  guest?: Partial<import("./guestTypes").GuestExperienceSettings>;
 }
 
 export interface AuditEntry extends TenantRow {
@@ -1061,6 +1071,13 @@ export interface Conversation extends TenantRow {
   lastPreview: string;
   lastAutoReplyAt: string | null;
   tags: string[];
+  /* unified inbox (0112_voice_conversations.sql) — optional so older rows stay valid */
+  /** branch the conversation belongs to (null = central Sufra number / not routed yet) */
+  branchId?: string | null;
+  priority?: "normal" | "high" | null;
+  firstResponseAt?: string | null;
+  resolvedAt?: string | null;
+  sentiment?: "positive" | "neutral" | "negative" | null;
 }
 
 export interface Message extends TenantRow {
@@ -1241,7 +1258,9 @@ export interface Collections {
   floorTemplates: import("./floorTypes").FloorTemplate;
   tableCombos: import("./floorTypes").TableCombo;
   busserTasks: import("./floorTypes").BusserTask;
-  /* السوق: B2B supplier marketplace (0109_market.sql, ./marketTypes.ts) */
+  /* logistics: carriers, terms, shipments, disputes, money (0115_logistics.sql) */
+  lgxDocs: import("./logisticsTypes").LgxDoc;
+  /* السوق: B2B supplier marketplace (0111_market.sql, ./marketTypes.ts) */
   marketSuppliers: import("./marketTypes").MarketSupplier;
   marketSupplierUsers: import("./marketTypes").MarketSupplierUser;
   marketProducts: import("./marketTypes").MarketProduct;
@@ -1254,6 +1273,12 @@ export interface Collections {
   marketSettings: import("./marketTypes").MarketSettings;
   branchPurchaseRules: import("./marketTypes").BranchPurchaseRule;
   marketPrefs: import("./marketTypes").MarketPrefs;
+  /* الصوت والمحادثات (0112_voice_conversations.sql, ./voiceTypes.ts) */
+  conversationNotes: import("./voiceTypes").ConversationNote;
+  voiceNotes: import("./voiceTypes").VoiceNote;
+  voiceSessions: import("./voiceTypes").VoiceSession;
+  /* الفروع والصالة: org, rules, staff, sourcing, HQ, hall (0114_branch_docs.sql, ./branchTypes.ts) */
+  branchDocs: import("./branchTypes").BranchDoc;
 }
 export type CollectionName = keyof Collections;
 export type RowOf<C extends CollectionName> = Collections[C];
@@ -1380,6 +1405,7 @@ export const TABLE_NAMES: { [C in CollectionName]: string } = {
   floorTemplates: "floor_templates",
   tableCombos: "table_combos",
   busserTasks: "busser_tasks",
+  lgxDocs: "lgx_docs",
   marketSuppliers: "market_suppliers",
   marketSupplierUsers: "market_supplier_users",
   marketProducts: "market_products",
@@ -1392,6 +1418,10 @@ export const TABLE_NAMES: { [C in CollectionName]: string } = {
   marketSettings: "market_settings",
   branchPurchaseRules: "branch_purchase_rules",
   marketPrefs: "market_prefs",
+  conversationNotes: "conversation_notes",
+  voiceNotes: "voice_notes",
+  voiceSessions: "voice_sessions",
+  branchDocs: "branch_docs",
 };
 export const COLLECTIONS = Object.keys(TABLE_NAMES) as CollectionName[];
 

@@ -35,4 +35,6 @@ for attempt in 1 2 3 4 5; do
   if [ "$attempt" = 5 ]; then echo "could not refresh the change journal triggers" >&2; exit 1; fi
   echo "change journal busy, retry $attempt"; sleep 3
 done
+# security (0120/0121): close definer functions to anonymous callers, fix search_path, and chain new audited tables
+run -c "do \$\$ begin if to_regprocedure('sufra_security.lockdown()') is not null then perform sufra_security.lockdown(); end if; if to_regprocedure('sufra_security.attach_chain()') is not null then perform sufra_security.attach_chain(); end if; end \$\$"
 echo "database is up to date"

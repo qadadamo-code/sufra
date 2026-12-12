@@ -54,6 +54,10 @@ const id = (k: string) => seedId(`sufra-zamalek:${k}`);
 
 import { DEMO_BRANCH_ID, DEMO_RESTAURANT_ID, staffId, userId } from "./seedIds";
 import { addFloorDemo } from "./floorSeed";
+import { addVoiceDemo } from "@/modules/voice/seed";
+import { addBranchDemo } from "./branchSeed";
+import { addLogisticsDemo } from "./logisticsSeed";
+import { addMarketDemo } from "./marketSeed";
 export { DEMO_BRANCH_ID, DEMO_RESTAURANT_ID, staffId, userId };
 
 export { DEMO_STAFF };
@@ -573,7 +577,9 @@ export function buildSeed(now: Date = new Date()): Seed {
     shifts: [], cashMovements: [], receipts: [],
     mfgProducts: [], mfgBatches: [], mfgSettings: [], checklistTemplates: [], checklistRuns: [], stockRequests: [], finAccounts: [], finEntries: [], finCentres: [], finSettings: [], finDocs: [], hrDocs: [], ccDocs: [],
     zatcaEgsUnits: [], zatcaInvoices: [],
-    floorSections: [], sectionShifts: [], floorTemplates: [], tableCombos: [], busserTasks: [],
+    floorSections: [], sectionShifts: [], floorTemplates: [], tableCombos: [], busserTasks: [], lgxDocs: [], branchDocs: [],
+    conversationNotes: [], voiceNotes: [], voiceSessions: [],
+    marketSuppliers: [], marketSupplierUsers: [], marketProducts: [], marketPriceLists: [], marketRfqs: [], marketBids: [], marketOrders: [], marketDisputes: [], marketEvents: [], marketSettings: [], branchPurchaseRules: [], marketPrefs: [],
     ...demoAccountingRows({ restaurantId: R, branchId: B, now, id, staffId: S, staffCompensation }),
     ...delivery,
     ...demoMessagingRows({ restaurantId: R, T, id, customerId: cid, staffId: S, orderId: (k) => id(`order:${k}`) }),
@@ -590,6 +596,14 @@ export function buildSeed(now: Date = new Date()): Seed {
   addCustodyDemo(data, now);
   // floor command center: sections, today's waiters, saved combos and layouts (local demo only, ./floorSeed.ts)
   addFloorDemo(data, now);
+  // الصوت والمحادثات: صندوق واتساب الموحد، ملاحظات داخلية، ملاحظات المدير الصوتية، جلسات الجرسون الصوتي (src/modules/voice/seed.ts)
+  addVoiceDemo(data, now);
+  // logistics: carriers, terms, shipments in every state, a dispute (local demo only, ./logisticsSeed.ts)
+  addLogisticsDemo(data, now);
+  // السوق: suppliers, offers, RFQs & bids, orders in every state, two more branches with purchasing rules (local demo only, ./marketSeed.ts)
+  addMarketDemo(data, now);
+  // الفروع والصالة: three more branches, org/brand/branch rules, staff, sourcing, HQ stats, waitlist (./branchSeed.ts)
+  addBranchDemo(data, now);
   addKsaDemo(data, { created, userId });
   return { data, users, pins, pinHashes };
 }

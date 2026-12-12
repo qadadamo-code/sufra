@@ -13,6 +13,8 @@
 import { timingSafeEqual } from "node:crypto";
 import { IMAGE_TYPES, MAX_BODY_BYTES, MAX_FILES, PDF_TYPE, type AiFile, type AiReadRequest, type AiReadResponse, type AiUsage } from "../../sufra-os/src/modules/cc/menu/scan/schema";
 import { RateLimiter } from "./wa-ratelimit";
+import { assertPublicHost, readBodyCapped, type Lookup } from "./security";
+import { lookup as dnsLookup } from "node:dns/promises";
 
 export type AiEnv = Partial<Record<string, string | undefined>>;
 export interface AiDeps {
@@ -20,6 +22,8 @@ export interface AiDeps {
   fetch: typeof fetch;
   limiter: RateLimiter;
   log: (msg: string, data?: Record<string, unknown>) => void;
+  /** DNS resolver for the SSRF check on menu links (production: node:dns; tests may inject one) */
+  lookup?: Lookup;
 }
 
 export const ANTHROPIC_URL = "https://api.anthropic.com/v1/messages";
@@ -34,7 +38,7 @@ const sharedLimiter = new RateLimiter(6, 0.1);
 export function makeAiDeps(env: AiEnv = process.env): AiDeps {
   const perMin = Number(env.AI_READ_PER_MINUTE);
   const limiter = perMin > 0 ? new RateLimiter(perMin, perMin / 60) : sharedLimiter;
-  return { env, fetch: globalThis.fetch.bind(globalThis), limiter, log: (m, d) => console.log(`[ai-read] ${m}`, d ? JSON.stringify(d) : "") };
+  return { env, fetch: globalThis.fetch.bind(globalThis), limiter, lookup: (h) => dnsLookup(h, { all: true, verbatim: true }), log: (m, d) => console.log(`[ai-read] ${m}`, d ? JSON.stringify(d) : "") };
 }
 
 /* ───────────────────────── responses ───────────────────────── */
@@ -177,6 +181,14 @@ const htmlToText = (html: string) =>
 async function fetchUrl(u: URL, d: AiDeps): Promise<ContentBlock> {
   let cur = u;
   for (let hop = 0; hop < 4; hop++) {
+    // the name must not resolve to a private / loopback / metadata address (a public-looking name can point inside)
+    if (d.lookup) {
+      try {
+        await assertPublicHost(cur.hostname, d.lookup);
+      } catch {
+        throw new AiError(400, "bad_url");
+      }
+    }
     const ctl = new AbortController();
     const t = setTimeout(() => ctl.abort(), 15_000);
     let res: Response;
@@ -195,8 +207,10 @@ async function fetchUrl(u: URL, d: AiDeps): Promise<ContentBlock> {
     }
     if (!res.ok) throw new AiError(422, "url_failed");
     const type = (res.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase();
-    const buf = Buffer.from(await res.arrayBuffer());
-    if (buf.length > 20_000_000) throw new AiError(413, "too_big");
+    if (Number(res.headers.get("content-length") ?? 0) > 20_000_000) throw new AiError(413, "too_big");
+    const bytes = await readBodyCapped(res.body, 20_000_000);
+    if (!bytes) throw new AiError(413, "too_big");
+    const buf = Buffer.from(bytes);
     const b64 = buf.toString("base64");
     const real = sniff(b64);
     if (real === PDF_TYPE) return { type: "document", source: { type: "base64", media_type: PDF_TYPE, data: b64 } };

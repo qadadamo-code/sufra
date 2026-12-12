@@ -1,0 +1,153 @@
+/** Defaults for every Loyalty & Growth setting (docs/spec/loyalty-growth.md §1.2–6.2). */
+import { major } from "@/lib/money";
+import type { GrowthSettings, TierDef } from "@/data/loyaltyTypes";
+
+export const DEFAULT_TIERS: TierDef[] = [
+  { id: "bronze", name: { ar: "برونزي", en: "Bronze" }, threshold: 0, multiplierBp: 10_000, color: "#a8700c", perks: { priorityBooking: false, freeDeliveryMinSpend: null, birthdayDish: false, surpriseGifts: false } },
+  { id: "silver", name: { ar: "فضي", en: "Silver" }, threshold: 500, multiplierBp: 12_500, color: "#6b7a76", perks: { priorityBooking: false, freeDeliveryMinSpend: null, birthdayDish: true, surpriseGifts: true } },
+  { id: "gold", name: { ar: "ذهبي", en: "Gold" }, threshold: 1500, multiplierBp: 15_000, color: "#b8860b", perks: { priorityBooking: true, freeDeliveryMinSpend: major(300), birthdayDish: true, surpriseGifts: true } },
+  { id: "platinum", name: { ar: "بلاتيني", en: "Platinum" }, threshold: 4000, multiplierBp: 20_000, color: "#4b5563", perks: { priorityBooking: true, freeDeliveryMinSpend: 0, birthdayDish: true, surpriseGifts: true } },
+];
+
+export const DEFAULT_SETTINGS: GrowthSettings = {
+  points: {
+    network: "both",
+    earnPoints: 1,
+    earnSpend: major(10),
+    visitPoints: 5,
+    itemRules: [{ id: "ir-coffee", targetType: "category", targetId: "cat-coffee", multiplierBp: 20_000, active: true }],
+    dayParts: [{ id: "dp-afternoon", days: [0, 1, 2, 3, 4], from: "15:00", to: "18:00", multiplierBp: 20_000, active: true }],
+    birthdayMultiplierBp: 20_000,
+    birthdayWindowDays: 3,
+    firstOrderBonus: 50,
+    referralReferrerPoints: 100,
+    referralRefereePoints: 50,
+    referralMinSpend: major(150),
+    pointValue: major(0.1),
+    minRedeem: 100,
+    maxRedeemPctOfBill: 5000,
+    burnOrder: "restaurant_first",
+    expiryMode: "rolling",
+    expiryMonths: 12,
+    expiryWarnDays: 30,
+    caps: { perTxn: 1000, perDay: 2000, perMonth: 10_000 },
+    fraud: { maxEarnsPerDay: 4, minMinutesBetween: 20, maxSpendPerEarn: major(20_000), adjustApprovalAbove: 500 },
+    lockHours: { dine_in: 0, delivery: 48, online: 48 },
+    excludedCategoryIds: [],
+  },
+  network: { networkEarnPoints: 1, networkEarnSpend: major(20), networkPointValue: major(0.1), networkFeeBp: 500, settlementCadence: "monthly" },
+  tiers: {
+    metric: "points",
+    window: "rolling_12m",
+    reviewCadence: "monthly",
+    softLanding: true,
+    graceDays: 90,
+    maxDropTiers: 1,
+    tiers: DEFAULT_TIERS,
+    surpriseChancePct: 5,
+    surpriseMonthlyBudget: major(2000),
+    streakFreezePerMonth: 1,
+    achievementsOn: true,
+    nudgeAtPct: 80,
+  },
+  cards: {
+    numberPrefix: "SUF",
+    codeFormat: "qr",
+    qrRotationSeconds: 60,
+    qrTolerance: 1,
+    appleWallet: true,
+    googleWallet: true,
+    cardColor: "#7a2e1f",
+    logoUrl: null,
+    stampCards: [
+      { id: "st-coffee", name: { ar: "كارت القهوة", en: "Coffee card" }, itemIds: [], categoryIds: ["cat-coffee"], required: 9, rewardItemId: null, expiryDays: 180, maxPerVisit: 3, active: true },
+      { id: "st-shawarma", name: { ar: "كارت الشاورما", en: "Shawarma card" }, itemIds: ["item-shawarma"], categoryIds: [], required: 6, rewardItemId: "item-shawarma", expiryDays: 120, maxPerVisit: 2, active: true },
+    ],
+    lookupByPhone: true,
+    otpAbove: 500,
+    maskDigits: 4,
+    physicalCards: false,
+    walletPush: true,
+  },
+  gifts: {
+    denominations: [major(100), major(250), major(500), major(1000)],
+    customMin: major(50),
+    customMax: major(10_000),
+    expiryMonths: 36,
+    allowTopUp: true,
+    allowPartial: true,
+    eGiftChannel: "whatsapp",
+    scheduleMaxDays: 365,
+    referralRefereeGift: major(50),
+    corporateMaxCodes: 1000,
+    corporateTiers: [
+      { minQty: 50, discountBp: 500 },
+      { minQty: 200, discountBp: 1000 },
+    ],
+    breakage: "on_expiry",
+    pinAbove: major(1000),
+    maxPerPurchaserPerDay: 5,
+    networkRedeemable: false,
+  },
+  marketing: {
+    channels: { whatsapp: true, push: true, sms: false, email: false },
+    costPerMessage: { whatsapp: major(0.85), sms: major(0.35), push: 0, email: major(0.02) },
+    maxPerWeek: 2,
+    maxPerMonth: 6,
+    minHoursBetween: 48,
+    quietFrom: "22:00",
+    quietTo: "10:00",
+    consentRequired: true,
+    unsubscribeKeywords: ["stop", "unsubscribe", "الغاء", "إلغاء", "وقف"],
+    holdoutPct: 10,
+    autoWinnerAfterHours: 24,
+    winnerMetric: "redemptions",
+    attributionWindowDays: 7,
+    winbackDays: 45,
+    birthdayDaysBefore: 3,
+    reviewAskHours: 2,
+    abandonedCartMinutes: 60,
+    sendTimeOptimization: true,
+    maxAudienceWithoutApproval: 2000,
+    grossMarginPct: 65,
+    smsSenderId: "SUFRA",
+  },
+  ads: {
+    slots: { search_top: 2, home_banner: 1, suggested: 3 },
+    reserveCpc: major(2),
+    reserveCpb: major(15),
+    minQualityScore: 0.3,
+    qsWeights: { ctr: 0.4, booking: 0.3, rating: 0.2, relevance: 0.1 },
+    minDailyBudget: major(50),
+    approvalRequired: true,
+    bannedWords: ["الأفضل في مصر", "رقم ١", "رقم 1", "best in egypt", "#1", "مجانا للأبد", "free forever", "كحول", "alcohol"],
+    headlineMax: 60,
+    invalidClickSeconds: 30,
+    maxClicksPerDevicePerDay: 5,
+    freqCapPerDevicePerDay: 3,
+    budgetAlertPct: 80,
+    vatBp: 1400,
+    labelAr: "مُموَّل",
+    labelEn: "Sponsored",
+  },
+  smart: { enabled: true, churnHighAt: 60, churnMediumAt: 35, nboMaxCostPct: 15, sendTimePrior: 19, liftMinSample: 30 },
+};
+
+/** Env keys each external feature needs; a missing key shows "needs owner setup: <ENV>". */
+export const OWNER_SETUP = {
+  appleWallet: ["APPLE_PASS_TYPE_ID", "APPLE_TEAM_ID", "APPLE_PASS_CERT_P12", "APPLE_PASS_CERT_PASSWORD", "APPLE_WWDR_CERT"],
+  googleWallet: ["GOOGLE_WALLET_ISSUER_ID", "GOOGLE_WALLET_SA_KEY"],
+  whatsapp: ["WHATSAPP_TOKEN", "WHATSAPP_PHONE_ID"],
+  sms: ["SMS_API_KEY", "SMS_SENDER_ID"],
+  email: ["EMAIL_API_KEY"],
+  push: ["VAPID_PUBLIC_KEY", "VAPID_PRIVATE_KEY"],
+  qr: ["LOYALTY_QR_SECRET"],
+} as const;
+
+/** First missing env key of a feature (null = ready). `env` is the server-reported set of configured keys. */
+export function missingSetup(feature: keyof typeof OWNER_SETUP, env: ReadonlySet<string>): string | null {
+  return OWNER_SETUP[feature].find((k) => !env.has(k)) ?? null;
+}
+
+/** Count of leaf settings per headline (reported in the spec §10). */
+export const settingsCount = (s: GrowthSettings) => Object.fromEntries(Object.entries(s).map(([k, v]) => [k, Object.keys(v as object).length])) as Record<keyof GrowthSettings, number>;

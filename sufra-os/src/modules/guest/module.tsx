@@ -11,6 +11,7 @@ import { defineModule } from "../types";
  *   /r/:slug/o/:id     live order tracking
  *   /r/:slug/pay/:pi   DemoProvider hosted checkout (stands in for Paymob/Kashier)
  *   /settings/qr       staff: printable QR table tents + WhatsApp message previews
+ *   /settings/guest-experience  staff: QR / booking / online / AI-waiter settings (settings.guest, docs/spec/guest.md)
  */
 export default defineModule({
   id: "guest",
@@ -28,6 +29,7 @@ export default defineModule({
     { path: "/r/:restaurantSlug/pay/:intentId", element: lazy(() => import("./CheckoutPage")), layout: "guest" },
     { path: "/r/:restaurantSlug", element: lazy(() => import("./OnlinePage")), layout: "guest" },
     { path: "/settings/qr", element: lazy(() => import("./QrSettingsPage")), permission: "floor.edit", title: { ar: "أكواد QR", en: "QR codes" } },
+    { path: "/settings/guest-experience", element: lazy(() => import("./GuestExperiencePage")), permission: "settings.edit", title: { ar: "تجربة الضيف", en: "Guest experience" } },
   ],
   features: [
     { ar: "الزبون يطلب من موبايله والجرسون يأكد", en: "Guests order from their phone; the waiter confirms" },

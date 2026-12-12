@@ -1,6 +1,6 @@
 import type { Localized } from "@/data/types";
 
-export const ROLES = ["owner", "admin", "manager", "cashier", "waiter", "chef", "kitchen", "delivery", "accountant", "platform_admin"] as const;
+export const ROLES = ["owner", "admin", "manager", "cashier", "waiter", "chef", "kitchen", "delivery", "accountant", "platform_admin", "carrier"] as const;
 export type Role = (typeof ROLES)[number];
 
 export const ROLE_LABEL: Record<Role, Localized> = {
@@ -14,6 +14,7 @@ export const ROLE_LABEL: Record<Role, Localized> = {
   delivery: { ar: "دليفري", en: "Delivery" },
   accountant: { ar: "محاسب", en: "Accountant" },
   platform_admin: { ar: "إدارة منصة سُفرة", en: "Sufra platform admin" },
+  carrier: { ar: "شركة شحن", en: "Carrier" },
 };
 
 /** Where each role lands after login. Modules can claim a role with `homeFor` in their definition. */
@@ -29,6 +30,8 @@ export const ROLE_HOME: Record<Role, string> = {
   accountant: "/finance",
   /** Sufra staff (not a restaurant role): the platform console */
   platform_admin: "/platform",
+  /** a shipping / delivery company working through Sufra (not a restaurant role): its shipments, drivers and statements */
+  carrier: "/logistics",
 };
 
 /** Roles that typically sign in with email (own device); everyone can also use a PIN on shared devices. */
@@ -47,4 +50,5 @@ export const ROLE_RANK: Record<Role, number> = {
   delivery: 10,
   // Sufra staff never approve restaurant actions (discounts, voids) — rank below every restaurant role
   platform_admin: 0,
+  carrier: 0,
 };

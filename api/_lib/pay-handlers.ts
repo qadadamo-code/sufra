@@ -229,6 +229,8 @@ export async function handleWebhook(provider: ProviderId, req: Request, d: Deps)
   let ref: string | null = null;
   let failure: string | null = null;
   let feeMinor: number | null = null;
+  let paidMinor: number | null = null;
+  let paidCurrency: string | null = null;
   let verify: (creds: ProviderCreds) => Promise<boolean>;
 
   if (provider === "paymob") {
@@ -243,6 +245,8 @@ export async function handleWebhook(provider: ProviderId, req: Request, d: Deps)
     status = obj.is_refunded || obj.is_voided ? null : paymobStatus(obj);
     ref = obj.id !== undefined ? String(obj.id) : null;
     failure = status === "failed" ? String(((obj.data ?? {}) as Record<string, unknown>).message ?? "declined").slice(0, 120) : null;
+    paidMinor = Number.isSafeInteger(Number(obj.amount_cents)) && obj.amount_cents !== undefined ? Number(obj.amount_cents) : null;
+    paidCurrency = typeof obj.currency === "string" ? obj.currency : null;
   } else if (provider === "kashier") {
     const data = (b.data ?? {}) as Record<string, unknown>;
     intentId = String(data.merchantOrderId ?? data.orderReference ?? "") || null;
@@ -252,6 +256,8 @@ export async function handleWebhook(provider: ProviderId, req: Request, d: Deps)
     status = event === "pay" || event === "authorize" ? kashierStatus(data.status) : null;
     ref = data.transactionId ? String(data.transactionId) : null;
     failure = status === "failed" ? String(data.transactionResponseMessage ?? data.status ?? "declined").slice(0, 120) : null;
+    paidMinor = data.amount !== undefined && Number.isFinite(Number(data.amount)) ? Math.round(Number(data.amount) * 100) : null;
+    paidCurrency = typeof data.currency === "string" ? data.currency : null;
   } else {
     const data = (b.data ?? {}) as Record<string, unknown>;
     const meta = (data.metadata ?? {}) as Record<string, unknown>;
@@ -261,6 +267,8 @@ export async function handleWebhook(provider: ProviderId, req: Request, d: Deps)
     status = moyasarStatus(String(b.type ?? ""), data.status);
     ref = data.id ? String(data.id) : null;
     feeMinor = typeof data.fee === "number" && Number.isSafeInteger(data.fee) ? data.fee : null;
+    paidMinor = typeof data.amount === "number" && Number.isSafeInteger(data.amount) ? data.amount : null;
+    paidCurrency = typeof data.currency === "string" ? data.currency : null;
     failure = status === "failed" ? String(((data.source ?? {}) as Record<string, unknown>).message ?? "declined").slice(0, 120) : null;
   }
 
@@ -286,6 +294,19 @@ export async function handleWebhook(provider: ProviderId, req: Request, d: Deps)
   if (d.db && !intent) {
     d.log("webhook.unknown_intent", { provider, intentId: id });
     return json(200, { ok: true, ignored: "unknown_intent" });
+  }
+  // a signed "paid" event still has to be for the full amount in the right currency (a smaller or foreign-currency
+  // charge must not settle the bill)
+  if (status === "succeeded" && intent) {
+    let expected: number | null = null;
+    try { expected = unitsToMinor(Number(intent.amount) + Number(intent.tip ?? 0)); } catch { expected = null; }
+    const short = paidMinor !== null && expected !== null && paidMinor < expected;
+    const wrongCurrency = paidCurrency !== null && intent.currency && paidCurrency.toUpperCase() !== String(intent.currency).toUpperCase();
+    if (short || wrongCurrency) {
+      d.log("webhook.amount_mismatch", { provider, intentId: id, expected, paidMinor, paidCurrency });
+      status = "failed";
+      failure = short ? "amount_mismatch" : "currency_mismatch";
+    }
   }
   const r = await settle(d, id, status, ref, failure, feeMinor === null ? null : minorToUnits(feeMinor));
   return json(200, { ok: true, status: r.status });
@@ -352,18 +373,35 @@ export async function handleRefund(req: Request, d: Deps): Promise<Response> {
   const { creds, missing } = await credsForRestaurant(d, intent.restaurant_id, intent.provider as ProviderId);
   if (missing.length) return json(501, notConfigured(intent.provider, missing));
   const requestedBy = await d.db.membershipOf(jwt, intent.restaurant_id);
-  const approvedBy = typeof b.approvedBy === "string" && UUID.test(b.approvedBy) ? b.approvedBy : requestedBy;
+  // "approved by" is only recorded when the server can prove it: the caller himself, or a manager who typed the PIN
+  // for it on this account (step_up_check). A bare id in the body is not proof (was: written as sent).
+  let approvedBy = requestedBy;
+  if (typeof b.approvedBy === "string" && UUID.test(b.approvedBy) && b.approvedBy !== requestedBy) {
+    if (!d.db.stepUpOk || !(await d.db.stepUpOk(jwt, intent.restaurant_id, b.approvedBy))) return bad("step_up_required", 403);
+    approvedBy = b.approvedBy;
+  }
   const reason = String(b.reason ?? "").slice(0, 200);
-  const rf = await d.db.insertRefund({ restaurant_id: intent.restaurant_id, intent_id: intent.id, payment_id: intent.payment_id, amount, reason, status: "pending", requested_by: requestedBy, approved_by: approvedBy });
+  // reserve the amount first (compare-and-set): two refunds sent at once can't both pass the refundable check
+  const before = Number(intent.refunded);
+  if (d.db.casRefunded && !(await d.db.casRefunded(intent.id, before, before + amount))) return bad("refund_in_progress", 409);
+  const release = () => (d.db?.casRefunded ? d.db.casRefunded(intent.id, before + amount, before).catch(() => false) : Promise.resolve(false));
+  let rf: { id: string };
+  try {
+    rf = await d.db.insertRefund({ restaurant_id: intent.restaurant_id, intent_id: intent.id, payment_id: intent.payment_id, amount, reason, status: "pending", requested_by: requestedBy, approved_by: approvedBy });
+  } catch (e) {
+    await release();
+    throw e;
+  }
   try {
     const out = await gateways.refund(creds, { intentId: intent.id, providerRef: intent.provider_ref, providerOrderId: intent.provider_order_id }, unitsToMinor(amount), reason, d.fetch);
     await d.db.patchRefund(rf.id, { status: "succeeded", provider_ref: out.providerRef });
-    await d.db.patchIntent(intent.id, { refunded: Number(intent.refunded) + amount });
+    if (!d.db.casRefunded) await d.db.patchIntent(intent.id, { refunded: before + amount });
     d.log("refund.ok", { intentId: intent.id, amount });
-    return json(200, { ok: true, refundId: rf.id, refunded: Number(intent.refunded) + amount });
+    return json(200, { ok: true, refundId: rf.id, refunded: before + amount });
   } catch (e) {
     const msg = e instanceof ProviderError ? `${e.provider} ${e.status}` : String((e as Error).message);
     await d.db.patchRefund(rf.id, { status: "failed", error: msg.slice(0, 200) }).catch(() => undefined);
+    await release();
     d.log("refund.failed", { intentId: intent.id, msg });
     return json(502, { error: "provider_error", message: { ar: "الاسترداد ماتمّش عند بوابة الدفع", en: "The gateway rejected the refund" } });
   }

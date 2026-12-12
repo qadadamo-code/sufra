@@ -56,6 +56,10 @@ export interface PayDb {
   hasRole(userJwt: string, restaurantId: string, roles: string[]): Promise<boolean>;
   /** membership id of the JWT's user in that restaurant (for created_by / requested_by) */
   membershipOf(userJwt: string, restaurantId: string): Promise<string | null>;
+  /** atomic compare-and-set of payment_intents.refunded (no two refunds can both pass the "refundable" check) */
+  casRefunded?(id: string, from: number, to: number): Promise<boolean>;
+  /** may this user record "approved by <membership>"? (step_up_check with the user's token: self, or a manager PIN grant) */
+  stepUpOk?(userJwt: string, restaurantId: string, approverId: string): Promise<boolean>;
 }
 
 const enc = encodeURIComponent;
@@ -121,6 +125,19 @@ export function payDb(env: Env, fetchImpl: typeof fetch = fetch): PayDb | null {
         return (await rest<string | null>("rpc/pay_my_membership", { method: "POST", body: JSON.stringify({ p_restaurant_id: rid }) }, jwt)) ?? null;
       } catch {
         return null;
+      }
+    },
+    async casRefunded(id, from, to) {
+      const rows = await rest<unknown[]>(`payment_intents?id=eq.${enc(id)}&refunded=eq.${Number(from)}`, {
+        method: "PATCH", body: JSON.stringify({ refunded: to }), headers: { prefer: "return=representation" },
+      });
+      return Array.isArray(rows) && rows.length === 1;
+    },
+    async stepUpOk(jwt, rid, approver) {
+      try {
+        return (await rest<boolean>("rpc/step_up_check", { method: "POST", body: JSON.stringify({ p_restaurant_id: rid, p_approver: approver }) }, jwt)) === true;
+      } catch {
+        return false;
       }
     },
   };

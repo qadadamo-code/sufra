@@ -25,4 +25,7 @@ export const DEMO_STAFF: { key: string; name: string; role: Role; pin: string; e
   { key: "accountant", name: "هالة منصور", role: "accountant", pin: "9000", email: "accountant@sufra.demo", color: "#5b6a64", phone: "01005550112" },
   // Sufra staff (platform super-admin, not a restaurant role): the platform console at /platform
   { key: "platform", name: "فريق منصة سُفرة", role: "platform_admin", pin: "0000", email: "platform@sufra.demo", color: "#16211e", phone: "01005550199" },
+  // a Sufra partner carrier (not restaurant staff): «النيل للنقل المبرد» — its office and one of its drivers (src/modules/logistics)
+  { key: "carrier", name: "مكتب النيل للنقل المبرد", role: "carrier", pin: "3300", color: "#1f5f8b", phone: "01005550301" },
+  { key: "carrierDriver", name: "حسن عبد الله (سواق النيل)", role: "carrier", pin: "3400", color: "#2b7a78", phone: "01005550302" },
 ];

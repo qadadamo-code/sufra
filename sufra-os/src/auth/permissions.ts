@@ -80,6 +80,8 @@ export const PERMISSIONS = [
   "alerts.view", // alerts center (owner/admin/manager)
   // Sufra platform (super-admin) — Sufra staff only, never a restaurant role
   "platform.admin",
+  // Sufra logistics (src/modules/logistics): restaurants follow their supplies, carriers their shipments, Sufra everything
+  "logistics.view",
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number];
 
@@ -117,8 +119,9 @@ export const MATRIX: Record<Role, ReadonlySet<Permission>> = {
   chef: only(...OPS_ALL_STAFF, "hr.self", "kitchen.view", "kitchen.bump", "menu.availability", "menu.edit", "reports.view", "staff.view", "inventory.view", "inventory.count", "inventory.manage", "production.view", "production.run", "production.manage"),
   kitchen: only(...OPS_ALL_STAFF, "hr.self", "kitchen.view", "kitchen.bump", "menu.availability", "inventory.view", "inventory.count", "production.view", "production.run"),
   delivery: only(...OPS_ALL_STAFF, "hr.self", "delivery.view", "delivery.run", "customers.view"),
-  accountant: only(...OPS_ALL_STAFF, "hr.self", "dashboard.view", "reports.view", "reports.financial", "accounting.view", "accounting.post", "audit.view", "staff.view", "staff.payroll", "settings.view", "customers.view", "marketing.view", "inventory.view", "purchasing.manage", "production.view"),
-  platform_admin: only("platform.admin"),
+  accountant: only(...OPS_ALL_STAFF, "hr.self", "dashboard.view", "reports.view", "reports.financial", "accounting.view", "accounting.post", "audit.view", "staff.view", "staff.payroll", "settings.view", "customers.view", "marketing.view", "inventory.view", "purchasing.manage", "production.view", "logistics.view"),
+  platform_admin: only("platform.admin", "logistics.view"),
+  carrier: only("logistics.view"),
 };
 
 export function can(role: Role | null | undefined, p: Permission): boolean {

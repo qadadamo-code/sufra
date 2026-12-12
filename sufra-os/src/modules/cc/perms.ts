@@ -9,6 +9,7 @@ import type { MfgLists, MfgUserType } from "@/data/types";
 import { FIN_PERMS, finPermsOf } from "./finance/perms";
 import { accessKey, accessOf, areas, screensFromAccess } from "./access";
 import { canRestore, seesPrices, userTypeOf } from "./lib";
+import { BRANCH_PERMS } from "./branches/perms";
 
 /** الصلاحيات الأخرى (stored in `perms`) */
 export const SUPPLY_PERMS = [
@@ -83,7 +84,7 @@ export const STOCKX_PERMS = [
 export const PRINT_PERMS = [
   { id: "print.reprint", label: "إعادة طباعة فاتورة أو طلبية", help: "من سجل الطباعة يعيد طباعة أي شغل اتطبع قبل كده بسبب بيتسجل (مين وإمتى وليه). من غيرها يشوف السجل بس." },
 ] as const;
-export type SupplyPerm = (typeof APPROVAL_PERMS)[number]["id"] | (typeof SUPPLY_PERMS)[number]["id"] | (typeof PURCHASE_PERMS)[number]["id"] | (typeof HR_PERMS)[number]["id"] | (typeof POS_PERMS)[number]["id"] | (typeof KITCHEN_PERMS)[number]["id"] | (typeof CUSTODY_PERMS)[number]["id"] | (typeof STOCKX_PERMS)[number]["id"] | (typeof PRINT_PERMS)[number]["id"];
+export type SupplyPerm = (typeof APPROVAL_PERMS)[number]["id"] | (typeof SUPPLY_PERMS)[number]["id"] | (typeof PURCHASE_PERMS)[number]["id"] | (typeof HR_PERMS)[number]["id"] | (typeof POS_PERMS)[number]["id"] | (typeof KITCHEN_PERMS)[number]["id"] | (typeof CUSTODY_PERMS)[number]["id"] | (typeof STOCKX_PERMS)[number]["id"] | (typeof PRINT_PERMS)[number]["id"] | (typeof BRANCH_PERMS)[number]["id"];
 
 /** what each screen lets its users do: the line under the screen's tick */
 export const SCREEN_HELP: Record<string, string> = {
@@ -98,6 +99,9 @@ export const SCREEN_HELP: Record<string, string> = {
   "cc-custody": "يفتح العهد: العهد النقدية وتسويتها بالفواتير، صندوق النثرية، وعهد الأصول والمعدات مع الموظفين.",
   "cc-printing": "يفتح الطباعة: حالة الطابعات، سجل الطباعة وإعادة الطباعة، قواعد توجيه الطلبيات، وملصقات المخزون.",
   "cc-delivery": "يفتح خدمة التوصيل: طرق التوصيل ونسبة تحصيل الرسوم، ومندوبو التوصيل وحساباتهم.",
+  "cc-branches": "يفتح الفروع: البراندات وبيانات كل فرع ومواعيده، قواعد وشروط كل فرع، موظفين الفروع والإعارة، والتوريد والتحويلات والميزانيات.",
+  "cc-hq": "يفتح برج المراقبة: كل الفروع على الهوا، التنبيهات، المقارنة والترتيب، صحة الفرع، ونشر السياسات.",
+  "cc-hallmgr": "يفتح إدارة الصالة: حالات الترابيزات وأوقاتها، الدمج والفصل والنقل، قائمة الانتظار، اقتراح الترابيزة، الأقسام، ومؤشرات الصالة.",
 };
 
 const FIN_HELP: Record<string, string> = {
@@ -131,6 +135,7 @@ export function permGroups(financeOn: boolean): PermGroup[] {
     { id: "custody", title: "العهد والنثرية وعهد الأصول", note: "تشتغل لما شاشة العهد تكون متعلم عليها. أي موظف يقدر يشوف عهدته ويرفع فواتيرها من «عهدتي».", items: CUSTODY_PERMS.map((p) => ({ id: p.id, label: p.label, help: p.help })) },
     { id: "stockx", title: "المخازن: الصلاحية والفحص", items: STOCKX_PERMS.map((p) => ({ id: p.id, label: p.label, help: p.help })) },
     { id: "print", title: "الطباعة", items: PRINT_PERMS.map((p) => ({ id: p.id, label: p.label, help: p.help })) },
+    { id: "branches", title: "الفروع والصالة", items: BRANCH_PERMS.map((p) => ({ id: p.id, label: p.label, help: p.help })) },
     { id: "money", title: "الأسعار والتكاليف", items: [{ id: "prices", label: "رؤية الأسعار والتكاليف", help: "يشوف أسعار الشراء وتكلفة الوصفات والتشغيلات. من غيرها الأرقام دي بتظهر مخفية." }] },
     ...(financeOn ? [{ id: "finance", title: "الحسابات", note: "تشتغل لما شاشة الحسابات تكون متعلم عليها.", items: FIN_PERMS.map((p) => ({ id: `fin:${p.id}`, label: p.label, help: FIN_HELP[p.id] ?? "" })) }] : []),
     { id: "admin", title: "الإدارة", items: [{ id: "restore", label: "الاسترجاع من السجل", help: "يرجع عن إضافة أو تعديل أو حذف من السجل والاسترجاع. تحتاج شاشة المستخدمين." }] },
@@ -167,7 +172,7 @@ export function rolePatch(ids: Set<string>): Pick<MfgUserType, "access" | "acces
     access: areas().flatMap((a) => a.acts.map((x) => accessKey(a.id, x))).filter((k) => ids.has(`acc:${k}`)),
     accessVer: 2,
     screens: screensFromAccess([...ids].filter((k) => k.startsWith("acc:")).map((k) => k.slice(4))),
-    perms: [...APPROVAL_PERMS, ...SUPPLY_PERMS, ...PURCHASE_PERMS, ...HR_PERMS, ...POS_PERMS, ...KITCHEN_PERMS, ...CUSTODY_PERMS, ...STOCKX_PERMS, ...PRINT_PERMS].map((p) => p.id).filter((p) => ids.has(p)),
+    perms: [...APPROVAL_PERMS, ...SUPPLY_PERMS, ...PURCHASE_PERMS, ...HR_PERMS, ...POS_PERMS, ...KITCHEN_PERMS, ...CUSTODY_PERMS, ...STOCKX_PERMS, ...PRINT_PERMS, ...BRANCH_PERMS].map((p) => p.id).filter((p) => ids.has(p)),
     seePrices: ids.has("prices"),
     finance: FIN_PERMS.map((p) => p.id).filter((p) => ids.has(`fin:${p}`)),
     restore: ids.has("restore"),

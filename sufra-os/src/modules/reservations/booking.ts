@@ -40,12 +40,25 @@ export interface BookInput {
   phone: string;
   note?: string;
   tags?: ReservationTag[];
+  /** deposit the guest saw (whole currency); the floor sends the payment link — never charged from this page */
+  deposit?: number;
+}
+
+export interface WaitlistInput {
+  date: string;
+  party: number;
+  name: string;
+  phone: string;
+  time?: string | null;
+  note?: string;
 }
 
 export interface GuestBookingApi {
   info(slug: string): Promise<BookingInfo | null>;
   slots(slug: string, date: string, party: number): Promise<PublicSlot[]>;
   book(slug: string, input: BookInput): Promise<{ id: string }>;
+  /** "notify me if a table frees up" (settings.guest.booking.waitlistNotify) */
+  waitlist(slug: string, input: WaitlistInput): Promise<{ ok: true; repeat: boolean }>;
 }
 
 export const normalizePhone = (p: string) => p.replace(/[\s\-()]/g, "").replace(/^\+?20(?=1)/, "0").replace(/[٠-٩]/g, (d) => String("٠١٢٣٤٥٦٧٨٩".indexOf(d)));
@@ -72,6 +85,7 @@ export function guestBooking(repo: Repo): GuestBookingApi {
       info: (slug) => call<BookingInfo | null>("guest_booking_info", { p_slug: slug }),
       slots: (slug, date, party) => call<PublicSlot[]>("guest_booking_slots", { p_slug: slug, p_date: date, p_party: party }),
       book: (slug, i) => call<{ id: string }>("guest_book", { p_slug: slug, p_starts_at: i.startsAt, p_party: i.party, p_name: i.name, p_phone: normalizePhone(i.phone), p_note: i.note ?? "", p_tags: i.tags ?? [] }),
+      waitlist: (slug, w) => call<{ ok: true; repeat: boolean }>("guest_waitlist_join", { p_slug: slug, p_date: w.date, p_party: w.party, p_name: w.name.trim(), p_phone: normalizePhone(w.phone), p_time: w.time ?? null, p_note: w.note ?? "" }),
     };
   }
   return localBooking(repo);
@@ -143,9 +157,31 @@ function localBooking(repo: Repo): GuestBookingApi {
       const row = await repo.insert("reservations", {
         restaurantId: rid, branchId: c.branch.id, customerId: customer?.id ?? null, name, phone, party: i.party, startsAt: start.toISOString(), durationMin: defaultDuration(i.party),
         tableIds: slot.tableIds, status: "pending", note: (i.note ?? "").slice(0, 300), tags: (i.tags ?? []).filter((t) => ["birthday", "vip", "kids", "smoking", "quiet"].includes(t)), source: "online",
-        deposit: 0, depositPaid: false,
+        deposit: Math.max(0, Math.round(i.deposit ?? 0)), depositPaid: false,
       });
       return { id: row.id };
+    },
+    waitlist: async (slug, w) => {
+      const phone = normalizePhone(w.phone);
+      if (!w.name.trim()) throw new Error("name_required");
+      if (!/^01[0125]\d{8}$/.test(phone)) throw new Error("bad_phone");
+      if (!Number.isInteger(w.party) || w.party < 1 || w.party > 40) throw new Error("bad_party");
+      // local demo: kept on this device (the cloud keeps it in booking_waitlist, 0125_guest_experience.sql)
+      const key = `sufra.waitlist.${slug}`;
+      let list: (WaitlistInput & { at: number })[] = [];
+      try {
+        list = JSON.parse(localStorage.getItem(key) ?? "[]");
+      } catch {
+        list = [];
+      }
+      if (list.some((x) => x.phone === phone && x.date === w.date)) return { ok: true, repeat: true };
+      list.push({ ...w, phone, name: w.name.trim().slice(0, 80), at: Date.now() });
+      try {
+        localStorage.setItem(key, JSON.stringify(list.slice(-50)));
+      } catch {
+        /* private mode */
+      }
+      return { ok: true, repeat: false };
     },
   };
 }

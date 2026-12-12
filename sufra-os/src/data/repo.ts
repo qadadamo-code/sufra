@@ -92,6 +92,45 @@ export interface AuthApi {
   changeMyPin?(restaurantId: string, membershipId: string, oldPin: string, newPin: string): Promise<void>;
   /** staff that can sign in on this device with a PIN (no secrets) */
   pinRoster(restaurantId: string): Promise<Membership[]>;
+  /** security (0120): records this device for the restaurant; "active" | "pending" (waits for the owner) | "blocked" */
+  registerDevice?(restaurantId: string, label: string): Promise<string | null>;
+  /** security: Supabase Auth TOTP (two-step sign-in) for owners / admins — src/auth/mfa.ts */
+  mfa?: MfaApi;
+}
+
+export interface SecurityDevice {
+  deviceId: string;
+  status: "active" | "pending" | "blocked";
+  label: string | null;
+  userAgent: string | null;
+  firstSeen: string;
+  lastSeen: string;
+  lastIp: string | null;
+}
+export interface SecuritySettings {
+  deviceApproval?: "off" | "required";
+  mfaRequired?: boolean;
+  stepUpTtlMin?: number;
+  idleLockMin?: number;
+  maxSessionHours?: number;
+}
+export interface SecurityApi {
+  overview(restaurantId: string): Promise<{ misses24h: number; signins24h: number; devices: Record<string, number> | null; membersWithoutPin: number; grants24h: number; settings: SecuritySettings | null }>;
+  devices(restaurantId: string): Promise<SecurityDevice[]>;
+  setDevice(restaurantId: string, deviceId: string, status: SecurityDevice["status"], label?: string): Promise<void>;
+  clearLocks(restaurantId: string): Promise<number>;
+  saveSettings(restaurantId: string, patch: SecuritySettings): Promise<SecuritySettings>;
+  verifyAudit(restaurantId: string): Promise<{ ok: boolean; checked: number; broken_at: number | null; reason: string | null }>;
+}
+
+export interface MfaApi {
+  /** current / reachable assurance level ("aal1" | "aal2") and the verified authenticator apps */
+  status(): Promise<{ current: string | null; next: string | null; factors: { id: string; name: string }[] }>;
+  /** starts adding an authenticator app: QR (SVG data URL) + secret to type by hand */
+  enroll(name: string): Promise<{ factorId: string; qr: string; secret: string; uri: string }>;
+  /** checks a 6-digit code (finishes enrolment, or lifts this session to aal2) */
+  verify(factorId: string, code: string): Promise<void>;
+  unenroll(factorId: string): Promise<void>;
 }
 
 /* ───────── Guest (public, no auth) — Supabase: SECURITY DEFINER RPCs; never direct table access ───────── */
@@ -180,6 +219,8 @@ export interface Repo {
   guest: GuestApi;
   /** change journal with undo and restore (cloud database only) */
   history?: HistoryApi;
+  /** security centre (0120/0121, cloud database only): devices, lockouts, settings, audit chain */
+  security?: SecurityApi;
 
   /** demo only (local): wipe and re-seed */
   reset?(): Promise<void>;

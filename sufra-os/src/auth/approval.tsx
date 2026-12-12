@@ -7,6 +7,7 @@
  *   // approver.id → store as discountApprovedBy; an audit_log row is already written
  */
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { waitText } from "./device";
 import { BellRing, Hourglass, ShieldCheck } from "lucide-react";
 import { useRepo, useScope, makeDb, useLive } from "@/data/hooks";
 import type { Membership } from "@/data/types";
@@ -102,7 +103,7 @@ export function ApprovalProvider({ children }: { children: ReactNode }) {
     const perm = permFor(req.action);
     const ids = approverIdsFor(everyone, lists, req.action, [session.staff?.id]);
     const locked = (e: { code?: string }) => {
-      if (e?.code === "pin_locked") toast({ title: lang === "ar" ? "محاولات كتير غلط، استنى 30 ثانية" : "Too many wrong tries, wait 30 seconds", tone: "warn" });
+      if (e?.code === "pin_locked") toast({ title: lang === "ar" ? `محاولات كتير غلط، ${waitText(e, "ar")}` : `Too many wrong tries, ${waitText(e, "en")}`, tone: "warn" });
       return null;
     };
     let m = repo.auth.verifyApproverPin && ids.length

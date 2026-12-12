@@ -12,8 +12,9 @@ import { createClient, isAuthRetryableFetchError, type RealtimeChannel, type Sup
 import { uuid } from "@/lib/id";
 import { nowIso } from "@/lib/time";
 import { loadJSON, saveJSON } from "@/lib/storage";
+import { authErrorOf, deviceId } from "@/auth/device";
 import { applyChange, runQuery } from "../query";
-import type { AuthApi, AuthUser, ChangeEvent, GuestApi, HistoryApi, Insertable, Patch, Query, Repo, SyncStatus, Unsubscribe } from "../repo";
+import type { AuthApi, AuthUser, ChangeEvent, GuestApi, HistoryApi, Insertable, SecurityApi, Patch, Query, Repo, SyncStatus, Unsubscribe } from "../repo";
 import { TABLE_NAMES, type CollectionName, type Membership, type Restaurant, type RowOf } from "../types";
 
 type AnyRow = { id: string } & Record<string, unknown>;
@@ -67,7 +68,8 @@ export class SupabaseAdapter implements Repo {
   private status: SyncStatus;
 
   constructor(url: string, anonKey: string) {
-    this.client = createClient(url, anonKey, { auth: { persistSession: true, autoRefreshToken: true } });
+    // x-sufra-device: this device's random id — PIN throttling per device, device approval, audit chain (0120/0121)
+    this.client = createClient(url, anonKey, { auth: { persistSession: true, autoRefreshToken: true }, global: { headers: { "x-sufra-device": deviceId() } } });
     // a reset link is read while the client starts, before the app listens: remember it
     this.client.auth.onAuthStateChange((e) => {
       if (e === "PASSWORD_RECOVERY") this.recovering = true;
@@ -519,17 +521,17 @@ export class SupabaseAdapter implements Repo {
     },
     verifyPin: async (restaurantId, membershipId, pin) => {
       const { data, error } = await this.client.rpc("verify_staff_pin", { p_restaurant_id: restaurantId, p_membership_id: membershipId, p_pin: pin });
-      if (error) throw error;
+      if (error) throw authErrorOf(error);
       return data ? rowFromDb<Membership>(data as Record<string, unknown>) : null;
     },
     verifyAnyPin: async (restaurantId, pin) => {
       const { data, error } = await this.client.rpc("verify_any_pin", { p_restaurant_id: restaurantId, p_pin: pin });
-      if (error) throw /pin_locked/.test(error.message) ? Object.assign(new Error("pin_locked"), { code: "pin_locked" }) : /pin_shared/.test(error.message) ? Object.assign(new Error("pin_shared"), { code: "pin_shared" }) : error;
+      if (error) throw authErrorOf(error);
       return data ? rowFromDb<Membership>(data as Record<string, unknown>) : null;
     },
     verifyApproverPin: async (restaurantId, pin, ids) => {
       const { data, error } = await this.client.rpc("verify_approver_pin", { p_restaurant_id: restaurantId, p_pin: pin, p_ids: ids });
-      if (error) throw /pin_locked/.test(error.message) ? Object.assign(new Error("pin_locked"), { code: "pin_locked" }) : error;
+      if (error) throw authErrorOf(error);
       return data ? rowFromDb<Membership>(data as Record<string, unknown>) : null;
     },
     setMemberPassword: async (restaurantId, membershipId, password) => {
@@ -542,12 +544,12 @@ export class SupabaseAdapter implements Repo {
     },
     linkDevice: async (phone, pin) => {
       const { data, error } = await this.client.rpc("link_device", { p_phone: phone, p_pin: pin });
-      if (error) throw /link_locked/.test(error.message) ? Object.assign(new Error("link_locked"), { code: "link_locked" }) : error;
+      if (error) throw authErrorOf(error);
       return data as { ok: boolean; reason?: "email"; email?: string; password?: string; restaurant_id?: string; membership_id?: string; name?: string };
     },
     changeMyPin: async (restaurantId, membershipId, oldPin, newPin) => {
       const { error } = await this.client.rpc("change_my_pin", { p_restaurant_id: restaurantId, p_membership_id: membershipId, p_old: oldPin, p_new: newPin });
-      if (error) throw error;
+      if (error) throw authErrorOf(error);
     },
     setPin: async (restaurantId, membershipId, pin) => {
       const { error } = await this.client.rpc("set_staff_pin", { p_restaurant_id: restaurantId, p_membership_id: membershipId, p_pin: pin });
@@ -558,9 +560,73 @@ export class SupabaseAdapter implements Repo {
       if (error) throw error;
       return ((data as Record<string, unknown>[]) ?? []).map((r) => rowFromDb<Membership>(r));
     },
+    // security (0120): device registry + Supabase Auth TOTP — src/auth/mfa.ts
+    registerDevice: async (restaurantId, label) => {
+      const { data, error } = await this.client.rpc("security_device_register", { p_restaurant_id: restaurantId, p_label: label });
+      if (error) throw authErrorOf(error);
+      return (data as string | null) ?? null;
+    },
+    mfa: {
+      status: async () => {
+        const [{ data: aal }, { data: f }] = await Promise.all([this.client.auth.mfa.getAuthenticatorAssuranceLevel(), this.client.auth.mfa.listFactors()]);
+        const totp = (f?.totp ?? []).filter((x) => x.status === "verified");
+        return { current: aal?.currentLevel ?? null, next: aal?.nextLevel ?? null, factors: totp.map((x) => ({ id: x.id, name: x.friendly_name ?? "" })) };
+      },
+      enroll: async (name) => {
+        const { data, error } = await this.client.auth.mfa.enroll({ factorType: "totp", friendlyName: name });
+        if (error) throw error;
+        return { factorId: data.id, qr: data.totp.qr_code, secret: data.totp.secret, uri: data.totp.uri };
+      },
+      verify: async (factorId, code) => {
+        const { error } = await this.client.auth.mfa.challengeAndVerify({ factorId, code });
+        if (error) throw Object.assign(new Error("mfa_code_wrong"), { code: "mfa_code_wrong", cause: error });
+      },
+      unenroll: async (factorId) => {
+        const { error } = await this.client.auth.mfa.unenroll({ factorId });
+        if (error) throw error;
+      },
+    },
   };
 
   /* ───────── guest RPCs (anon) ───────── */
+
+  // security centre (0120/0121): every call is checked again on the server (owner/admin, aal2 when TOTP is on)
+  security: SecurityApi = {
+    overview: async (restaurantId) => {
+      const { data, error } = await this.client.rpc("security_overview", { p_restaurant_id: restaurantId });
+      if (error) throw authErrorOf(error);
+      return data as Awaited<ReturnType<SecurityApi["overview"]>>;
+    },
+    devices: async (restaurantId) => {
+      const { data, error } = await this.client
+        .from("security_devices")
+        .select("device_id, status, label, user_agent, first_seen, last_seen, last_ip")
+        .eq("restaurant_id", restaurantId)
+        .order("last_seen", { ascending: false })
+        .limit(200);
+      if (error) throw error;
+      return (data ?? []).map((r) => ({ deviceId: r.device_id, status: r.status, label: r.label, userAgent: r.user_agent, firstSeen: r.first_seen, lastSeen: r.last_seen, lastIp: r.last_ip }));
+    },
+    setDevice: async (restaurantId, device, status, label) => {
+      const { error } = await this.client.rpc("security_set_device", { p_restaurant_id: restaurantId, p_device_id: device, p_status: status, p_label: label ?? null });
+      if (error) throw authErrorOf(error);
+    },
+    clearLocks: async (restaurantId) => {
+      const { data, error } = await this.client.rpc("security_clear_pin_locks", { p_restaurant_id: restaurantId });
+      if (error) throw authErrorOf(error);
+      return Number(data ?? 0);
+    },
+    saveSettings: async (restaurantId, patch) => {
+      const { data, error } = await this.client.rpc("security_save_settings", { p_restaurant_id: restaurantId, p_patch: patch });
+      if (error) throw authErrorOf(error);
+      return (data ?? {}) as Awaited<ReturnType<SecurityApi["saveSettings"]>>;
+    },
+    verifyAudit: async (restaurantId) => {
+      const { data, error } = await this.client.rpc("audit_chain_verify", { p_restaurant_id: restaurantId });
+      if (error) throw authErrorOf(error);
+      return data as Awaited<ReturnType<SecurityApi["verifyAudit"]>>;
+    },
+  };
 
   history: HistoryApi = {
     list: async (restaurantId, limit = 150) => {

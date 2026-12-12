@@ -56,6 +56,19 @@ group("حواوشي", "hawawshi");
 group("مندي", "mandi");
 group("ايطالي", "italian");
 group("مكرونه", "معكرونه", "باستا", "pasta");
+// guest search intents (features / dietary / time) — docs/spec/guest.md
+group("وايفاي", "واي فاي", "wifi", "wi-fi", "نت", "انترنت", "internet");
+group("برا", "خارجي", "اوت دور", "outdoor", "outside", "terrace", "تراس", "جنينه", "garden");
+group("عائلي", "عيلة", "عائلات", "family", "kids", "اطفال", "عيال");
+group("شيشه", "شيشة", "معسل", "shisha", "hookah", "nargile");
+group("ركنه", "باركنج", "جراج", "parking", "valet", "فاليه");
+group("نباتي", "نباتى", "فيجن", "فيجيتريان", "vegetarian", "vegan", "veggie", "veg");
+group("قريب", "جنبي", "قريب مني", "near", "nearby", "close");
+group("روف", "روفتوب", "سطوح", "rooftop", "roof");
+group("النيل", "نيل", "nile", "view");
+group("هادي", "هادئ", "quiet", "calm");
+group("مفتوح", "فاتح", "شغال", "open");
+group("سحور", "بالليل", "متأخر", "late", "night", "24");
 
 /** Canonical token for a (normalised) word: synonyms first, then without its article. */
 export function canon(w: string): string {

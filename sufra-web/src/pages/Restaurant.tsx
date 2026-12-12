@@ -5,7 +5,7 @@ import { LensZoomCarousel } from "@/components/ui/lens-zoom-carousel";
 import { ShinyButton } from "@/components/ui/shiny-button";
 import { VoxelStoryVideoCard } from "@/components/ui/voxel-story-video-card";
 import { LocateButton } from "@/components/sufra/LocateButton";
-import { BookingDialog } from "@/components/sufra/BookingDialog";
+import { bookActionFor } from "@/lib/partners";
 import { Distance, FavButton, OpenBadge, PriceLevel, Ratings, RestaurantCard } from "@/components/sufra/bits";
 import { Photo } from "@/components/sufra/Photo";
 import { Reveal } from "@/components/sufra/Reveal";
@@ -43,7 +43,6 @@ export default function RestaurantPage({ slug, route }: { slug: string; route: R
   const acc = useAccount();
   const { home, source } = useHome();
   const cart = useStore((s) => s.cart);
-  const [bookOpen, setBookOpen] = useState(route.query.get("book") === "1");
   const [menuQ, setMenuQ] = useState("");
   const [activeSec, setActiveSec] = useState(0);
   const secRefs = useRef<(HTMLElement | null)[]>([]);
@@ -130,6 +129,7 @@ export default function RestaurantPage({ slug, route }: { slug: string; route: R
   };
 
   const hotel = isHotel(r);
+  const book = bookActionFor(r);
   const realPhotos = r.photos ?? [];
   // real Commons photos first (with their credit), then stock photos clearly labelled as illustrative
   const slides = [
@@ -239,10 +239,25 @@ export default function RestaurantPage({ slug, route }: { slug: string; route: R
               </div>
             ) : (
             <div className="flex w-full flex-wrap gap-2 sm:w-auto">
-              <ShinyButton label={L("احجز ترابيزة", "Book a table")} size="md" onClick={() => setBookOpen(true)} className="flex-1 sm:flex-none">
-                <CalendarPlus className="size-[18px]" aria-hidden />
-                {L("احجز ترابيزة", "Book a table")}
-              </ShinyButton>
+              {book.kind === "online" ? (
+                <>
+                  <ShinyButton label={L("احجز", "Book")} size="md" onClick={() => window.location.assign(book.book)} className="flex-1 sm:flex-none">
+                    <CalendarPlus className="size-[18px]" aria-hidden />
+                    {L("احجز", "Book")}
+                    <span className="rounded-full bg-white/20 px-1.5 text-[10.5px]">{L("على سُفرة", "on Sufra")}</span>
+                  </ShinyButton>
+                  <a href={book.order} className="sf-btn sf-btn-ghost flex-1 bg-card sm:flex-none">
+                    <ShoppingBag className="size-[18px]" aria-hidden />
+                    {L("اطلب أونلاين", "Order online")}
+                  </a>
+                </>
+              ) : book.kind === "phone" ? (
+                <a href={book.tel} className="sf-btn sf-btn-primary flex-1 sm:flex-none" aria-label={L(`احجز بالتليفون ${book.phone}`, `Book by phone ${book.phone}`)}>
+                  <Phone className="size-[18px]" aria-hidden />
+                  {L("احجز بالتليفون", "Book by phone")}
+                  <span className="num text-[12px] opacity-80" dir="ltr">{book.phone}</span>
+                </a>
+              ) : null}
               <a href="#menu" onClick={(e) => { e.preventDefault(); document.getElementById("menu")?.scrollIntoView({ behavior: "smooth" }); }} className="sf-btn sf-btn-ghost flex-1 bg-card sm:flex-none">
                 <ShoppingBag className="size-[18px]" aria-hidden />
                 {r.delivery ? L("اطلب دليفري أو تيك أواي", "Order delivery / pickup") : L("اطلب تيك أواي", "Order pickup")}
@@ -623,7 +638,6 @@ export default function RestaurantPage({ slug, route }: { slug: string; route: R
           </motion.div>
         ) : null}
       </AnimatePresence>
-      <BookingDialog r={r} open={bookOpen} onClose={() => setBookOpen(false)} />
       <span className="sr-only">{L(`نسبة الخدمة في المطعم ده ${Math.round(serviceRateOf(r) * 100)}٪`, `Service charge here: ${Math.round(serviceRateOf(r) * 100)}%`)}</span>
     </div>
   );

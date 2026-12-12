@@ -17,6 +17,7 @@ import { DEMO_RESTAURANT_ID } from "@/data/seedIds";
 import { can, type Permission } from "./permissions";
 import { markWelcome } from "./welcome";
 import { forgetPin, rememberPin } from "./biometric";
+import { clearAuthCaches } from "./device";
 import type { Role } from "./roles";
 
 const PIN_KEY = "sufra-os.pinSession";
@@ -128,6 +129,13 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     void boot();
   }, [boot]);
 
+  // security: tell the server this device exists (device approval, per-device lockout); never blocks the screen
+  const regRid = s.user ? (s.restaurant?.id ?? s.deviceRestaurantId) : null;
+  useEffect(() => {
+    if (!regRid || !repo.auth.registerDevice) return;
+    void repo.auth.registerDevice(regRid, navigator.userAgent.slice(0, 80)).catch(() => undefined);
+  }, [repo, regRid]);
+
   const signIn = useCallback(
     async (email: string, password: string) => {
       await repo.auth.signInWithPassword(email, password);
@@ -218,6 +226,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     saveJSON(PIN_KEY, null);
     saveRaw(EMAIL_KEY, "");
     await repo.auth.signOut();
+    // security: the service worker keeps a copy of the sign-in token for approval notifications; drop it with the session
+    await clearAuthCaches();
     await boot();
   }, [repo, boot]);
 

@@ -20,6 +20,8 @@ import type { Column } from "./stages";
 import { useDeliveryData, useNow, type DeliveryData, type OrderView } from "./useDelivery";
 import { ChannelBadge, ContactButtons, DeliveryTabs, ItemLines, STAGE_LABEL } from "./ui";
 import { aggregatorInfo } from "./aggregators";
+// logistics: Sufra partner fleet offers in the assign dialog (src/modules/logistics/adapters/customerDelivery.tsx)
+import { DeliveryPartnerBox } from "@/modules/logistics/adapters/customerDelivery";
 
 const COLS: { key: Exclude<Column, "inbox">; ar: string; en: string; icon: React.ReactNode; tone: string }[] = [
   { key: "preparing", ar: "بيتجهز", en: "Preparing", icon: <ChefHat />, tone: "text-warn" },
@@ -504,6 +506,7 @@ function AssignDialog({ orderId, data, proj, batches, onClose }: { orderId: stri
               );
             })}
           </ul>
+          <DeliveryPartnerBox v={v} origin={data.cfg.origin} onBooked={onClose} />
         </div>
       ) : null}
     </Dialog>

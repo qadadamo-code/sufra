@@ -16,6 +16,7 @@ import {
   type Credentials, type SubmitResult, type ZatcaEnvName, type ZatcaRequest,
 } from "../../sufra-os/src/lib/zatca/api";
 import { fromBase64, fromUtf8, toBase64 } from "../../sufra-os/src/lib/zatca/bytes";
+import { safeEqual } from "./security";
 import { buildCsr, generateKeyPair, keyPairFromPem, parseCertificate, sec1Pem, spkiDer } from "../../sufra-os/src/lib/zatca/crypto";
 import { complianceSamples } from "../../sufra-os/src/lib/zatca/samples";
 import { qrOfXml, signInvoice, stampXml } from "../../sufra-os/src/lib/zatca/sign";
@@ -305,7 +306,7 @@ export async function handleReport(req: Request, d: ZatcaDeps): Promise<Response
   const db = d.db!;
   const env = zatcaEnv(d.env)!;
   const token = bearer(req);
-  const cron = !!d.env.CRON_SECRET && token === d.env.CRON_SECRET;
+  const cron = !!d.env.CRON_SECRET && safeEqual(token, d.env.CRON_SECRET);
   const b = req.method === "POST" ? ((await req.json().catch(() => ({}))) as { restaurantId?: string; invoiceId?: string }) : {};
   if (!cron) {
     if (!b.restaurantId || !token || !(await db.userCan(token, b.restaurantId, ["owner", "admin", "manager", "cashier", "accountant"]))) return json(403, { error: "forbidden" });

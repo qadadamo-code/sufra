@@ -32,6 +32,7 @@ import { OpsShellExtras } from "@/modules/ops/shell";
 import { COST_CONTROL_ONLY } from "@/costControl";
 import { SupplyAlerts } from "@/modules/cc/stores/SupplyAlerts";
 import { ReviewAlerts } from "@/modules/kitchen/ReviewAlerts";
+import { useEmailIdleLock } from "@/auth/idle";
 
 const COLLAPSE_KEY = "sufra-os.sidebar";
 
@@ -123,6 +124,7 @@ export function AppShell() {
   const reduced = useReduced();
   const title = useShellTitle();
   useAutoLock();
+  useEmailIdleLock(); // security: email sessions lock after settings.security.idleLockMin idle minutes
   useRememberScreen();
   useLastPlace();
   const globalCtx = useGlobalCtx();

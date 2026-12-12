@@ -1,6 +1,6 @@
 /**
  * Sufra logistics: deliveries from suppliers to restaurants and partner fleets for customer orders.
- * Code lives in src/modules/logistics; the table is lgx_docs (supabase/migrations/0109_logistics.sql).
+ * Code lives in src/modules/logistics; the table is lgx_docs (supabase/migrations/0115_logistics.sql).
  *
  * One table holds every logistics document, the same way cc_docs does. Each row has a `kind`, and the columns the
  * security rules need are real columns: `carrier_id`, `supplier_id` and `buyer_id` (the restaurant that receives).

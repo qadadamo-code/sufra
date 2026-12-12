@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { BedDouble, Car, Coffee, Footprints, LayoutGrid, List, Map as MapIcon, Navigation, SlidersHorizontal, UtensilsCrossed, X } from "lucide-react";
+import { BedDouble, Bookmark, BookmarkCheck, Car, Coffee, Footprints, LayoutGrid, List, Map as MapIcon, Navigation, SlidersHorizontal, Sparkles, UtensilsCrossed, X } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { SufraMap, type MapPoint } from "@/components/sufra/map/SufraMap";
 import { LocateButton } from "@/components/sufra/LocateButton";
@@ -14,6 +14,9 @@ import { useNow, useTaste } from "@/lib/hooks";
 import { useLang } from "@/lib/i18n";
 import { personalScore } from "@/lib/recommend";
 import { matchScore } from "@/lib/search";
+import { loadSaved, parseIntent, realAmenities, relaxOptions, saveSearch, storeSaved, vegFriendly, type SavedSearch } from "@/lib/intent";
+import { bookUrl, DEMO_PARTNER, orderUrl } from "@/lib/partners";
+import { SEARCH_SETTINGS as SS } from "@/lib/searchConfig";
 import type { Route } from "@/lib/router";
 import { useAccount, useHome } from "@/lib/store";
 import { cn } from "@/lib/utils";
@@ -37,8 +40,12 @@ interface F {
   reservations: boolean;
   isNew: boolean;
   maxKm: number;
+  /** likely vegetarian options (estimate from the cuisine) */
+  veg: boolean;
+  /** only features confirmed by OpenStreetMap */
+  verified: boolean;
 }
-const EMPTY: F = { q: "", type: "", group: "", cuisine: "", areas: [], prices: [], open: false, part: "", mood: "", amenities: [], minRating: 0, offer: false, delivery: false, reservations: false, isNew: false, maxKm: 0 };
+const EMPTY: F = { q: "", type: "", group: "", cuisine: "", areas: [], prices: [], open: false, part: "", mood: "", amenities: [], minRating: 0, offer: false, delivery: false, reservations: false, isNew: false, maxKm: 0, veg: false, verified: false };
 
 function fromQuery(q: URLSearchParams): { f: F; sort: Sort; view: ViewMode } {
   const list = (k: string) => (q.get(k) ? q.get(k)!.split(",").filter(Boolean) : []);
@@ -61,6 +68,8 @@ function fromQuery(q: URLSearchParams): { f: F; sort: Sort; view: ViewMode } {
       reservations: q.get("res") === "1",
       isNew: q.get("new") === "1",
       maxKm: Number(q.get("km") ?? 0),
+      veg: q.get("veg") === "1",
+      verified: q.get("real") === "1",
     },
     sort: ((q.get("sort") as Sort) === "google" && !anyGoogle ? "rating" : (q.get("sort") as Sort)) || "distance",
     view: (q.get("view") as ViewMode) || "grid",
@@ -85,11 +94,23 @@ function toQuery(f: F, sort: Sort, view: ViewMode, city: CityId) {
   if (f.reservations) q.set("res", "1");
   if (f.isNew) q.set("new", "1");
   if (f.maxKm) q.set("km", String(f.maxKm));
+  if (f.veg) q.set("veg", "1");
+  if (f.verified) q.set("real", "1");
   if (sort !== "distance") q.set("sort", sort);
   if (view !== "grid") q.set("view", view);
   return q.toString();
 }
 
+type FilterKey = "q" | "type" | "group" | "cuisine" | "areas" | "prices" | "open" | "part" | "mood" | "amenities" | "minRating" | "offer" | "delivery" | "reservations" | "isNew" | "maxKm" | "veg" | "verified";
+function activeKeys(f: F): FilterKey[] {
+  return (Object.keys(EMPTY) as FilterKey[]).filter((k) => {
+    const v = f[k];
+    return Array.isArray(v) ? v.length > 0 : !!v;
+  });
+}
+function dropFilter(f: F, k: FilterKey): F {
+  return { ...f, [k]: EMPTY[k] };
+}
 
 export default function Explore({ route }: { route: Route }) {
   const { L, lang } = useLang();
@@ -129,6 +150,32 @@ export default function Explore({ route }: { route: Route }) {
       return { ...x, [k]: arr.includes(v) ? arr.filter((y) => y !== v) : [...arr, v] };
     });
 
+  /** one place against a filter set (also used to count "what if I drop this filter") */
+  const passes = (r: Restaurant, km: number, ff: F, day: number): boolean => {
+    if (cityOf(r) !== city) return false;
+    if (ff.type && kindOf(r) !== ff.type) return false;
+    if (ff.q.trim() && !matchScore(r, ff.q)) return false;
+    if (ff.group && cuisines[r.cuisine]?.group !== ff.group) return false;
+    if (ff.cuisine && r.cuisine !== ff.cuisine) return false;
+    if (ff.areas.length && ff.areas.some((a) => areas.find((x) => x.id === a)?.city === city) && !ff.areas.includes(r.area)) return false;
+    if (ff.prices.length && !ff.prices.includes(r.price)) return false;
+    if (ff.open && !isOpenNow(r, now)) return false;
+    if (ff.part && !openDuring(r.hours, ff.part, day)) return false;
+    if (ff.mood && !r.moods.includes(ff.mood)) return false;
+    if (ff.amenities.length) {
+      const have: string[] = ff.verified ? realAmenities(r) : r.amenities;
+      if (!ff.amenities.every((a) => have.includes(a))) return false;
+    } else if (ff.verified && !realAmenities(r).length) return false;
+    if (ff.minRating && r.rating < ff.minRating) return false;
+    if (ff.offer && !r.offers.length) return false;
+    if (ff.delivery && !r.delivery) return false;
+    if (ff.reservations && !r.amenities.includes("reservations")) return false;
+    if (ff.isNew && !r.isNew) return false;
+    if (ff.veg && !vegFriendly(r)) return false;
+    if (ff.maxKm && km > ff.maxKm) return false;
+    return true;
+  };
+
   const results = useMemo(() => {
     const qs = new Map<string, number>();
     const day = now.getDay();
@@ -137,27 +184,8 @@ export default function Explore({ route }: { route: Route }) {
     const list = places
       .map((r) => ({ r, km: haversineKm(home, r) }))
       .filter(({ r, km }) => {
-        if (cityOf(r) !== city) return false;
-        if (f.type && kindOf(r) !== f.type) return false;
-        if (f.q.trim()) {
-          const m = matchScore(r, f.q);
-          if (!m) return false;
-          qs.set(r.id, m);
-        }
-        if (f.group && cuisines[r.cuisine]?.group !== f.group) return false;
-        if (f.cuisine && r.cuisine !== f.cuisine) return false;
-        if (f.areas.length && f.areas.some((a) => areas.find((x) => x.id === a)?.city === city) && !f.areas.includes(r.area)) return false;
-        if (f.prices.length && !f.prices.includes(r.price)) return false;
-        if (f.open && !isOpenNow(r, now)) return false;
-        if (f.part && !openDuring(r.hours, f.part, day)) return false;
-        if (f.mood && !r.moods.includes(f.mood)) return false;
-        if (f.amenities.length && !f.amenities.every((a) => r.amenities.includes(a))) return false;
-        if (f.minRating && r.rating < f.minRating) return false;
-        if (f.offer && !r.offers.length) return false;
-        if (f.delivery && !r.delivery) return false;
-        if (f.reservations && !r.amenities.includes("reservations")) return false;
-        if (f.isNew && !r.isNew) return false;
-        if (f.maxKm && km > f.maxKm) return false;
+        if (!passes(r, km, f, day)) return false;
+        if (f.q.trim()) qs.set(r.id, matchScore(r, f.q));
         return true;
       });
     const cmp: Record<Sort, (a: { r: Restaurant; km: number }, b: { r: Restaurant; km: number }) => number> = {
@@ -171,10 +199,57 @@ export default function Explore({ route }: { route: Route }) {
       "price-desc": (a, b) => b.r.avg - a.r.avg,
     };
     return list.sort(cmp[sort]).map((x) => x.r);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [f, sort, now, home, acc, affinity, city]);
 
+  const intent = useMemo(() => parseIntent(f.q), [f.q]);
+  const applyIntent = () =>
+    setF((x) => ({
+      ...x,
+      q: intent.rest,
+      type: intent.type ?? x.type,
+      open: intent.open || x.open,
+      maxKm: intent.near ? x.maxKm || SS.nearKm : x.maxKm,
+      prices: intent.cheap ? [...SS.cheapLevels] : x.prices,
+      veg: intent.veg || x.veg,
+      delivery: intent.delivery || x.delivery,
+      reservations: intent.reservations || x.reservations,
+      amenities: [...new Set([...x.amenities, ...intent.amenities])],
+    }));
+  const intentLabel: Record<string, string> = {
+    cafe: L("كافيهات", "Cafés"), restaurant: L("مطاعم", "Restaurants"), hotel: L("فنادق", "Hotels"), open: L("مفتوح دلوقتي", "Open now"), near: L("قريب", "Nearby"),
+    cheap: L("رخيص", "Budget"), veg: L("نباتي", "Veggie"), delivery: L("بيوصّل", "Delivers"), reservations: L("بيقبل حجز", "Reservations"),
+  };
+  const [saved, setSaved] = useState<SavedSearch[]>(() => loadSaved());
+  const currentQs = toQuery(f, sort, view, city);
+  const isSaved = saved.some((x) => x.qs === currentQs);
+  const saveCurrent = () => {
+    const label = [f.q, f.type && intentLabel[f.type], f.open && intentLabel.open, ...f.amenities.map((a) => AMENITIES.find((x) => x.id === a)?.[lang]), f.veg && intentLabel.veg].filter(Boolean).join(" · ") || cityById[city][lang];
+    const next = saveSearch(saved, label, currentQs);
+    setSaved(next);
+    storeSaved(next);
+  };
+  const quick: { id: string; label: string; on: boolean; toggle: () => void }[] = [
+    { id: "open", label: L("مفتوح دلوقتي", "Open now"), on: f.open, toggle: () => set("open", !f.open) },
+    { id: "near", label: L("قريب مني", "Near me"), on: f.maxKm > 0 && f.maxKm <= SS.nearKm, toggle: () => { setF((x) => ({ ...x, maxKm: x.maxKm && x.maxKm <= SS.nearKm ? 0 : SS.nearKm })); setSort("distance"); } },
+    ...(["outdoor", "wifi", "kids", "shisha", "parking"] as Amenity[]).map((a) => ({ id: a, label: AMENITIES.find((x) => x.id === a)![lang], on: f.amenities.includes(a), toggle: () => toggle("amenities", a) })),
+    { id: "veg", label: L("نباتي", "Veggie"), on: f.veg, toggle: () => set("veg", !f.veg) },
+    { id: "res", label: L("بيقبل حجز", "Takes bookings"), on: f.reservations, toggle: () => set("reservations", !f.reservations) },
+    { id: "real", label: L("مميزات مؤكدة بس", "Verified features only"), on: f.verified, toggle: () => set("verified", !f.verified) },
+  ];
+
+  const relax = useMemo(() => {
+    if (results.length) return [];
+    const day = now.getDay();
+    const keys = activeKeys(f);
+    return relaxOptions(keys, (k) => places.reduce((n, r) => n + (passes(r, haversineKm(home, r), dropFilter(f, k), day) ? 1 : 0), 0), SS.relaxSuggestions);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [results.length, f, now, home, city]);
+  const relaxLabel = (k: FilterKey) =>
+    k === "q" ? `«${f.q}»` : k === "open" ? L("مفتوح دلوقتي", "open now") : k === "maxKm" ? L("المسافة", "distance") : k === "amenities" ? L("المميزات", "features") : k === "prices" ? L("السعر", "price") : k === "veg" ? L("نباتي", "veggie") : k === "verified" ? L("المؤكد بس", "verified only") : k === "areas" ? L("المنطقة", "area") : k === "minRating" ? L("التقييم", "rating") : k === "cuisine" || k === "group" ? L("المطبخ", "cuisine") : k === "type" ? L("النوع", "type") : L("الفلتر ده", "this filter");
+
   const activeCount =
-    (f.type ? 1 : 0) + (f.group ? 1 : 0) + (f.cuisine ? 1 : 0) + f.areas.length + f.prices.length + +f.open + (f.part ? 1 : 0) + (f.mood ? 1 : 0) + f.amenities.length + (f.minRating ? 1 : 0) + +f.offer + +f.delivery + +f.reservations + +f.isNew + (f.maxKm ? 1 : 0);
+    +f.veg + +f.verified + (f.type ? 1 : 0) + (f.group ? 1 : 0) + (f.cuisine ? 1 : 0) + f.areas.length + f.prices.length + +f.open + (f.part ? 1 : 0) + (f.mood ? 1 : 0) + f.amenities.length + (f.minRating ? 1 : 0) + +f.offer + +f.delivery + +f.reservations + +f.isNew + (f.maxKm ? 1 : 0);
 
   const points: MapPoint[] = useMemo(
     () => results.map((r) => ({ id: r.id, lat: r.lat, lng: r.lng, label: r[lang], kind: kindOf(r), tone: r.offers.length ? "offer" : kindOf(r) === "hotel" || isOpenNow(r, now) ? "open" : "closed" })),
@@ -261,14 +336,14 @@ export default function Explore({ route }: { route: Route }) {
       </Group>
       </>}
       <Group title={L("أقل تقييم", "Minimum rating")}>
-        {[0, 3.5, 4, 4.5].map((v) => (
+        {SS.ratingSteps.map((v) => (
           <Chip key={v} on={f.minRating === v} onClick={() => set("minRating", v)}>
             {v ? <span className="num">★ {v}+</span> : L("أي تقييم", "Any")}
           </Chip>
         ))}
       </Group>
       <Group title={source === "gps" ? L("المسافة من مكانك", "Distance from you") : L("المسافة من بيتك", "Distance from home")}>
-        {[0, 2, 5, 10, 20].map((v) => (
+        {SS.distanceSteps.map((v) => (
           <Chip key={v} on={f.maxKm === v} onClick={() => set("maxKm", v)}>
             {v ? <span className="num">{L(`أقل من ${v} كم`, `< ${v} km`)}</span> : L("أي مسافة", "Any")}
           </Chip>
@@ -280,6 +355,12 @@ export default function Explore({ route }: { route: Route }) {
         <Chip on={f.reservations} onClick={() => set("reservations", !f.reservations)}>{L("بيقبل حجز", "Reservations")}</Chip>
         <Chip on={f.isNew} onClick={() => set("isNew", !f.isNew)}>{L("جديد", "New")}</Chip>
       </Group>}
+      {hotelsOnly ? null : <Group title={L("الأكل", "Dietary")}>
+        <Chip on={f.veg} onClick={() => set("veg", !f.veg)}>{L("فيه أكل نباتي (تقديري)", "Veggie options (estimate)")}</Chip>
+      </Group>}
+      <Group title={L("دقة البيانات", "Data accuracy")}>
+        <Chip on={f.verified} onClick={() => set("verified", !f.verified)}>{L("مميزات مؤكدة من OpenStreetMap بس", "Only features confirmed on OpenStreetMap")}</Chip>
+      </Group>
     </div>
   );
 
@@ -363,6 +444,59 @@ export default function Explore({ route }: { route: Route }) {
         </div>
       </div>
 
+      {intent.chips.length ? (
+        <div className="mt-3 flex flex-wrap items-center gap-2 rounded-2xl border border-primary/25 bg-primary/5 px-3 py-2 text-sm">
+          <Sparkles className="size-4 text-primary" aria-hidden />
+          <span className="font-semibold">{L("فهمت:", "Got it:")}</span>
+          {intent.chips.map((c) => (
+            <span key={c} className="rounded-full bg-card px-2.5 py-0.5 text-[12.5px] font-medium">
+              {intentLabel[c] ?? AMENITIES.find((a) => a.id === c)?.[lang] ?? c}
+            </span>
+          ))}
+          {intent.rest ? <span className="text-muted-foreground">+ «{intent.rest}»</span> : null}
+          <button type="button" onClick={applyIntent} className="sf-btn sf-btn-primary ms-auto h-8 px-3 text-[13px]">
+            {L("طبّق كفلاتر", "Apply as filters")}
+          </button>
+        </div>
+      ) : null}
+
+      <div className="no-scrollbar -mx-4 mt-3 flex gap-2 overflow-x-auto px-4 md:mx-0 md:flex-wrap md:px-0" role="group" aria-label={L("فلاتر سريعة", "Quick filters")}>
+        {quick.map((q) => (
+          <button key={q.id} type="button" aria-pressed={q.on} onClick={q.toggle} className="sf-chip h-9 shrink-0 px-3 text-[13px]">
+            {q.label}
+          </button>
+        ))}
+        <button type="button" onClick={saveCurrent} disabled={isSaved} className="sf-chip h-9 shrink-0 px-3 text-[13px]" aria-label={L("احفظ البحث ده", "Save this search")}>
+          {isSaved ? <BookmarkCheck className="size-4" aria-hidden /> : <Bookmark className="size-4" aria-hidden />}
+          {isSaved ? L("محفوظ", "Saved") : L("احفظ البحث", "Save search")}
+        </button>
+      </div>
+
+      {saved.length ? (
+        <div className="mt-2 flex flex-wrap items-center gap-2 text-[13px]">
+          <span className="text-muted-foreground">{L("بحوثك المحفوظة:", "Your saved searches:")}</span>
+          {saved.slice(0, 6).map((sv) => (
+            <span key={sv.id} className="inline-flex items-center gap-1 rounded-full border bg-card ps-3 pe-1">
+              <button
+                type="button"
+                className="py-1 font-medium hover:text-primary"
+                onClick={() => {
+                  const x = fromQuery(new URLSearchParams(sv.qs));
+                  setF(x.f);
+                  setSort(x.sort);
+                  setView(x.view);
+                }}
+              >
+                {sv.label}
+              </button>
+              <button type="button" aria-label={L("امسح", "Remove")} className="grid size-6 place-items-center rounded-full hover:bg-muted" onClick={() => { const n = saved.filter((x) => x.id !== sv.id); setSaved(n); storeSaved(n); }}>
+                <X className="size-3" aria-hidden />
+              </button>
+            </span>
+          ))}
+        </div>
+      ) : null}
+
       {activeCount ? (
         <div className="mt-3 flex flex-wrap items-center gap-2">
           {f.type ? <ActiveChip label={f.type === "hotel" ? L("فنادق", "Hotels") : f.type === "cafe" ? L("كافيهات", "Cafés") : L("مطاعم", "Restaurants")} onClear={() => set("type", "")} /> : null}
@@ -380,6 +514,8 @@ export default function Explore({ route }: { route: Route }) {
           {f.delivery ? <ActiveChip label={L("بيوصّل", "Delivers")} onClear={() => set("delivery", false)} /> : null}
           {f.reservations ? <ActiveChip label={L("بيقبل حجز", "Reservations")} onClear={() => set("reservations", false)} /> : null}
           {f.isNew ? <ActiveChip label={L("جديد", "New")} onClear={() => set("isNew", false)} /> : null}
+          {f.veg ? <ActiveChip label={L("نباتي", "Veggie")} onClear={() => set("veg", false)} /> : null}
+          {f.verified ? <ActiveChip label={L("مميزات مؤكدة", "Verified features")} onClear={() => set("verified", false)} /> : null}
           <button type="button" className="text-sm font-semibold text-primary hover:underline" onClick={() => setF({ ...EMPTY, q: f.q })}>
             {L("امسح الكل", "Clear all")}
           </button>
@@ -392,10 +528,36 @@ export default function Explore({ route }: { route: Route }) {
         </aside>
 
         <section aria-label={L("النتائج", "Results")} className="min-w-0">
+          {SS.showDemoPartner && !hotelsOnly && city === "cairo" ? (
+            <div className="mb-5 flex flex-wrap items-center gap-3 rounded-3xl border border-primary/25 bg-[linear-gradient(120deg,color-mix(in_oklab,var(--primary)_10%,transparent),transparent)] p-4">
+              <span className="grid size-11 place-items-center rounded-2xl bg-primary text-primary-foreground">
+                <Sparkles className="size-5" aria-hidden />
+              </span>
+              <div className="min-w-0 flex-1">
+                <p className="font-semibold">
+                  {L(DEMO_PARTNER.ar, DEMO_PARTNER.en)} <span className="ms-1 rounded-full bg-primary/10 px-2 py-0.5 text-[11px] font-semibold text-primary">{L("على سُفرة · تجريبي", "On Sufra · demo")}</span>
+                </p>
+                <p className="text-[13px] text-muted-foreground">{L("احجز ترابيزة أو اطلب أونلاين — الأماكن اللي على سُفرة بتقبل الحجز والطلب من هنا على طول.", "Book a table or order online — places on Sufra take bookings and orders right here.")}</p>
+              </div>
+              <div className="flex gap-2">
+                <a href={bookUrl(DEMO_PARTNER.osSlug)} className="sf-btn sf-btn-primary h-10 px-4 text-sm">{L("احجز", "Book")}</a>
+                <a href={orderUrl(DEMO_PARTNER.osSlug)} className="sf-btn sf-btn-ghost h-10 bg-card px-4 text-sm">{L("اطلب", "Order")}</a>
+              </div>
+            </div>
+          ) : null}
           {!results.length ? (
             <div className="grid place-items-center rounded-3xl border border-dashed p-12 text-center">
               <p className="font-display text-2xl font-semibold">{L("مفيش أماكن بالفلاتر دي", "No places match these filters")}</p>
               <p className="mt-1 text-muted-foreground">{L("جرّب تشيل فلتر أو اتنين.", "Try removing a filter or two.")}</p>
+              {relax.length ? (
+                <div className="mt-4 flex flex-wrap justify-center gap-2">
+                  {relax.map((x) => (
+                    <button key={x.key} type="button" className="sf-chip h-9 px-3 text-[13px]" onClick={() => setF((ff) => dropFilter(ff, x.key))}>
+                      {L("من غير", "Without")} {relaxLabel(x.key)} · <span className="num">{x.count}</span>
+                    </button>
+                  ))}
+                </div>
+              ) : null}
               <button type="button" className="sf-btn sf-btn-primary mt-5" onClick={() => setF(EMPTY)}>
                 {L("امسح الفلاتر", "Clear filters")}
               </button>

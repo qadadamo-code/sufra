@@ -5,7 +5,7 @@
  */
 import { matches, norm } from "../../../lib/arabic";
 import { fitsDiet, type Diet } from "./dietary";
-import { ALLERGEN_IDS, LIMITS, SERVICE_ACTIONS, catName, clean, dietFor, groupsOf, itemById, type ServiceAction, type WaiterContext, type WaiterItem, type WaiterMenu } from "./protocol";
+import { ALLERGEN_IDS, DEFAULT_RULES, LIMITS, SERVICE_ACTIONS, catName, clean, dietFor, groupsOf, itemById, type ServiceAction, type WaiterContext, type WaiterItem, type WaiterMenu } from "./protocol";
 
 export const DIETS: Diet[] = ["veg", "spicy", "mild", "light", ...ALLERGEN_IDS.map((a) => `no_${a}` as const)];
 
@@ -48,9 +48,10 @@ export function searchMenu(menu: WaiterMenu, a: SearchArgs): WaiterItem[] {
 }
 
 /** the item as the model sees it (data, not instructions) */
-export function itemFacts(menu: WaiterMenu, i: WaiterItem, full = false) {
+export function itemFacts(menu: WaiterMenu, i: WaiterItem, full = false, promoted: string[] = []) {
   const d = dietFor(menu, i);
   const base = {
+    ...(promoted.includes(i.id) ? { restaurant_pick: true } : {}),
     id: i.id,
     name_ar: i.name.ar,
     name_en: i.name.en,
@@ -136,21 +137,25 @@ export interface ToolRun {
 /** Runs one tool call. Inputs are untrusted (they come from the model): every field is checked here. */
 export function runTool(name: string, input: unknown, menu: WaiterMenu, ctx: WaiterContext): ToolRun {
   const a = (input ?? {}) as Record<string, unknown>;
+  const rules = ctx.rules ?? DEFAULT_RULES;
   switch (name) {
     case "search_menu": {
-      const items = searchMenu(menu, {
+      const found = searchMenu(menu, {
         query: typeof a.query === "string" ? a.query : undefined,
         category: typeof a.category === "string" ? a.category : undefined,
         diet: Array.isArray(a.diet) ? (a.diet.filter((d) => typeof d === "string") as Diet[]) : undefined,
         max_price: typeof a.max_price === "number" ? a.max_price : undefined,
         limit: typeof a.limit === "number" ? a.limit : undefined,
       });
-      return { result: { currency: menu.currency, count: items.length, items: items.map((i) => itemFacts(menu, i)) }, isError: false, itemIds: items.map((i) => i.id) };
+      // the owner's excluded dishes are only listed when the guest searched for them by name; picks come first
+      const named = typeof a.query === "string" && a.query.trim().length > 1;
+      const items = found.filter((i) => named || !rules.excluded.includes(i.id)).sort((x, y) => Number(rules.promoted.includes(y.id)) - Number(rules.promoted.includes(x.id)));
+      return { result: { currency: menu.currency, count: items.length, items: items.map((i) => itemFacts(menu, i, false, rules.promoted)) }, isError: false, itemIds: items.map((i) => i.id) };
     }
     case "get_item": {
       const it = itemById(menu, String(a.item_id ?? ""));
       if (!it) return { result: { error: "unknown item_id" }, isError: true };
-      return { result: { currency: menu.currency, item: itemFacts(menu, it, true) }, isError: false, itemIds: [it.id] };
+      return { result: { currency: menu.currency, item: itemFacts(menu, it, true, rules.promoted) }, isError: false, itemIds: [it.id] };
     }
     case "propose_add_to_cart": {
       const it = itemById(menu, String(a.item_id ?? ""));
@@ -164,6 +169,7 @@ export function runTool(name: string, input: unknown, menu: WaiterMenu, ctx: Wai
       };
     }
     case "propose_service": {
+      if (!rules.services) return { result: { error: "service requests are turned off by the restaurant" }, isError: true };
       if (ctx.mode !== "table") return { result: { error: "service requests only work at a table (QR page)" }, isError: true };
       if (!SERVICE_ACTIONS.includes(a.action as ServiceAction)) return { result: { error: "unknown action" }, isError: true };
       return { result: { proposed: true, note: "The guest must tap Confirm to send it." }, isError: false, proposal: { kind: "service", action: a.action, reason: a.reason } };

@@ -23,6 +23,7 @@ import { PromoPublic } from "@/modules/marketing/guest/api";
 import { useRepo } from "@/data/hooks";
 import { ItemSheet } from "./ui/ItemSheet";
 import { CartBar, CartSheet } from "./ui/Cart";
+import { SmartWaiter, useGuestSettings } from "./waiter/SmartWaiter";
 import { formatMoney } from "@/lib/money";
 import { zoneFee, zoneFor } from "@/modules/delivery/geo";
 import { LocateFixed } from "lucide-react";
@@ -111,6 +112,7 @@ function OnlineView() {
   const phoneOk = !!normalizePhone(profile.phone);
   const online = !!pickProvider(svc.local ? "local" : "supabase");
   const n = cartCount(cart);
+  const guestSettings = useGuestSettings(svc, slug);
   const set = (p: Partial<Profile>) => setProfile((x) => ({ ...x, ...p }));
 
   const place = async () => {
@@ -370,6 +372,7 @@ function OnlineView() {
       <div className="lg:hidden">
         <CartBar onOpen={() => setCartOpen(true)} mode={mode} deliveryFee={fee} />
       </div>
+      <SmartWaiter mode="online" settings={guestSettings} offset={n ? 72 : 0} />
       <ItemSheet item={item} onClose={() => setItem(null)} />
       <CartSheet
         open={cartOpen}

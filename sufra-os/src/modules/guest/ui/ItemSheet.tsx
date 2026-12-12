@@ -7,12 +7,14 @@ import { itemImage } from "../data/images";
 import { defaultModifiers, groupsFor, invalidGroups, toggleModifier, unitPrice, type MenuItemView } from "../cart";
 import { useGuest } from "./context";
 import { Photo, QtyStepper } from "./bits";
-import { TagChips } from "./Menu";
+import { TagChips, useDietMap } from "./Menu";
+import { ALLERGENS } from "../waiter/dietary";
 
 /** Item detail: photo, modifiers (radio/checkbox by group rules), notes, quantity → add to cart. */
-export function ItemSheet({ item, onClose, onAdded }: { item: MenuItemView | null; onClose: () => void; onAdded?: (qty: number) => void }) {
+export function ItemSheet({ item, onClose, onAdded, facts = { allergens: true, calories: true } }: { item: MenuItemView | null; onClose: () => void; onAdded?: (qty: number) => void; facts?: { allergens: boolean; calories: boolean } }) {
   const { menu, add } = useGuest();
   const { L, loc } = useT();
+  const dietMap = useDietMap();
   const [sel, setSel] = useState<string[]>([]);
   const [notes, setNotes] = useState("");
   const [qty, setQty] = useState(1);
@@ -76,6 +78,27 @@ export function ItemSheet({ item, onClose, onAdded }: { item: MenuItemView | nul
               <Money value={item.price} compact className="text-[18px] font-bold" />
               <TagChips tags={item.tags} max={3} />
             </div>
+            {(() => {
+              const d = dietMap.get(item.id);
+              if (!d || (!facts.allergens && !facts.calories)) return null;
+              return (
+                <div className="mt-3 flex flex-wrap items-center gap-1.5 text-[12px]">
+                  {facts.calories && d.kcal != null ? (
+                    <span className="num rounded-full bg-surface-2 px-2.5 py-1 text-ink-2">
+                      ~{d.kcal} {L("سعر حراري", "kcal")}
+                    </span>
+                  ) : null}
+                  {facts.allergens
+                    ? d.allergens.map((a) => (
+                        <span key={a} className="rounded-full bg-warn-soft px-2.5 py-1 text-ink-2">
+                          {L(ALLERGENS[a].ar, ALLERGENS[a].en)}
+                        </span>
+                      ))
+                    : null}
+                  <span className="text-faint">{L("· تقريبي", "· estimated")}</span>
+                </div>
+              );
+            })()}
 
             {groups.map((g) => {
               const radio = g.max === 1;

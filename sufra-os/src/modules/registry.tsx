@@ -48,6 +48,9 @@ const found = import.meta.glob<{ default: ModuleDef }>(["./*/module.tsx", "./ops
 export const SUFRA_CLASSIC_MODULES = [
   "floor", "reservations", "delivery", "guest", "customers", "marketing", "messaging", "payments", "reports", "settings",
   "checklists", "platform", "cameras", "support", "alerts", "help", "desk",
+  "onboarding", // تجهيز المطعم بقالب حسب النوع والحجم (pos-menu team)
+  "market", "supplier", // السوق: B2B supplier marketplace (restaurant side) + the supplier workspace /supplier/*
+  "loyalty", "ads-admin", // الولاء والنمو /growth/* + مراجعة إعلانات سُفرة /sufra-ads/* (loyalty-growth team)
 ] as const;
 const CC_LEFT_OUT = new Set(["cc-floor"]);
 const inVersion = (file: string, id: string) =>

@@ -16,6 +16,7 @@ export default defineModule({
     { path: "/settings/invoice", title: { ar: "الفاتورة", en: "Invoice" }, element: lazy(() => import("./invoice/InvoiceDesigner")) },
     { path: "/settings/tax", title: { ar: "الضرايب", en: "Tax" }, permission: "settings.tax", element: lazy(() => import("./tax/TaxSettings")) },
     { path: "/settings/zatca", title: { ar: "هيئة الزكاة", en: "ZATCA" }, permission: "settings.tax", element: lazy(() => import("./zatca/ZatcaSettings")) },
+    { path: "/settings/security", title: { ar: "الأمان", en: "Security" }, element: lazy(() => import("./security/SecurityPage")) },
     // المستخدمين and السجل والاسترجاع live in cc-users (/users, /settings/history)
   ],
   tabs: [
@@ -28,6 +29,7 @@ export default defineModule({
     { path: "/settings/messaging", title: { ar: "الرسايل", en: "Messaging" } }, // route lives in src/modules/messaging
     { path: "/users", title: { ar: "المستخدمين", en: "Users" } },
     { path: "/settings/history", title: { ar: "السجل والاسترجاع", en: "History & restore" } },
+    { path: "/settings/security", title: { ar: "الأمان", en: "Security" } },
   ],
   features: [
     { ar: "شكل الفاتورة: الهيدر والفوتر واللوجو والـ QR وعرض الورق", en: "Invoice layout: header, footer, logo, QR and paper width" },

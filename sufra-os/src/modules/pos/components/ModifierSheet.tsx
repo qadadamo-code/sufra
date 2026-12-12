@@ -12,6 +12,8 @@ import { Stepper } from "./bits";
 import { useLive } from "@/data/hooks";
 import { listsOf } from "@/modules/cc/lib";
 import { allSideOptions } from "@/modules/cc/menu/sideOptions";
+import { useProfile } from "@/modules/onboarding/useProfile";
+import { isAllergyNote, isKitchenOnly } from "@/modules/onboarding/profile";
 
 export interface ModifierChoice {
   modifiers: Modifier[];
@@ -22,7 +24,7 @@ export interface ModifierChoice {
 }
 
 
-export function ModifierSheet({ item, groups, mods: modsIn, guests: _guests, seat: seat0, course: course0, edit, quickNotes, onClose, onAdd }: {
+export function ModifierSheet({ item, groups, mods: modsIn, guests, seat: seat0, course: course0, edit, quickNotes, onClose, onAdd }: {
   item: MenuItem | null;
   /** quick-note buttons: the notes cashiers type most, not a fixed list */
   quickNotes?: string[];
@@ -50,6 +52,12 @@ export function ModifierSheet({ item, groups, mods: modsIn, guests: _guests, sea
   const [seat, setSeat] = useState<number | null>(seat0);
   const [course, setCourse] = useState(course0);
   const quick = quickNotes ?? [];
+  // ملف المطعم: رقم الكرسي والكورس بيتسألوا بس لو المطعم شغال بيهم (فاين داينينج)
+  const profile = useProfile();
+  const askSeat = profile.pos.seats && guests > 1;
+  const askCourse = profile.pos.courses;
+  const noteParts = notes.split("،").map((x) => x.trim()).filter(Boolean);
+  const toggleNote = (n: string) => setNotes(() => (noteParts.includes(n) ? noteParts.filter((x) => x !== n) : [...noteParts, n]).join("، "));
   // صور الخيارات الإضافية: صورة الصنف الرئيسي للخيار المربوط بيه، وإلا صورة الخيار نفسه
   const mfg = useLive("mfgSettings").data[0];
   const menuAll = useLive("menuItems").data;
@@ -193,14 +201,47 @@ export function ModifierSheet({ item, groups, mods: modsIn, guests: _guests, sea
             {L("ملاحظات للمطبخ", "Kitchen notes")}
           </label>
           <div className="mb-2 flex flex-wrap gap-1.5">
-            {quick.map((n) => (
-              <button key={n} type="button" onClick={() => setNotes((v) => (v.includes(n) ? v : v ? `${v}، ${n}` : n))} className="h-9 rounded-full border border-line bg-surface-2 px-3 text-[13px] font-medium hover:bg-surface-3">
-                {n}
-              </button>
-            ))}
+            {quick.map((n) => {
+              const on = noteParts.includes(n);
+              return (
+                <button key={n} type="button" aria-pressed={on} onClick={() => toggleNote(n)} className={cn("h-9 rounded-full border px-3 text-[13px] font-medium transition-colors", on ? "border-primary bg-primary-soft text-primary" : "border-line bg-surface-2 hover:bg-surface-3", isAllergyNote(profile, n) && !on && "border-danger/40 text-danger")}>
+                  {on ? <Check className="me-1 inline size-3.5" /> : null}{n}
+                </button>
+              );
+            })}
           </div>
           <textarea id="mod-notes" value={notes} onChange={(e) => setNotes(e.target.value)} rows={2} maxLength={140} className="w-full rounded-xl border border-line bg-surface px-3.5 py-2.5 text-[15px] outline-none focus:border-primary focus:shadow-[var(--sf-glow)]" placeholder={L("مثلاً: الصوص على جنب", "e.g. sauce on the side")} />
         </div>
+        {notes && isAllergyNote(profile, notes) ? <p className="flex items-center gap-2 rounded-xl bg-danger-soft px-3 py-2 text-[13px] font-semibold text-danger"><CircleAlert className="size-4" /> {L("ملاحظة حساسية: هتطلع بالأحمر في المطبخ", "Allergy note: shown in red in the kitchen")}</p> : null}
+        {notes && isKitchenOnly(profile, notes) ? <p className="text-[12.5px] text-muted">{L(`الملاحظة اللي بتبدأ بـ «${profile.notes.kitchenOnlyPrefix}» للمطبخ بس ومش بتطلع على فاتورة الزبون`, `Notes starting with "${profile.notes.kitchenOnlyPrefix}" go to the kitchen only`)}</p> : null}
+        {askSeat || askCourse ? (
+          <div className="grid gap-3 sm:grid-cols-2">
+            {askSeat ? (
+              <div>
+                <p className="mb-2 text-[13px] font-semibold text-ink-2">{L("الكرسي", "Seat")}</p>
+                <div className="flex flex-wrap gap-1.5">
+                  {[null, ...Array.from({ length: Math.min(guests, 12) }, (_, i) => i + 1)].map((n) => (
+                    <button key={n ?? "all"} type="button" aria-pressed={seat === n} onClick={() => setSeat(n)} className={cn("h-9 min-w-9 rounded-full border px-3 text-[13px] font-semibold", seat === n ? "border-primary bg-primary-soft text-primary" : "border-line bg-surface-2")}>
+                      {n == null ? L("للكل", "Shared") : <span className="num">{n}</span>}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ) : null}
+            {askCourse ? (
+              <div>
+                <p className="mb-2 text-[13px] font-semibold text-ink-2">{L("الكورس", "Course")}</p>
+                <div className="flex flex-wrap gap-1.5">
+                  {profile.pos.courseNames.map((name, i) => (
+                    <button key={name} type="button" aria-pressed={course === i + 1} onClick={() => setCourse(i + 1)} className={cn("h-9 rounded-full border px-3 text-[13px] font-semibold", course === i + 1 ? "border-primary bg-primary-soft text-primary" : "border-line bg-surface-2")}>
+                      {name}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ) : null}
+          </div>
+        ) : null}
         {tried && missing.length ? (
           <p className="flex items-center gap-2 text-[14px] font-semibold text-danger" role="alert">
             <CircleAlert className="size-4" /> {L("اختار", "Choose")}: {missing.map((g) => loc(g.name)).join("، ")}

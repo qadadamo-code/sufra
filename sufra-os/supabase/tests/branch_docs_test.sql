@@ -1,0 +1,115 @@
+-- Checks for 0114_branch_docs.sql (الفروع والصالة): org / branch scoping, HQ-only org rows, floor staff hall rows,
+-- management-only figures, the policy acknowledgement function, anon locked out. Run by tests/branch_docs_run.sh.
+\set ON_ERROR_STOP 1
+create or replace function pg_temp.act(uid uuid) returns void language sql as $$ select set_config('request.jwt.claim.sub', coalesce(uid::text, ''), false) $$;
+
+insert into auth.users (id, email) values
+  ('cccccccc-0000-4000-8000-0000000000a1', 'owner@br.test'), ('cccccccc-0000-4000-8000-0000000000a2', 'mgr-a@br.test'),
+  ('cccccccc-0000-4000-8000-0000000000a3', 'waiter-a@br.test'), ('cccccccc-0000-4000-8000-0000000000a4', 'outsider@br.test');
+insert into restaurants (id, slug, name, phone) values
+  ('cccccccc-0000-4000-8000-000000000001', 'br-test', '{"ar":"تجربة","en":"Test"}', '0222222222'),
+  ('cccccccc-0000-4000-8000-000000000009', 'br-other', '{"ar":"تاني","en":"Other"}', '0222222223');
+insert into branches (id, restaurant_id, name, slug, is_default) values
+  ('cccccccc-0000-4000-8000-00000000000a', 'cccccccc-0000-4000-8000-000000000001', '{"ar":"أ","en":"A"}', 'a', true),
+  ('cccccccc-0000-4000-8000-00000000000b', 'cccccccc-0000-4000-8000-000000000001', '{"ar":"ب","en":"B"}', 'b', false);
+insert into memberships (id, restaurant_id, user_id, name, role, branch_ids) values
+  ('cccccccc-0000-4000-8000-0000000000b1', 'cccccccc-0000-4000-8000-000000000001', 'cccccccc-0000-4000-8000-0000000000a1', 'Owner', 'owner', '{}'),
+  ('cccccccc-0000-4000-8000-0000000000b2', 'cccccccc-0000-4000-8000-000000000001', 'cccccccc-0000-4000-8000-0000000000a2', 'Mgr A', 'manager', '{cccccccc-0000-4000-8000-00000000000a}'),
+  ('cccccccc-0000-4000-8000-0000000000b3', 'cccccccc-0000-4000-8000-000000000001', 'cccccccc-0000-4000-8000-0000000000a3', 'Waiter A', 'waiter', '{cccccccc-0000-4000-8000-00000000000a}'),
+  ('cccccccc-0000-4000-8000-0000000000b4', 'cccccccc-0000-4000-8000-000000000009', 'cccccccc-0000-4000-8000-0000000000a4', 'Outsider', 'owner', '{}');
+
+-- ─── the owner writes org rows and both branches' rows ───
+select pg_temp.act('cccccccc-0000-4000-8000-0000000000a1') \g /dev/null
+set role authenticated;
+insert into public.branch_docs (restaurant_id, kind, code, data) values
+  ('cccccccc-0000-4000-8000-000000000001', 'settings', 'settings', '{}'),
+  ('cccccccc-0000-4000-8000-000000000001', 'rules', 'rules:org', '{"scope":"org","values":{"discount.maxBp":1000},"locked":["discount.maxBp"]}'),
+  ('cccccccc-0000-4000-8000-000000000001', 'policy', 'POL-0001', '{"title":"t","branchIds":[],"acks":{}}');
+insert into public.branch_docs (restaurant_id, kind, branch_id, code, data) values
+  ('cccccccc-0000-4000-8000-000000000001', 'profile', 'cccccccc-0000-4000-8000-00000000000a', 'profile:a', '{}'),
+  ('cccccccc-0000-4000-8000-000000000001', 'profile', 'cccccccc-0000-4000-8000-00000000000b', 'profile:b', '{}'),
+  ('cccccccc-0000-4000-8000-000000000001', 'day-stat', 'cccccccc-0000-4000-8000-00000000000a', 'stat:a', '{}'),
+  ('cccccccc-0000-4000-8000-000000000001', 'transfer', 'cccccccc-0000-4000-8000-00000000000b', 'TR-0001', '{"fromBranchId":"cccccccc-0000-4000-8000-00000000000a"}');
+do $$ declare ok boolean := false; begin
+  begin insert into public.branch_docs (restaurant_id, kind, code) values ('cccccccc-0000-4000-8000-000000000001', 'settings', 'again'); exception when unique_violation then ok := true; end;
+  if not ok then raise exception 'two settings rows in one restaurant'; end if;
+  ok := false;
+  begin insert into public.branch_docs (restaurant_id, kind, code) values ('cccccccc-0000-4000-8000-000000000001', 'nonsense', 'x'); exception when check_violation then ok := true; end;
+  if not ok then raise exception 'unknown kind accepted'; end if;
+end $$;
+reset role;
+
+-- ─── manager of branch A: sees A + org + the transfer sent from A, never B's profile; cannot touch org rows ───
+select pg_temp.act('cccccccc-0000-4000-8000-0000000000a2') \g /dev/null
+set role authenticated;
+do $$ declare ok boolean; begin
+  if (select count(*) from public.branch_docs where kind = 'profile') <> 1 then raise exception 'manager A sees another branch profile'; end if;
+  if (select count(*) from public.branch_docs where kind = 'transfer') <> 1 then raise exception 'manager A cannot see the transfer sent from A'; end if;
+  if (select count(*) from public.branch_docs where kind = 'day-stat') <> 1 then raise exception 'manager cannot read figures of own branch'; end if;
+  if (select count(*) from public.branch_docs where kind in ('settings', 'rules', 'policy')) <> 3 then raise exception 'manager cannot read org rows'; end if;
+  update public.branch_docs set data = '{"scope":"org","values":{"discount.maxBp":9000}}' where kind = 'rules';
+  if (select data -> 'values' ->> 'discount.maxBp' from public.branch_docs where kind = 'rules') <> '1000' then raise exception 'manager unlocked an HQ rule'; end if;
+  ok := false;
+  begin insert into public.branch_docs (restaurant_id, kind, code) values ('cccccccc-0000-4000-8000-000000000001', 'policy', 'POL-x'); exception when insufficient_privilege then ok := true; end;
+  if not ok then raise exception 'manager pushed an org policy'; end if;
+  ok := false;
+  begin insert into public.branch_docs (restaurant_id, kind, branch_id, code) values ('cccccccc-0000-4000-8000-000000000001', 'rules', 'cccccccc-0000-4000-8000-00000000000b', 'rules:b'); exception when insufficient_privilege then ok := true; end;
+  if not ok then raise exception 'manager A wrote rules of branch B'; end if;
+  insert into public.branch_docs (restaurant_id, kind, branch_id, code) values ('cccccccc-0000-4000-8000-000000000001', 'rules', 'cccccccc-0000-4000-8000-00000000000a', 'rules:a');
+  update public.branch_docs set status = 'approved' where kind = 'transfer';
+  if (select status from public.branch_docs where kind = 'transfer') <> 'approved' then raise exception 'sending manager cannot approve the transfer'; end if;
+  -- the policy acknowledgement goes through the function, for A only
+  perform public.branch_policy_ack((select id from public.branch_docs where kind = 'policy'), 'cccccccc-0000-4000-8000-00000000000a');
+  if not ((select data -> 'acks' from public.branch_docs where kind = 'policy') ? 'cccccccc-0000-4000-8000-00000000000a') then raise exception 'ack not stored'; end if;
+  ok := false;
+  begin perform public.branch_policy_ack((select id from public.branch_docs where kind = 'policy'), 'cccccccc-0000-4000-8000-00000000000b'); exception when insufficient_privilege then ok := true; end;
+  if not ok then raise exception 'manager A acknowledged for branch B'; end if;
+end $$;
+reset role;
+
+-- ─── waiter of A: hall rows of A only; no figures, no rules ───
+select pg_temp.act('cccccccc-0000-4000-8000-0000000000a3') \g /dev/null
+set role authenticated;
+do $$ declare ok boolean; begin
+  if (select count(*) from public.branch_docs where kind = 'day-stat') <> 0 then raise exception 'waiter reads branch figures'; end if;
+  insert into public.branch_docs (restaurant_id, kind, branch_id, code, status, data) values ('cccccccc-0000-4000-8000-000000000001', 'waitlist', 'cccccccc-0000-4000-8000-00000000000a', 'wl:1', 'waiting', '{"name":"Dina","party":3}');
+  update public.branch_docs set status = 'notified' where kind = 'waitlist';
+  if (select status from public.branch_docs where kind = 'waitlist') <> 'notified' then raise exception 'waiter cannot move a waitlist entry'; end if;
+  ok := false;
+  begin insert into public.branch_docs (restaurant_id, kind, branch_id, code) values ('cccccccc-0000-4000-8000-000000000001', 'waitlist', 'cccccccc-0000-4000-8000-00000000000b', 'wl:2'); exception when insufficient_privilege then ok := true; end;
+  if not ok then raise exception 'waiter A wrote the waitlist of branch B'; end if;
+  ok := false;
+  begin insert into public.branch_docs (restaurant_id, kind, branch_id, code) values ('cccccccc-0000-4000-8000-000000000001', 'rules', 'cccccccc-0000-4000-8000-00000000000a', 'rules:w'); exception when insufficient_privilege then ok := true; end;
+  if not ok then raise exception 'waiter wrote branch rules'; end if;
+  delete from public.branch_docs where kind = 'waitlist';
+  if not exists (select 1 from public.branch_docs where kind = 'waitlist') then raise exception 'waiter deleted a row'; end if;
+  ok := false;
+  begin perform public.branch_policy_ack((select id from public.branch_docs where kind = 'policy'), 'cccccccc-0000-4000-8000-00000000000a'); exception when insufficient_privilege then ok := true; end;
+  if not ok then raise exception 'waiter acknowledged a policy'; end if;
+end $$;
+reset role;
+
+-- ─── another restaurant sees nothing ───
+select pg_temp.act('cccccccc-0000-4000-8000-0000000000a4') \g /dev/null
+set role authenticated;
+do $$ begin
+  if (select count(*) from public.branch_docs) <> 0 then raise exception 'cross-tenant read'; end if;
+end $$;
+reset role;
+
+-- ─── anon has nothing, not even the function ───
+set role anon;
+do $$ declare ok boolean := false; begin
+  begin perform count(*) from public.branch_docs; exception when insufficient_privilege then ok := true; end;
+  if not ok then raise exception 'anon can read branch_docs'; end if;
+  ok := false;
+  begin perform public.branch_policy_ack(gen_random_uuid(), gen_random_uuid()); exception when insufficient_privilege then ok := true; end;
+  if not ok then raise exception 'anon can call branch_policy_ack'; end if;
+end $$;
+reset role;
+do $$ begin
+  if exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname = 'branch_policy_ack' and not coalesce(array_to_string(p.proconfig, ','), '') like '%search_path=""%') then
+    raise exception 'branch_policy_ack has no empty search_path';
+  end if;
+end $$;
+\echo BRANCH_DOCS_DB_TESTS_PASSED

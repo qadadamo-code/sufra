@@ -16,6 +16,7 @@ import { latinDigits } from "@/lib/arabic";
 import { nowIso } from "@/lib/time";
 import type { Units } from "@/lib/money";
 import { DEMO_ZONES, type DeliveryZone } from "../data/venue";
+import { guestSettingsOf, type GuestExperienceSettings } from "@/data/guestTypes";
 import { stageOf, type Stage } from "../stages";
 import type { PaymentIntent } from "../pay/types";
 import { driverView, intakeDispatch, venueZones, type DriverView } from "@/modules/delivery/intake";
@@ -131,6 +132,11 @@ export class GuestService {
     return this.repo.kind === "local";
   }
 
+  /** Supabase client for realtime broadcast (group cart); null in local mode */
+  get realtime(): unknown {
+    return this.local ? null : ((this.repo as unknown as { client?: unknown }).client ?? null);
+  }
+
   private async rpc<T>(fn: string, args: Record<string, unknown>): Promise<T> {
     const client = (this.repo as unknown as { client?: Rpc }).client;
     if (!client) throw new GuestError("no_backend");
@@ -169,6 +175,18 @@ export class GuestService {
       tipsEnabled: s.tipsEnabled,
       zones: (await venueZones(this.repo, r.id)) ?? DEMO_ZONES,
     };
+  }
+
+  /** guest experience settings (QR / booking / online / AI waiter) — defaults when not set or no backend */
+  async guestSettings(slug: string): Promise<GuestExperienceSettings> {
+    try {
+      if (!this.local) return guestSettingsOf(await this.rpc<unknown>("guest_experience_settings", { p_slug: slug }));
+      const [r] = await this.repo.list("restaurants", { where: { slug, active: true } });
+      const [s] = r ? await this.repo.list("settings", { where: { restaurantId: r.id } }) : [];
+      return guestSettingsOf(s?.guest);
+    } catch {
+      return guestSettingsOf(null);
+    }
   }
 
   /* ordering */

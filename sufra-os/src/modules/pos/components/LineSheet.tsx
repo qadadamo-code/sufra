@@ -10,6 +10,9 @@ import { lineUnitPrice } from "@/data/pricing";
 import { Badge, Button, Dialog, Segmented } from "@/ui";
 import { Stepper } from "./bits";
 import { lineDiscountUnits } from "../math";
+import type { RestaurantProfile } from "@/data/posMenuTypes";
+import { useProfile } from "@/modules/onboarding/useProfile";
+import { reasonsOf, type ReasonKind } from "@/modules/onboarding/profile";
 import { STATUS_LABEL } from "./TicketPanel";
 
 export const VOID_REASONS = [
@@ -27,6 +30,12 @@ export const DISCOUNT_REASONS = [
   { ar: "مدير", en: "Manager's call" },
 ];
 
+/** the profile's reasons; the built-in English is kept for a reason the restaurant did not rename */
+export function profileReasons(profile: RestaurantProfile, kind: ReasonKind, builtIn: { ar: string; en: string }[]) {
+  const list = reasonsOf(profile, kind);
+  return list.length ? list.map((r) => builtIn.find((b) => b.ar === r.ar) ?? r) : builtIn;
+}
+
 export function LineSheet({ item, guests, startTab = "edit", last = false, onOptions, onClose, onSave, onVoid, onDiscount }: {
   item: OrderItem | null;
   startTab?: "edit" | "discount" | "void";
@@ -41,6 +50,10 @@ export function LineSheet({ item, guests, startTab = "edit", last = false, onOpt
   onDiscount: (it: OrderItem, d: Discount | null, reason: string) => void;
 }) {
   const { L, loc, lang } = useT();
+  // أسباب الإلغاء والخصم من ملف المطعم (الإعدادات > ملف المطعم)
+  const profile = useProfile();
+  const voidReasons = profileReasons(profile, "void", VOID_REASONS);
+  const discountReasons = profileReasons(profile, "discount", DISCOUNT_REASONS);
   const [qty, setQty] = useState(1);
   const [notes, setNotes] = useState("");
   const [seat, setSeat] = useState<number | null>(null);
@@ -142,14 +155,14 @@ export function LineSheet({ item, guests, startTab = "edit", last = false, onOpt
               ))}
               <input value={dVal} onChange={(e) => setDVal(e.target.value.replace(/[^\d.]/g, ""))} inputMode="decimal" aria-label={L("القيمة", "Value")} className="num h-10 w-24 rounded-xl border border-line bg-surface px-3 text-center outline-none focus:border-primary" />
             </div>
-            <ReasonPicker reasons={DISCOUNT_REASONS} value={reason} onChange={setReason} />
+            <ReasonPicker reasons={discountReasons} value={reason} onChange={setReason} />
             <p className="text-[13px] text-muted">
               {L("قيمة الصنف", "Line value")}: <span className="num">{formatMoney(gross, { lang })}</span>
             </p>
           </>
         ) : (
           <>
-            <ReasonPicker reasons={VOID_REASONS} value={reason} onChange={setReason} />
+            <ReasonPicker reasons={voidReasons} value={reason} onChange={setReason} />
             {!isNew ? <WasteChoice value={waste} onChange={setWaste} /> : null}
             {last ? <p className="rounded-xl bg-warn-soft px-3 py-2 text-[13.5px] font-semibold text-warn">{L("ده آخر صنف في الفاتورة: إلغاؤه هيلغي الفاتورة كلها.", "This is the check's last line: voiding it cancels the whole check.")}</p> : null}
             {!isNew ? <p className="text-[13px] text-muted">{L("هيتطبع تيكت إلغاء للمطبخ وهيتسجل في السجل.", "A void ticket goes to the kitchen and the audit log.")}</p> : null}

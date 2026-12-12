@@ -1,5 +1,5 @@
 /**
- * السوق — the Sufra B2B supplier marketplace (supabase/migrations/0109_market.sql).
+ * السوق — the Sufra B2B supplier marketplace (supabase/migrations/0111_market.sql).
  *
  * One data model, two sides:
  *   restaurant side  (src/modules/market)   — search & cart, RFQs, award, orders, receiving with QC, invoices, payments
@@ -8,7 +8,7 @@
  *
  * Rows that belong to a supplier carry `supplierId`; rows a restaurant owns carry `restaurantId` (and are tenant rows).
  * Money is Units (1 EGP = 100 000); rates in basis points (14% = 1400). Pack quantities are in base units (g, ml, pc).
- * Privacy (RLS in 0109): a supplier reads only its own rows, the RFQs that match its zones & categories (never the other
+ * Privacy (RLS in 0111): a supplier reads only its own rows, the RFQs that match its zones & categories (never the other
  * suppliers' bids), and the orders addressed to it.
  */
 import type { BaseRow, Localized, TenantRow, Units } from "./types";

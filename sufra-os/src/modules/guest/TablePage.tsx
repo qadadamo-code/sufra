@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useParams } from "react-router-dom";
+import { useParams, useSearchParams } from "react-router-dom";
 import { AnimatePresence, motion } from "motion/react";
 import { BellRing, ChevronLeft, Clock3, ReceiptText } from "lucide-react";
 import { useT } from "@/i18n/i18n";
@@ -24,6 +24,13 @@ import { FeedbackCard, LoyaltyCard, ReceiptCard } from "./ui/AfterMeal";
 import { useTableCalls } from "./ui/useTableCalls";
 import { useLiveFetch } from "./ui/useLiveFetch";
 import { usePayment } from "./ui/usePayment";
+import { SmartWaiter, useGuestSettings } from "./waiter/SmartWaiter";
+import { GroupBar, GroupSheet, JoinGroupDialog, useGroupCart } from "./ui/GroupCart";
+import { ReorderStrip } from "./ui/Reorder";
+import { favKey, recordOrder, type FavEntry } from "./favourites";
+import { loadJSON, saveJSON } from "@/lib/storage";
+import type { CartLine } from "./cart";
+import type { ServiceAction } from "./waiter/protocol";
 
 /** QR table page: /r/:slug/t/:code — menu, order, call the waiter, bill & pay. */
 export default function TablePage() {
@@ -48,6 +55,15 @@ function TableView() {
   const bill = useLiveFetch(svc, venue.restaurantId, () => svc.tableBill(slug, code), [svc, slug, code]);
   const pay = usePayment(svc, slug, venue.restaurantId);
   const ordering = menu.qrOrdering.enabled;
+  const guestSettings = useGuestSettings(svc, slug);
+  const group = useGroupCart(svc, slug, code, guestSettings.qr.groupMaxMembers, guestSettings.qr.sessionIdleMin);
+  const [groupUi, setGroupUi] = useState<null | "sheet" | "join">(null);
+  const [params] = useSearchParams();
+  useEffect(() => {
+    const g = params.get("group");
+    if (g && !group.session) group.start(g);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const canCall = menu.qrOrdering.allowServiceCalls;
 
   useEffect(() => {
@@ -67,11 +83,16 @@ function TableView() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pay.state.s]);
 
-  const place = async () => {
+  const place = async (groupLines?: CartLine[]) => {
     setPlacing(true);
+    const lines = groupLines ?? cart;
     try {
-      await svc.placeOrder(slug, { tableCode: code, mode: "dine_in", lines: cart.map((l) => ({ itemId: l.itemId, qty: l.qty, modifierIds: l.modifierIds, notes: l.notes })) });
-      clearCart();
+      const r = await svc.placeOrder(slug, { tableCode: code, mode: "dine_in", lines: lines.map((l) => ({ itemId: l.itemId, qty: l.qty, modifierIds: l.modifierIds, notes: l.notes })) });
+      if (guestSettings.qr.reorderShortcuts) saveJSON(favKey(slug), recordOrder(loadJSON<FavEntry[]>(favKey(slug), []), lines, Date.now()));
+      if (groupLines) {
+        group.placed(r.number);
+        setGroupUi(null);
+      } else clearCart();
       bill.refresh();
       setSheet("orders");
       toast({ title: venue.qr.requireWaiterConfirm ? L("طلبك وصل — الجرسون هيأكده", "Order sent — your waiter will confirm it") : L("طلبك راح للمطبخ 👨‍🍳", "Your order is in the kitchen 👨‍🍳"), tone: "success" });
@@ -135,6 +156,7 @@ function TableView() {
       </header>
 
       <MenuBrowser
+        dietary={guestSettings.qr.dietaryFilters}
         onOpen={(i) => (ordering ? setItem(i) : undefined)}
         header={
           <div className="grid gap-3 empty:hidden [&:has(>*)]:mb-6">
@@ -142,6 +164,8 @@ function TableView() {
             {!ordering ? (
               <div className="rounded-2xl border border-line bg-surface-2 px-4 py-3 text-[13.5px] text-muted">{L("المنيو للعرض بس — اطلب من الجرسون.", "Menu is view-only — order with your waiter.")}</div>
             ) : null}
+            {ordering && guestSettings.qr.groupOrdering ? <GroupBar group={group} onOpen={() => setGroupUi("sheet")} onJoin={() => setGroupUi("join")} /> : null}
+            {ordering && guestSettings.qr.reorderShortcuts ? <ReorderStrip /> : null}
             {latest ? (
               <button type="button" onClick={() => setSheet("orders")} className="flex items-center gap-3 rounded-[20px] border border-line bg-surface p-3.5 text-start shadow-sf-sm transition active:scale-[0.99]">
                 <span className="grid size-11 shrink-0 place-items-center rounded-full bg-primary-soft text-primary [&_svg]:size-5">{STAGE_COPY[latest.stage].icon}</span>
@@ -199,16 +223,42 @@ function TableView() {
         </div>
       ) : null}
 
-      <ItemSheet item={item} onClose={() => setItem(null)} onAdded={(q) => !reduced && navigator.vibrate?.(q ? 12 : 0)} />
+      <GroupSheet open={groupUi === "sheet"} onClose={() => setGroupUi(null)} group={group} placing={placing} onPlace={(lines) => void place(lines)} />
+      <JoinGroupDialog
+        open={groupUi === "join"}
+        onClose={() => setGroupUi(null)}
+        onJoin={(c) => {
+          group.start(c);
+          setGroupUi("sheet");
+        }}
+      />
+      <SmartWaiter
+        mode="table"
+        settings={guestSettings}
+        offset={dockH + (n ? 72 : 0)}
+        onService={async (a: ServiceAction) => {
+          const r = await calls.send(a === "call_waiter" ? "waiter" : a === "request_bill" ? "bill" : a, L("من الجرسون الذكي", "via the smart waiter"));
+          if (!r.ok) toast({ title: L("ماوصلش، جرّب تاني", "Didn't go through, try again"), tone: "error" });
+          return r.ok;
+        }}
+      />
+
+      <ItemSheet item={item} facts={{ allergens: guestSettings.qr.showAllergens, calories: guestSettings.qr.showCalories }} onClose={() => setItem(null)} onAdded={(q) => !reduced && navigator.vibrate?.(q ? 12 : 0)} />
 
       <CartSheet
         open={sheet === "cart"}
         onClose={() => setSheet(null)}
         mode="dine_in"
         action={
-          <Button size="lg" block loading={placing} onClick={place} disabled={!n}>
-            {L("ابعت الطلب", "Send order")}
-          </Button>
+          group.session ? (
+            <Button size="lg" block disabled={!n} onClick={() => { setSheet(null); setGroupUi("sheet"); }}>
+              {L("كمّل في طلب الترابيزة", "Continue to the table order")}
+            </Button>
+          ) : (
+            <Button size="lg" block loading={placing} onClick={() => place()} disabled={!n}>
+              {L("ابعت الطلب", "Send order")}
+            </Button>
+          )
         }
         footerNote={venue.qr.requireWaiterConfirm ? <p className="text-center text-[12px] text-muted">{L("الجرسون هيأكد طلبك قبل ما يدخل المطبخ", "Your waiter confirms the order before it goes to the kitchen")}</p> : null}
       />

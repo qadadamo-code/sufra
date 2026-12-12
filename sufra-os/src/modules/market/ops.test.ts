@@ -1,0 +1,147 @@
+import { describe, expect, it } from "vitest";
+import { T } from "@/lib/costing/testKitchen";
+import { loadDefaultChart, saveSettings } from "@/modules/cc/finance/ops";
+import { submitEntry } from "@/modules/cc/finance/journalOps";
+import { financeDb } from "@/modules/cc/finance/testDb";
+import { levelId } from "@/modules/inventory/stock";
+import { lineUnit } from "@/modules/cc/lib";
+import type { MarketOrder, MarketRfq, MarketSupplier } from "@/data/marketTypes";
+import { egp } from "./lib/pricing";
+import { approvalFor, awardRfq, decideApproval, MarketError, openDispute, payOrder, placeOrders, receiveOrder, settleDispute, submitBid, supplierAct, rateOrder, withdrawBid } from "./ops";
+import { splitCart } from "./lib/cart";
+import { marketOrderDeliveryRequest, registerMarketDeliveryProvider, setMarketOrderDeliveryStatus } from "./hooks";
+
+const boss = { id: null, name: "المدير", canApprove: true };
+const T0 = "2026-11-10T00:00:00.000Z";
+
+describe("market operations wired into stores & finance", async () => {
+  const db = await financeDb();
+  await loadDefaultChart(db);
+  await saveSettings(db, { startDate: "2026-11-01", costing: "average" });
+  const acc = Object.fromEntries((await db.list("finAccounts")).map((a) => [a.code, a.id]));
+  await submitEntry(db, null, { date: "2026-11-02", memo: "cap", branchId: null, lines: [{ account: acc["110101"], debit: egp(100_000), credit: 0 }, { account: acc["3101"], debit: 0, credit: egp(100_000) }] }, boss);
+  const mayo = (await db.get("stockItems", T.mayo))!;
+  const loc = (await db.list("storageLocations"))[0];
+  const sup = (await db.repo.insert("marketSuppliers", {
+    name: { ar: "ألبان الواحة", en: "El-Waha" }, slug: "elwaha", categories: ["dairy"], phone: "", email: "w@x", crNo: "1", taxId: "2", status: "verified", verification: { crDoc: null, taxDoc: null, reviewedBy: null, reviewedAt: null, note: "" },
+    depot: { lat: 30, lng: 31 }, area: "october", address: { ar: "", en: "" }, zone: { areas: [], radiusKm: 0, governorates: ["cairo", "giza"] }, deliveryDays: [0, 1, 2, 3, 4, 5, 6], cutoff: "14:00", leadDays: 0, slots: [{ from: "09:00", to: "12:00" }],
+    minOrder: egp(500), minLines: 1, credit: { offered: true, days: 30, defaultLimit: egp(50_000) }, ownFleet: true, plan: "growth", rating: { avg: 4.5, count: 10, price: 4.5, speed: 4.5, quality: 4.5, packaging: 4.5, communication: 4.5 },
+    perf: { orders: 0, onTimePct: 0, fillRatePct: 0 }, certified: [], featured: false, bio: { ar: "", en: "" }, color: "#000", prefs: {}, capacity: {}, zonePricing: {},
+  })) as MarketSupplier;
+  const product = await db.repo.insert("marketProducts", { supplierId: sup.id, category: "dairy", key: "mayo", name: { ar: "مايونيز", en: "Mayo" }, synonyms: [], brand: "", grade: "", origin: "", colour: "", photo: null, baseUnit: mayo.baseUnit as "g", packs: [{ id: "kg", label: { ar: "كيلو", en: "kg" }, base: 1000, price: egp(100), tiers: [] }], stock: 100, minQty: 1, vatBp: 1400, certified: false, active: true, promo: null });
+  const branch = { branchId: db.branchId!, branchName: "الزمالك", restaurantName: "سفرة", point: { lat: 30.06, lng: 31.22 }, rule: null };
+  const me = { supplierId: sup.id, userId: "u1", name: "د. منى", role: "owner" as const };
+  const driver = { ...me, role: "driver" as const };
+
+  let order: MarketOrder;
+  it("the cart becomes one order per supplier, priced and with Sufra's commission", async () => {
+    const carts = splitCart([{ productId: product.id, packId: "kg", qty: 10 }], [product], [sup]);
+    [order] = await placeOrders(db, { carts, branch, window: { kind: "tomorrow", from: T0, to: T0 }, payment: "credit", deliveryMode: "supplier", note: "", stockOf: () => mayo.id }, boss);
+    expect(order.status).toBe("placed");
+    expect(order.totals).toMatchObject({ net: egp(1000), vat: egp(140), total: egp(1140), commission: egp(35) });
+    expect(order.lines[0].stockItemId).toBe(mayo.id);
+    expect((await db.list("marketEvents")).some((e) => e.action === "order.place")).toBe(true);
+  });
+
+  it("the supplier confirms part of it; roles are enforced", async () => {
+    await expect(supplierAct(db.repo, order, "partial", driver, { confirmed: { "1": 8 } })).rejects.toThrow(MarketError);
+    await expect(supplierAct(db.repo, order, "confirm", { ...me, supplierId: "other" })).rejects.toThrow(/مش ليك/);
+    order = await supplierAct(db.repo, order, "partial", me, { confirmed: { "1": 8 }, note: "الباقي بكرة" });
+    expect(order.status).toBe("partially_confirmed");
+    expect(order.totals.net).toBe(egp(800));
+    for (const a of ["prepare", "dispatch", "deliver"] as const) order = await supplierAct(db.repo, order, a, a === "prepare" ? me : driver);
+    expect(order.status).toBe("delivered");
+    expect(order.lines[0].deliveredQty).toBe(8);
+  });
+
+  it("receiving: QC + GRN + supplier invoice with VAT + stock in + journal", async () => {
+    const before = (await db.get("stockLevels", levelId(db.restaurantId, loc.id, mayo.id)))?.qty ?? 0;
+    order = await receiveOrder(db, order, sup, { locationId: loc.id, vehicleTemp: 4, photos: [], note: "", invoiceNow: true, disputeShort: true, lines: [{ lineId: "1", deliveredQty: 8, acceptedQty: 7, stockItemId: mayo.id, temp: 4, expiresOn: "2027-01-01", look: "ok" }] }, boss);
+    expect(order.status).toBe("invoiced");
+    expect(order.grn).toMatchObject({ shortLines: 1 });
+    expect(order.grn!.qcDocId).toBeTruthy();
+    expect(order.invoice).toMatchObject({ net: egp(700), vat: egp(98), total: egp(798) });
+    const purchase = (await db.list("finDocs")).find((d) => d.id === order.grn!.finDocId)!;
+    expect(purchase.kind).toBe("purchase");
+    expect((purchase.data as { total: number }).total).toBe(egp(798));
+    const after = (await db.get("stockLevels", levelId(db.restaurantId, loc.id, mayo.id)))!.qty;
+    expect(after - before).toBeCloseTo(7000, 3);
+    expect(lineUnit(mayo).factor).toBeGreaterThan(0);
+    // the short line opened a dispute automatically
+    const [d] = await db.list("marketDisputes");
+    expect(d).toMatchObject({ kind: "quality", status: "open" });
+  });
+
+  it("payment voucher + receipt number; the order is paid", async () => {
+    await expect(payOrder(db, order, sup, { moneyId: acc["110101"], amount: egp(5000), method: "cash", ref: "" }, boss)).rejects.toThrow(/أكبر/);
+    const no = await payOrder(db, order, sup, { moneyId: acc["110101"], amount: egp(798), method: "cash", ref: "" }, boss);
+    order = (await db.get("marketOrders", order.id))!;
+    expect(no).toMatch(/^RV-/);
+    expect(order.status).toBe("paid");
+    expect(order.payment).toMatchObject({ status: "paid", paid: egp(798) });
+    expect(order.receipts[0].entryId).toBeTruthy();
+  });
+
+  it("a dispute with returned goods posts a purchase return and a credit note", async () => {
+    const d = await openDispute(db, order, { kind: "quality", lines: [{ lineId: "1", qty: 2, amount: egp(200) }], note: "طعم متغير", photos: [], returnGoods: true }, boss);
+    const res = await settleDispute(db, d, order, sup, boss);
+    expect(res.creditNote).toMatchObject({ net: egp(200), vat: egp(28), total: egp(228) });
+    expect((await db.list("finDocs")).find((x) => x.id === res.creditNote!.finDocId)?.kind).toBe("purchase-return");
+  });
+
+  it("rating updates the supplier's averages once", async () => {
+    await rateOrder(db, order, { price: 5, speed: 5, quality: 3, packaging: 5, communication: 5, note: "" }, boss);
+    const s = (await db.repo.get("marketSuppliers", sup.id))!;
+    expect(s.rating.count).toBe(11);
+    expect(s.rating.quality).toBeLessThan(4.5);
+    await expect(rateOrder(db, (await db.get("marketOrders", order.id))!, { price: 5, speed: 5, quality: 5, packaging: 5, communication: 5, note: "" }, boss)).rejects.toThrow();
+  });
+
+  it("spend limit → approval chain; the supplier can't confirm before approval", async () => {
+    const rule = { spendLimit: egp(500), approvalChain: [{ role: "manager", above: egp(500) }, { role: "owner", above: egp(1000) }] } as never;
+    expect(approvalFor(rule, egp(800))!.steps.map((s) => s.role)).toEqual(["manager"]);
+    expect(approvalFor(rule, egp(1500))!.steps.map((s) => s.role)).toEqual(["manager", "owner"]);
+    expect(approvalFor(rule, egp(400))).toBeNull();
+    const carts = splitCart([{ productId: product.id, packId: "kg", qty: 15 }], [product], [sup]);
+    let [o] = await placeOrders(db, { carts, branch: { ...branch, rule: { ...(rule as object), branchId: branch.branchId } as never }, window: { kind: "asap", from: T0, to: T0 }, payment: "cod", deliveryMode: "sufra", note: "" }, boss);
+    expect(o.approval?.steps).toHaveLength(2);
+    await expect(supplierAct(db.repo, o, "confirm", me)).rejects.toThrow(/موافقة/);
+    await decideApproval(db, o, "manager", "approved", boss);
+    o = (await db.get("marketOrders", o.id))!;
+    expect(o.approval!.needed).toBe(true);
+    await decideApproval(db, o, "owner", "approved", boss);
+    o = (await db.get("marketOrders", o.id))!;
+    expect(o.approval!.needed).toBe(false);
+    o = await supplierAct(db.repo, o, "confirm", me);
+    o = await supplierAct(db.repo, o, "prepare", me);
+    // Sufra logistics: without a provider the order waits in "preparing"; with one, logistics takes the job
+    o = await supplierAct(db.repo, o, "dispatch", me);
+    expect(o.status).toBe("preparing");
+    const req = marketOrderDeliveryRequest(o, sup);
+    expect(req).toMatchObject({ source: "market", collect: o.totals.total, deliveryMode: "sufra", weightKg: 15 });
+    registerMarketDeliveryProvider({ request: async () => "JOB-1" });
+    o = await supplierAct(db.repo, o, "dispatch", me);
+    expect([o.status, o.deliveryRef]).toEqual(["dispatched", "JOB-1"]);
+    await setMarketOrderDeliveryStatus(db.repo, o.id, "delivered", "JOB-1");
+    expect((await db.get("marketOrders", o.id))!.status).toBe("delivered");
+    registerMarketDeliveryProvider(null);
+  });
+
+  it("bids: one per supplier per round, sealed; award creates the purchase orders and closes the bids", async () => {
+    const rfq = (await db.insert("marketRfqs", {
+      number: 1, title: "x", branchId: branch.branchId, deliverTo: { mode: "per_branch", branchIds: ["a", "b"], centralBranchId: null }, point: branch.point, area: "zamalek", restaurantName: "سفرة",
+      lines: [{ id: "l1", name: "مايونيز", key: "mayo", category: "dairy", qty: 10, unit: "كيلو", notes: "", targetPrice: null, perBranch: { a: 4, b: 6 } }], neededFrom: T0, neededTo: T0, budget: null, qualityNotes: "", photos: [],
+      visibility: "all", radiusKm: 0, invited: [], mode: "sealed", deadline: new Date(Date.now() + 3_600_000).toISOString(), status: "open", round: 1, weights: { price: 40, speed: 20, quality: 20, rating: 20 }, allowSplit: true, award: null, createdBy: null,
+    })) as MarketRfq;
+    const line = { lineId: "l1", price: egp(95), qty: 10, brand: "", grade: "", vatBp: 1400 };
+    const b1 = await submitBid(db.repo, rfq, me, { lines: [line], minLines: 1, minValue: 0, deliveryHours: 12, extras: "", validUntil: T0 }, { allowPartial: true });
+    const b2 = await submitBid(db.repo, rfq, me, { lines: [{ ...line, price: egp(90) }], minLines: 1, minValue: 0, deliveryHours: 12, extras: "", validUntil: T0 }, { allowPartial: true });
+    expect(b2.id).toBe(b1.id);
+    await expect(submitBid(db.repo, rfq, driver, { lines: [line], minLines: 1, minValue: 0, deliveryHours: 12, extras: "", validUntil: T0 }, { allowPartial: true })).rejects.toThrow();
+    const orders = await awardRfq(db, rfq, [b2], [{ lineId: "l1", supplierId: sup.id, qty: 10, price: egp(90) }], { suppliers: [sup], branchNames: { a: "أ", b: "ب" }, branchPoints: {}, payment: "credit", deliveryMode: "supplier", window: { kind: "tomorrow", from: T0, to: T0 } }, boss);
+    expect(orders.map((o) => [o.branchId, o.lines[0].qty])).toEqual([["a", 4], ["b", 6]]);
+    expect((await db.repo.get("marketBids", b2.id))!.status).toBe("won");
+    expect((await db.get("marketRfqs", rfq.id))!.status).toBe("awarded");
+    await expect(withdrawBid(db.repo, (await db.repo.get("marketBids", b2.id))!, me)).rejects.toThrow();
+  });
+});
