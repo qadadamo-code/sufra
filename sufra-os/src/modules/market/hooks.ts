@@ -13,6 +13,7 @@
  *    - `registerMarketPartnerHooks({...})`: KYC status of a supplier, dispute escalation, escrow hold / release.
  *      Defaults keep the market fully working without the partners module.
  */
+import { OPEN_TRUST, type RestaurantCredit, type SupplierTrust } from "./lib/trust";
 import type { Repo } from "@/data/repo";
 import type { MarketDispute, MarketOrder, MarketSupplier } from "@/data/marketTypes";
 import type { Units } from "@/lib/money";
@@ -92,14 +93,20 @@ export interface MarketPartnerHooks {
   onDispute(dispute: MarketDispute, order: MarketOrder): Promise<void>;
   /** hold the restaurant's online payment until the GRN; returns the held amount */
   escrowHold(order: MarketOrder): Promise<Units>;
-  /** release held money to the supplier (after the GRN, or after a dispute is resolved) */
-  escrowRelease(order: MarketOrder): Promise<void>;
+  /** release held money to the supplier (after the GRN, or after a dispute is resolved); shortAmount stays held */
+  escrowRelease(order: MarketOrder, shortAmount?: Units): Promise<void>;
+  /** Partners standing of a supplier (status / tier); default: open, no tier */
+  standing(supplierId: string): SupplierTrust;
+  /** the restaurant's Partners credit limit for pay-later; default: null (supplier's own terms only) */
+  restaurantCredit(restaurantId: string): RestaurantCredit | null;
 }
 const defaults: MarketPartnerHooks = {
   kycStatus: (s) => s.status,
   onDispute: async () => {},
   escrowHold: async () => 0,
   escrowRelease: async () => {},
+  standing: () => OPEN_TRUST,
+  restaurantCredit: () => null,
 };
 let partner: MarketPartnerHooks = defaults;
 export const registerMarketPartnerHooks = (h: Partial<MarketPartnerHooks> | null) => void (partner = { ...defaults, ...(h ?? {}) });

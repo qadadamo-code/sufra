@@ -25,8 +25,25 @@ import { nextStatus, type OrderAction } from "./lib/orders";
 import { allocationProblems, bidProblem, type Allocation } from "./lib/rfq";
 import type { SupplierCart } from "./lib/cart";
 import { marketDeliveryProvider, marketOrderDeliveryRequest, marketPartner } from "./hooks";
+import { creditProblem, trustProblem } from "./lib/trust";
+import { pref } from "./settings";
 
 export class MarketError extends Error {}
+
+const OPEN_STATES = new Set(["placed", "confirmed", "partially_confirmed", "preparing", "dispatched", "delivered"]);
+/** Partners & Trust: suspended suppliers, probation caps and the restaurant's pay-later limit (throws MarketError) */
+export async function trustGate(repo: Repo, x: { supplierId: string; restaurantId: string; total: Units; payment?: PaymentTerms }) {
+  const settings = (await repo.list("marketSettings"))[0] ?? null;
+  const values = settings?.values ?? {};
+  const t = marketPartner().standing(x.supplierId);
+  const open = t.tier === "probation" ? (await repo.list("marketOrders", { where: { supplierId: x.supplierId } })).filter((o) => OPEN_STATES.has(o.status)).length : 0;
+  const p = trustProblem(t, x.total, open, { maxOrder: pref<number>(values, "trust.probationMaxOrder") * 100_000, maxOpen: pref<number>(values, "trust.probationMaxOpen") });
+  if (p) throw new MarketError(p);
+  if (x.payment === "credit" && pref<boolean>(values, "trust.partnersCredit")) {
+    const c = creditProblem(marketPartner().restaurantCredit(x.restaurantId), x.total);
+    if (c) throw new MarketError(c);
+  }
+}
 const now = () => new Date().toISOString();
 const today = () => cairoParts(new Date()).day;
 const ev = (side: MarketSide, by: string, action: string, note?: string): MarketEventEntry => ({ at: now(), side, by, action, ...(note ? { note } : {}) });
@@ -87,6 +104,7 @@ export async function placeOrders(db: Db, v: CheckoutInput, actor: Actor): Promi
     };
     });
     const totals = orderTotals(lines);
+    await trustGate(db.repo, { supplierId: c.supplier.id, restaurantId: db.restaurantId, total: totals.total, payment: v.payment });
     const approval = approvalFor(v.branch.rule, totals.total);
     const row = await db.insert("marketOrders", {
       number: await nextOrderNo(db.repo), supplierId: c.supplier.id, branchId: v.branch.branchId, restaurantName: v.branch.restaurantName, branchName: v.branch.branchName, point: v.branch.point,
@@ -198,6 +216,8 @@ export async function awardRfq(db: Db, rfq: MarketRfq, bids: MarketBid[], alloca
   const orders: MarketOrder[] = [];
   const bySupplier = new Map<string, Allocation[]>();
   for (const a of allocation) bySupplier.set(a.supplierId, [...(bySupplier.get(a.supplierId) ?? []), a]);
+  // Partners & Trust before anything is written: no award to a suspended supplier, probation caps, pay-later limit
+  for (const [supplierId, allocs] of bySupplier) await trustGate(db.repo, { supplierId, restaurantId: rfq.restaurantId, total: allocs.reduce((t, x) => t + Math.round(x.qty * x.price), 0), payment: o.payment });
   for (const [supplierId, allocs] of bySupplier) {
     const sup = o.suppliers.find((s) => s.id === supplierId);
     if (!sup) continue;
@@ -326,8 +346,10 @@ export async function receiveOrder(db: Db, order: MarketOrder, sup: MarketSuppli
   const events = [...order.events, ev("restaurant", actor.name, "receive", shortLines ? `${shortLines} بند ناقص/مرفوض` : undefined), ...(invoice ? [ev("restaurant", actor.name, "invoice")] : [])];
   const updated = await db.update("marketOrders", order.id, { lines, status, grn: { no: grnNo, at: now(), by: actor.name, locationId: v.locationId, qcDocId, finDocId, shortLines }, invoice, events, totals: { ...order.totals, commission: commission(sup.plan, inv.net) } });
   await log(db.repo, { restaurantId: db.restaurantId, supplierId: order.supplierId, entity: "marketOrders", entityId: order.id, action: "order.receive", side: "restaurant", actor: actor.name, data: { grn: grnNo, shortLines, invoiced: !!invoice } });
-  if (order.escrow?.held && !shortLines) {
-    await marketPartner().escrowRelease(updated);
+  if (order.escrow?.held && !order.escrow.releasedAt) {
+    // GRN confirmed → Partners releases the escrow; whatever was short / rejected stays held for the dispute
+    const shortAmount = lines.reduce((a, l) => a + Math.max(0, Math.round(((l.confirmedQty ?? l.qty) - (l.acceptedQty ?? 0)) * l.price)), 0);
+    await marketPartner().escrowRelease(updated, shortAmount);
     await db.update("marketOrders", order.id, { escrow: { ...order.escrow, releasedAt: now() } });
   }
   if (v.disputeShort && shortLines) {
@@ -506,6 +528,8 @@ export interface BidInput {
 /** عرض سعر: one per supplier per round; resubmitting before the deadline replaces it */
 export async function submitBid(repo: Repo, rfq: MarketRfq, a: SupplierActor, v: BidInput, opts: { allowPartial: boolean }): Promise<MarketBid> {
   guard(a, "bid");
+  const t = marketPartner().standing(a.supplierId);
+  if (!t.canTransact) throw new MarketError(`حسابك موقوف من الشركاء${t.reason ? `: ${t.reason.ar}` : ""}`);
   const lines = v.lines.filter((l) => l.price > 0 && l.qty > 0);
   const p = bidProblem(rfq, lines, { allowPartial: opts.allowPartial, now: new Date() });
   if (p) throw new MarketError(p);

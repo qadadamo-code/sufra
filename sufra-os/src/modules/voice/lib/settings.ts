@@ -170,7 +170,8 @@ export function publicVoiceFrom(raw: unknown, currency: string): VoiceSettings {
   const r = raw as Record<string, unknown>;
   const pick = (k: string) => (r[k] && typeof r[k] === "object" ? r[k] : undefined);
   const merged = mergeShape(base, {
-    dialect: r.dialect,
+    // an unknown dialect keeps the currency default (normalizeVoice alone would turn it into Egyptian)
+    dialect: DIALECT_IDS.includes(r.dialect as Dialect) ? r.dialect : undefined,
     rate: r.rate,
     pitch: r.pitch,
     voicePreference: r.voicePreference,

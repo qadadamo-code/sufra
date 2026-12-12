@@ -1,3 +1,4 @@
+import "./partnersBridge"; // Partners: standing, tiers, penalty ledger, escrow release
 import { lazy, Suspense } from "react";
 import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { BadgeCheck, Boxes, FileSignature, LayoutDashboard, Route as RouteIcon, Settings2, Truck, Wallet, PackagePlus } from "lucide-react";

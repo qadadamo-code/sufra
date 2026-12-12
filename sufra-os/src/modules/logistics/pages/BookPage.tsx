@@ -118,7 +118,7 @@ function Booker({ v, s }: { v: LgxView; s: LgxDoc }) {
           <span className="text-muted">{d.supplier.name} → {d.dropoff.name}</span>
           <Badge tone="neutral" className="ms-auto">{L("مقترح", "Suggested")}: {loc(CLASS_LABEL[cls])}</Badge>
         </div>
-        <p className="num mt-1 text-[13px] text-muted">{L("الحمولة", "Load")} {Math.round(load.kg)} {L("كجم", "kg")} · {load.m3.toFixed(2)} م³ {load.chilledM3 ? `· ${L("مبرد", "chilled")} ${load.chilledM3.toFixed(2)} م³` : ""} · {km} {L("كم", "km")} · {L("التسليم", "Deliver")} {time(d.window.from)}</p>
+        <p className="mt-1 text-[13px] tabular-nums text-muted">{L("الحمولة", "Load")} {Math.round(load.kg)} {L("كجم", "kg")} · {load.m3.toFixed(2)} م³ {load.chilledM3 ? `· ${L("مبرد", "chilled")} ${load.chilledM3.toFixed(2)} م³` : ""} · {km} {L("كم", "km")} · {L("التسليم", "Deliver")} {time(d.window.from)}</p>
       </Card>
 
       <fieldset className="grid gap-3 md:grid-cols-3">
@@ -149,7 +149,7 @@ function Booker({ v, s }: { v: LgxView; s: LgxDoc }) {
                   {!q.blocked ? (
                     <>
                       <span className="num text-[13px] text-muted"><Star className="me-0.5 inline size-3.5 text-brass" />{q.rating.toFixed(1)} · {q.onTimePct}%</span>
-                      <span className="num text-[13px]">{time(q.etaAt)}</span>
+                      <span className="tabular-nums text-[13px]">{time(q.etaAt)}</span>
                       <span className="flex gap-1">{q.total === cheapest ? <Badge tone="ok" size="sm">{L("الأرخص", "Cheapest")}</Badge> : null}{q.etaHours === fastest ? <Badge tone="info" size="sm">{L("الأسرع", "Fastest")}</Badge> : null}</span>
                       <span className="num min-w-[90px] text-end text-[16px] font-bold text-ink">{money(q.total)}</span>
                     </>

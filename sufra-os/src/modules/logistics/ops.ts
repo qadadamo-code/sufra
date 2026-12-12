@@ -18,10 +18,10 @@ import { sha256 } from "@/lib/sha256";
 import { applyMove, isChilled, LgxError } from "./lib/lifecycle";
 import { compareQuotes, loadOf, type CarrierStats } from "./lib/pricing";
 import { bookingEntries, buildStatement, codEntry, SUFRA, type EntryDraft } from "./lib/billing";
-import { defaultTerms, shipmentCharges, damageLiability } from "./lib/terms";
+import { defaultTerms, shipmentCharges, damageLiability, minutesAfter } from "./lib/terms";
 import { etaNow, ETA_NOTIFY_MIN, otpFor } from "./lib/track";
 import { num, type LogisticsSettings } from "./lib/settings";
-import { canQuote, partnerHooks, partnerStanding, TIER_BONUS } from "./lib/partners";
+import { canQuote, driverAllowed, partnerHooks, partnerStanding, TIER_BONUS } from "./lib/partners";
 import { planRoute, type PlanStop } from "./lib/routing";
 import { suspendReason, type Scorecard } from "./lib/scorecard";
 import { notifyShipment } from "./notify";
@@ -180,6 +180,7 @@ export async function bookShipment(
     const fd = cdata(choice.fleet);
     const dr = fd.drivers.find((x) => x.id === choice.driverId);
     if (!dr) throw new LgxError("needs_driver");
+    if (!driverAllowed(dr.id)) throw new LgxError("driver_suspended");
     carrierId = choice.fleet.id;
     s = { ...s, vehicle: choice.vehicle, driver: { id: dr.id, name: dr.name, phone: dr.phone, plate: dr.plate, memberId: dr.memberId ?? null }, quote: null };
   } else {
@@ -209,6 +210,7 @@ export async function bookShipment(
 
 export async function assignDriver(db: Db, id: string, driver: ShipmentData["driver"] & object, actor: Actor) {
   const d = await mustGet(db, id);
+  if (driver.id && !driverAllowed(driver.id)) throw new LgxError("driver_suspended");
   let s: ShipmentData = { ...sdata(d), driver };
   s = applyMove(s, d.status as ShipmentStatus, "assigned", actor.name, nowIso(), { note: driver.name });
   const row = await db.update("lgxDocs", id, { status: "assigned", data: s as unknown as Record<string, unknown> });
@@ -271,7 +273,15 @@ export async function capturePod(db: Db, id: string, pod: Omit<Pod, "at" | "by">
   const temps = pod.tempC !== null && pod.tempC !== undefined ? [...s.temps, { at: nowIso(), c: pod.tempC, by: actor.name }] : s.temps;
   const next: ShipmentData = { ...s, items, temps, pod: { ...pod, at: nowIso(), by: actor.name }, waits: { ...s.waits, dropoffMin: f.waitedMin ?? s.waits.dropoffMin }, cod: s.cod ? { ...s.cod, collected: f.codCollected ?? s.cod.collected } : null };
   await db.update("lgxDocs", id, { data: next as unknown as Record<string, unknown> });
-  return moveShipment(db, id, "delivered", actor, { lat: pod.lat ?? undefined, lng: pod.lng ?? undefined });
+  const row = await moveShipment(db, id, "delivered", actor, { lat: pod.lat ?? undefined, lng: pod.lng ?? undefined });
+  // Partners: POD completes the receipt → escrow release by the seller's tier (value refused at the door = short)
+  const totalQty = items.reduce((a, it) => a + it.qty, 0);
+  const shortQty = items.reduce((a, it) => a + Math.max(0, it.qty - (it.receivedQty ?? it.qty)), 0);
+  const short = totalQty > 0 ? Math.round((s.value * shortQty) / totalQty) : 0;
+  try {
+    partnerHooks()?.podConfirmed?.({ sourceType: s.sourceType, sourceId: s.sourceId, shipmentId: id, method: pod.signature ? "signature" : pod.photo ? "photo" : "otp", by: actor.name, shortAmount: short, geo: pod.lat != null && pod.lng != null ? { lat: pod.lat, lng: pod.lng } : null, photo: pod.photo ?? null });
+  } catch { /* the delivery stands even if the escrow hook fails; Partners can re-confirm from its desk */ }
+  return row;
 }
 
 export async function failShipment(db: Db, id: string, reason: NonNullable<ShipmentData["failReason"]>, note: string, actor: Actor) {
@@ -306,6 +316,14 @@ export async function closeShipment(db: Db, id: string, ctx: { actor: Actor; ter
     charges = shipmentCharges(s, t, carrier, s.quote?.total ?? 0).map((c) => ({ type: c.type, shipmentId: id, from: c.from, to: c.to, amount: c.amount, memo: c.memo }));
     const cod = d.carrierId ? codEntry(s, carrier, id) : null;
     for (const e of [...charges, ...(cod ? [cod] : [])]) await addEntry(db, e, d);
+    // Partners: the late penalty also lands in its penalty ledger (trust score, tiers, suspensions)
+    const lateMin = s.deliveredAt ? minutesAfter(s.window.to, s.deliveredAt) - t.sla.deliveryGraceMin : 0;
+    const carrierDoc = d.carrierId ? await db.get("lgxDocs", d.carrierId) : null;
+    if (d.carrierId && lateMin > 0 && charges.some((c) => c.type === "penalty_late")) {
+      try {
+        partnerHooks()?.latePenalty?.({ shipmentId: id, carrierId: d.carrierId, carrierKind: carrierDoc ? cdata(carrierDoc).kind : "last_mile", minutesLate: lateMin, freight: s.quote?.total ?? 0, terms: t });
+      } catch { /* the local entries are the source of truth for the statement */ }
+    }
   }
   const next = applyMove({ ...s, settled: true }, d.status as ShipmentStatus, "closed", ctx.actor.name, nowIso());
   const row = await db.update("lgxDocs", id, { status: "closed", data: next as unknown as Record<string, unknown> });

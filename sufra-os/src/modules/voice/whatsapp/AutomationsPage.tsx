@@ -13,7 +13,8 @@ import type { ConversationSettings, NumberMode, QuickReply, RoutingMode } from "
 import { useT } from "@/i18n/i18n";
 import { Badge, Button, Card, CardHeader, EmptyState, Input, Segmented, Switch, Textarea, useToast } from "@/ui";
 import { useMessagingService } from "@/modules/messaging/useMessaging";
-import { decide, routeSender, SKIP_LABEL, waReadiness, type AutoEvent, type WaEnvStatus } from "../lib/waAutomations";
+import { collectEvents, consentLookup, decide, routeSender, SKIP_LABEL, waReadiness, type WaEnvStatus } from "../lib/waAutomations";
+import { ScheduleCard } from "./ScheduleCard";
 import { useVoiceSettings } from "../ui/useVoice";
 
 type ServerStatus = { configured: boolean; platformDefault: boolean; storage: "supabase" | "none"; webhook: { verifyToken: boolean; appSecret: boolean } };
@@ -57,18 +58,8 @@ export default function AutomationsPage() {
   // what the automations would do right now (last 24 h of events)
   const preview = useMemo(() => {
     if (!s) return [];
-    const day = now.getTime() - 86_400_000;
-    const phoneOf = (customerId: string | null) => customers.find((c) => c.id === customerId)?.phone ?? "";
-    const nameOf = (customerId: string | null) => customers.find((c) => c.id === customerId)?.name ?? "";
-    const evs: AutoEvent[] = [];
-    for (const r of reservations.filter((x) => Date.parse(x.startsAt) >= now.getTime()).slice(0, 10))
-      evs.push({ kind: "booking_confirmed", key: r.id, phone: r.phone, name: r.name, party: r.party, startsAt: r.startsAt, branch: branches.find((b) => b.id === r.branchId)?.name.ar ?? "" });
-    for (const o of orders.filter((x) => Date.parse(x.openedAt) >= day)) {
-      if (o.status === "ready" && o.mode !== "dine_in") evs.push({ kind: "order_ready", key: o.id, phone: phoneOf(o.customerId), name: nameOf(o.customerId), number: o.number, mode: o.mode });
-      if (o.mode === "delivery" && o.deliveryStatus === "picked_up") evs.push({ kind: "driver_on_way", key: o.id, phone: phoneOf(o.customerId), name: nameOf(o.customerId), number: o.number, driver: members.find((m) => m.id === o.driverId)?.name ?? L("المندوب", "the driver"), etaMin: null });
-      if (o.status === "closed" && o.customerId && o.closedAt) evs.push({ kind: "review_ask", key: o.id, phone: phoneOf(o.customerId), name: nameOf(o.customerId), number: o.number, total: 0, closedAt: o.closedAt, complained: false });
-    }
-    const consentOf = (phone: string) => consents.filter((c) => c.phone === phone).sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0]?.status;
+    const evs = collectEvents({ reservations: reservations.slice(0, 50), orders, customers, branches, members }, now, { since: 0, driverWord: L("المندوب", "the driver") });
+    const consentOf = consentLookup(consents);
     return evs.slice(0, 30).map((e) => decide(e, { now, cfg: s, consent: consentOf, sent }));
   }, [s, reservations, orders, customers, branches, members, consents, sent, now, L]);
 
@@ -230,6 +221,7 @@ export default function AutomationsPage() {
           <EmptyState compact icon={<Bot />} title={L("مفيش أحداث في آخر ٢٤ ساعة", "No events in the last 24 h")} />
         )}
       </Card>
+      <ScheduleCard />
     </div>
   );
 }

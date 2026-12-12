@@ -1,10 +1,11 @@
 /**
  * H5 — partner portal (/partner, guest layout): suppliers, shipping & delivery companies, drivers. Sign in with the
- * mobile + access code (production: OTP — needs owner setup: SMS_PROVIDER_KEY). Shows standing, what to do next,
+ * mobile + an SMS code through Supabase Auth in the cloud (needs owner setup: SMS_PROVIDER_KEY); the demo access code
+ * only in the local demo (./portalAuth.ts). Data comes from partner_docs under RLS (./connect.ts). Shows standing, what to do next,
  * tier progress, KPIs, ratings, payouts/escrow, documents (re-upload), warnings, disputes and appeals.
  * Spec: docs/spec/partners-trust.md §H5.
  */
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { Bell, FileUp, Gauge, LogOut, Scale, Star, Wallet } from "lucide-react";
 import type { AppealTarget, DocSlot, Partner } from "@/data/partnerTypes";
@@ -14,7 +15,12 @@ import { Mark } from "@/shell/Logo";
 import { GuestToggles } from "@/modules/guest/ui/bits";
 import { major } from "@/lib/money";
 import { cn } from "@/lib/cn";
-import { usePartnersState } from "./store";
+import { getState, usePartnersState } from "./store";
+import { useRepo } from "@/data/hooks";
+import { connectPartners, disconnectPartners } from "./connect";
+import { orgOfPartner } from "./rows";
+import { PortalAuthError, portalAuthMode, resume, sendCode, signOutPortal, verifyCode, type PortalAuthMode } from "./portalAuth";
+import { EvidenceBox } from "./EvidenceBox";
 import { normPhone } from "./checks";
 import { KIND_LABEL, SLOT_LABEL, TIER_LABEL } from "./policy";
 import { expiryState, KPI_LABEL, tierProgress, appealDeadline } from "./tiers";
@@ -33,43 +39,112 @@ const setSession = (id: string | null) => { try { if (id) sessionStorage.setItem
 
 export default function PortalPage() {
   const { L } = useT();
+  const repo = useRepo();
+  const [mode, setMode] = useState<PortalAuthMode | null>(null);
   const [pid, setPid] = useState<string | null>(getSession);
-  const partner = usePartnersState((s) => (pid ? s.partners.find((p) => p.id === pid) ?? null : null));
+  const [ready, setReady] = useState(false);
+  const partner = usePartnersState((s) => (pid ? s.partners.find((p) => p.id === pid && p.kind !== "restaurant") ?? null : null));
+  const enter = (id: string | null) => { setSession(id); setPid(id); };
+  /** the partner the signed-in phone acts for (cloud: RLS already limits the rows to its own) */
+  const pick = (orgs: string[]) => enter(getState().partners.find((p) => p.kind !== "restaurant" && orgs.includes(orgOfPartner(p)))?.id ?? null);
+
+  useEffect(() => { void portalAuthMode(repo).then(setMode); }, [repo]);
+  // demo: the local data at once · cloud: only after a phone session (anon reads nothing)
+  useEffect(() => {
+    if (!mode) return;
+    let live = true;
+    if (mode.kind === "demo") void connectPartners(repo).then(() => live && setReady(true));
+    else if (mode.kind === "otp")
+      void resume(repo).then(async (orgs) => {
+        if (!orgs.length) { if (live) { enter(null); setReady(true); } return; }
+        await connectPartners(repo, { role: "party" });
+        if (live) { pick(orgs); setReady(true); }
+      });
+    else setReady(true);
+    return () => { live = false; };
+  }, [mode, repo]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const signedIn = async (orgs: string[]) => {
+    disconnectPartners();
+    await connectPartners(repo, { role: "party" });
+    pick(orgs);
+  };
+  const signOut = async () => {
+    enter(null);
+    if (mode?.kind === "otp") { await signOutPortal(repo); disconnectPartners(); }
+  };
   return (
     <div className="min-h-dvh bg-surface-2">
       <header className="sticky top-0 z-10 border-b border-line bg-surface/90 backdrop-blur">
         <div className="mx-auto flex h-14 max-w-4xl items-center gap-3 px-4">
           <span className="flex items-center gap-2 font-bold"><Mark className="size-8" /> {L("بوابة شركاء سُفرة", "Sufra partner portal")}</span>
           <span className="ms-auto flex items-center gap-2">
-            {partner ? <Button size="sm" variant="ghost" icon={<LogOut />} onClick={() => { setSession(null); setPid(null); }}>{L("خروج", "Sign out")}</Button> : null}
+            {partner ? <Button size="sm" variant="ghost" icon={<LogOut />} onClick={() => void signOut()}>{L("خروج", "Sign out")}</Button> : null}
             <GuestToggles />
           </span>
         </div>
       </header>
-      <main className="mx-auto grid max-w-4xl gap-5 px-4 py-6">{partner ? <Portal p={partner} /> : <SignIn onIn={(id) => { setSession(id); setPid(id); }} />}</main>
+      <main className="mx-auto grid max-w-4xl gap-5 px-4 py-6">
+        {!mode || !ready ? <Card className="mx-auto w-full max-w-md p-5 text-muted">{L("بنحمّل…", "Loading…")}</Card> : partner ? <Portal p={partner} /> : <SignIn mode={mode} onDemo={(id) => enter(id)} onOtp={signedIn} />}
+      </main>
     </div>
   );
 }
 
-function SignIn({ onIn }: { onIn: (id: string) => void }) {
+function SignIn({ mode, onDemo, onOtp }: { mode: PortalAuthMode; onDemo: (id: string) => void; onOtp: (orgs: string[]) => Promise<void> }) {
   const { L } = useT();
+  const repo = useRepo();
   const partners = usePartnersState((s) => s.partners);
   const [phone, setPhone] = useState("");
   const [code, setCode] = useState("");
-  const [bad, setBad] = useState(false);
-  const go = () => {
+  const [sent, setSent] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const msg = (c: string) =>
+    c === "phone" ? L("اكتب موبايل مصري صحيح", "Enter a valid Egyptian mobile") : c === "send" ? L("الرسالة ما اتبعتتش، جرّب تاني", "Could not send the SMS, try again") : c === "code" ? L("الكود غلط أو انتهى", "Wrong or expired code") : c === "no_partner" ? L("الموبايل ده مش مسجّل لشريك معتمد", "This mobile is not registered to an approved partner") : L("الموبايل أو الكود غلط", "Wrong mobile or code");
+
+  const demo = () => {
     const ph = normPhone(phone);
     const p = partners.find((x) => normPhone(x.phone) === ph && x.accessCode === code.trim() && x.kind !== "restaurant");
-    if (!p) return setBad(true);
-    onIn(p.id);
+    if (!p) return setErr("bad");
+    onDemo(p.id);
   };
+  const send = async () => {
+    setBusy(true);
+    setErr(null);
+    try { setSent(await sendCode(repo, phone)); } catch (e) { setErr(e instanceof PortalAuthError ? e.code : "send"); } finally { setBusy(false); }
+  };
+  const verify = async () => {
+    if (!sent) return;
+    setBusy(true);
+    setErr(null);
+    try { await onOtp(await verifyCode(repo, sent, code)); } catch (e) { setErr(e instanceof PortalAuthError ? e.code : "code"); } finally { setBusy(false); }
+  };
+
   return (
     <Card className="mx-auto grid w-full max-w-md gap-3 p-5">
       <h1 className="text-[20px] font-extrabold">{L("ادخل حسابك", "Sign in")}</h1>
-      <Input label={L("الموبايل", "Mobile")} inputMode="tel" dir="ltr" value={phone} onChange={(e) => { setPhone(e.target.value); setBad(false); }} autoComplete="tel" />
-      <Input label={L("كود الدخول", "Access code")} inputMode="numeric" dir="ltr" value={code} onChange={(e) => { setCode(e.target.value); setBad(false); }} error={bad ? L("الموبايل أو الكود غلط", "Wrong mobile or code") : undefined} autoComplete="one-time-code" />
-      <Button onClick={go}>{L("دخول", "Sign in")}</Button>
-      <p className="text-[12px] text-faint">{L("تجربة: 01001234510 والكود 123456 (needs owner setup: SMS_PROVIDER_KEY لكود بالـSMS)", "Demo: 01001234510 with code 123456 (needs owner setup: SMS_PROVIDER_KEY for SMS codes)")}</p>
+      {mode.kind === "setup" ? (
+        <p className="rounded-xl bg-warn-soft px-3 py-2 text-[14px]">{L("الدخول بكود SMS لسه مش متفعّل على السيرفر.", "SMS sign-in is not switched on for this server yet.")} <span dir="ltr" className="font-mono text-[12.5px]">needs owner setup: {mode.need}</span></p>
+      ) : mode.kind === "otp" ? (
+        <>
+          <Input label={L("الموبايل", "Mobile")} inputMode="tel" dir="ltr" value={phone} disabled={!!sent} onChange={(e) => { setPhone(e.target.value); setErr(null); }} autoComplete="tel" error={err && !sent ? msg(err) : undefined} />
+          {sent ? <Input label={L("الكود اللي وصلك SMS", "The code you got by SMS")} inputMode="numeric" dir="ltr" maxLength={6} value={code} onChange={(e) => { setCode(e.target.value); setErr(null); }} autoComplete="one-time-code" error={err && sent ? msg(err) : undefined} /> : null}
+          {sent ? (
+            <div className="flex gap-2">
+              <Button loading={busy} onClick={() => void verify()}>{L("دخول", "Sign in")}</Button>
+              <Button variant="ghost" onClick={() => { setSent(null); setCode(""); }}>{L("غيّر الرقم", "Change number")}</Button>
+            </div>
+          ) : <Button loading={busy} onClick={() => void send()}>{L("ابعت الكود", "Send code")}</Button>}
+        </>
+      ) : (
+        <>
+          <Input label={L("الموبايل", "Mobile")} inputMode="tel" dir="ltr" value={phone} onChange={(e) => { setPhone(e.target.value); setErr(null); }} autoComplete="tel" />
+          <Input label={L("كود الدخول", "Access code")} inputMode="numeric" dir="ltr" value={code} onChange={(e) => { setCode(e.target.value); setErr(null); }} error={err ? msg(err) : undefined} autoComplete="one-time-code" />
+          <Button onClick={demo}>{L("دخول", "Sign in")}</Button>
+          <p className="text-[12px] text-faint">{L("نسخة تجريبية: 01001234510 والكود 123456. على السحابة الدخول بكود SMS (needs owner setup: SMS_PROVIDER_KEY).", "Demo: 01001234510 with code 123456. In the cloud partners sign in with an SMS code (needs owner setup: SMS_PROVIDER_KEY).")}</p>
+        </>
+      )}
       <p className="text-[13px]">{L("لسه مش شريك؟", "Not a partner yet?")} <Link to="/join" className="font-semibold text-primary">{L("قدّم دلوقتي", "Apply now")}</Link></p>
     </Card>
   );
@@ -279,6 +354,10 @@ function DisputeCard({ p, id }: { p: Partner; id: string }) {
           </div>
         </div>
       ) : null}
+      <div className="grid gap-1.5">
+        <div className="font-semibold">{L("الأدلة", "Evidence")}</div>
+        <EvidenceBox d={d} by={p.name} />
+      </div>
       {isOpen(d) && !mine && lastOffer?.amount ? <Button size="sm" variant="soft" onClick={() => run(() => acceptOffer(d.id, p.ref), L("اتقبل العرض", "Offer accepted"))}>{L(`اقبل عرض ${money(lastOffer.amount)}`, `Accept offer ${money(lastOffer.amount)}`)}</Button> : null}
     </Card>
   );

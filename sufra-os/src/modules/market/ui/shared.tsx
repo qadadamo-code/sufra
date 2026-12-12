@@ -16,6 +16,9 @@ import type { BranchCtx } from "../ops";
 import { STATUS_LABEL } from "../lib/orders";
 import type { CartLine } from "../lib/cart";
 import { areaById } from "../lib/geo";
+import { applyTrust, tierTone } from "../lib/trust";
+import { marketPartner } from "../hooks";
+import { subscribeTrust, trustTick } from "../partnersBridge";
 
 export const CATEGORY: Record<MarketCategory, { label: Localized; icon: typeof Apple }> = {
   poultry: { label: { ar: "دواجن", en: "Poultry" }, icon: Drumstick },
@@ -60,12 +63,15 @@ export function useActor(): Actor {
 /** Everything the restaurant side reads, for the current branch. */
 export function useMarket() {
   const { restaurant, branches, branchId } = useSession();
-  const suppliers = useLive("marketSuppliers", undefined, { unscoped: true }).data;
   const products = useLive("marketProducts", undefined, { unscoped: true }).data;
   const lists = useLive("marketPriceLists", { where: { restaurantId: restaurant?.id ?? "-" } }, { unscoped: true }).data;
   const rules = useLive("branchPurchaseRules").data;
   const prefsRow = useLive("marketPrefs").data[0] ?? null;
   const settings = useLive("marketSettings", undefined, { unscoped: true }).data[0] ?? null;
+  const raw = useLive("marketSuppliers", undefined, { unscoped: true }).data;
+  const trustV = useSyncExternalStore(subscribeTrust, trustTick, trustTick);
+  // Partners & Trust: suspended / banned suppliers drop out of the catalogue, RFQs and ranking
+  const suppliers = useMemo(() => applyTrust(raw, (id) => marketPartner().standing(id)), [raw, trustV]); // eslint-disable-line react-hooks/exhaustive-deps
   return useMemo(() => {
     const rule: BranchPurchaseRule | null = rules.find((r) => r.branchId === branchId) ?? null;
     const branch = branches.find((b) => b.id === branchId) ?? branches[0] ?? null;
@@ -73,9 +79,10 @@ export function useMarket() {
     const area = rule?.area ?? FALLBACK.area;
     const ctx: BranchCtx = { branchId: branch?.id ?? "", branchName: branch?.name.ar ?? "", restaurantName: restaurant?.name.ar ?? "", point, rule };
     const supplierOf = (id: string) => suppliers.find((s) => s.id === id);
+    const trustOf = (id: string) => marketPartner().standing(id);
     const branchName = (id: string) => branches.find((b) => b.id === id)?.name ?? { ar: "—", en: "—" };
-    return { suppliers, products, lists, rules, rule, branch, branches, point, area, areaName: areaById(area)?.name ?? null, ctx, prefs: prefsRow?.values ?? {}, prefsRow, settings, supplierOf, branchName };
-  }, [suppliers, products, lists, rules, prefsRow, settings, branches, branchId, restaurant]);
+    return { suppliers, products, lists, rules, rule, branch, branches, point, area, areaName: areaById(area)?.name ?? null, ctx, prefs: prefsRow?.values ?? {}, prefsRow, settings, supplierOf, trustOf, branchName, trustV };
+  }, [trustV, suppliers, products, lists, rules, prefsRow, settings, branches, branchId, restaurant]);
 }
 export type MarketData = ReturnType<typeof useMarket>;
 
@@ -148,3 +155,12 @@ export function Stepper({ value, onChange, min = 0, label }: { value: number; on
 
 /** human error text from the market's / finance's thrown errors */
 export const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+/** Partners tier badge (gold / approved / probation); nothing for suppliers Partners doesn't know yet */
+export function TierBadge({ supplierId }: { supplierId: string }) {
+  const { loc } = useT();
+  useSyncExternalStore(subscribeTrust, trustTick, trustTick);
+  const t = marketPartner().standing(supplierId);
+  if (!t.tier || !t.tierLabel) return null;
+  return <Badge size="sm" tone={tierTone(t.tier)}>{loc(t.tierLabel)}</Badge>;
+}

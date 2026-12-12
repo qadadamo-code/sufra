@@ -39,7 +39,17 @@ export interface PosProfile {
   /** الخدمة: النسبة، أنواع الطلبات، أقل عدد أفراد، الكاشير يقدر يشيلها */
   serviceCharge: { rate: number; modes: OrderMode[]; minGuests: number; removable: boolean };
   /** البقشيش */
-  tips: { on: boolean; presetsPct: number[]; pooling: "none" | "equal" | "hours" | "points" };
+  tips: {
+    on: boolean;
+    presetsPct: number[];
+    pooling: "none" | "equal" | "hours" | "points";
+    /** نقاط كل دور في التوزيع بالنقاط (أو وزن الساعة في التوزيع بالساعات) */
+    roleShares: Record<string, number>;
+    /** الأدوار اللي ليها نصيب (فاضي = كل اللي اشتغل) */
+    roles: string[];
+    /** نسبة الإدارة من البقشيش قبل التوزيع ٪ */
+    houseCutPct: number;
+  };
   discountReasons: string[];
   voidReasons: string[];
   refundReasons: string[];
@@ -50,12 +60,15 @@ export interface PosProfile {
   quickCash: number[];
   /** تقريب الإجمالي لأقرب (جنيه): 0 = من غير تقريب */
   rounding: 0 | 0.5 | 1 | 5;
+  /** تقريب لكل طريقة دفع (الكاش عادةً) — بيكسب على rounding */
+  roundingByMethod: Partial<Record<PayKind, 0 | 0.5 | 1 | 5>>;
+  roundingMode: "nearest" | "down" | "up";
   paymentMethods: PayMethodPreset[];
   multiCurrency: { on: boolean; currencies: CurrencyPreset[] };
   /** الآجل للزبائن */
   customerCredit: { on: boolean; defaultLimit: number };
   /** وجبة الموظف ومشتريات الموظفين */
-  staffMeals: { on: boolean; discountPct: number; monthlyLimit: number; freeMealValue: number };
+  staffMeals: { on: boolean; discountPct: number; monthlyLimit: number; freeMealValue: number; perShiftLimit: number; perDayLimit: number; overLimit: "block" | "manager" };
   splitModes: ("items" | "seats" | "even" | "amount")[];
   /** إمسك الطلب ورجّعه */
   holdRecall: boolean;
@@ -160,4 +173,19 @@ export interface RestaurantProfile {
   receipt: ReceiptPreset;
   /** دليل الحسابات اللي يبدأ بيه: القالب المصري للمطاعم (يتعدل من الحسابات) */
   chartTemplate: "eg-restaurant" | "eg-cafe" | "none";
+}
+
+/** عضو الولاء المربوط بالشيك (checks.loyalty, 0117) */
+export interface CheckLoyalty {
+  customerId: string;
+  name: string;
+  burnPoints: number;
+  /** Units the redemption takes off the bill (already a bill discount) */
+  burnValue: number;
+  rewardId: string | null;
+  rewardName: string | null;
+  otpVerified?: boolean;
+  at: string;
+  /** set once posCommit ran (idempotent anyway) */
+  committedAt?: string | null;
 }

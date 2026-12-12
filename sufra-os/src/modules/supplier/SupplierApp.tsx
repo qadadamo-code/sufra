@@ -12,7 +12,7 @@ import { performance, OPEN_FOR_SUPPLIER } from "@/modules/market/lib/orders";
 import { rfqMatches } from "@/modules/market/lib/rfq";
 import { addDays, cairoParts } from "@/modules/market/lib/eta";
 import { saveSupplierProfile, supplierCan, type SupplierActor } from "@/modules/market/ops";
-import { errText, useMoney } from "@/modules/market/ui/shared";
+import { TierBadge, errText, useMoney } from "@/modules/market/ui/shared";
 import type { MarketSupplier } from "@/data/marketTypes";
 import { supplierSignOut, useSupplierSession } from "./session";
 
@@ -45,7 +45,7 @@ export default function SupplierApp() {
         <div className="mx-auto flex max-w-7xl items-center gap-3 px-4 py-3">
           <span className="grid size-10 place-items-center rounded-xl text-white" style={{ background: sup.color }}><Truck className="size-5" /></span>
           <div className="min-w-0 flex-1">
-            <p className="flex items-center gap-1.5 truncate font-extrabold">{loc(sup.name)}{sup.status === "verified" ? <BadgeCheck className="size-4 text-ok" aria-label={L("موثّق", "Verified")} /> : <Badge size="sm" tone="warn">{sup.status === "pending" ? L("تحت المراجعة", "Under review") : sup.status}</Badge>}</p>
+            <p className="flex items-center gap-1.5 truncate font-extrabold">{loc(sup.name)}{sup.status === "verified" ? <BadgeCheck className="size-4 text-ok" aria-label={L("موثّق", "Verified")} /> : <Badge size="sm" tone="warn">{sup.status === "pending" ? L("تحت المراجعة", "Under review") : sup.status}</Badge>} <TierBadge supplierId={sup.id} /></p>
             <p className="truncate text-[12px] text-muted">{s.user?.name} · {roleLabel(actor.role, L)}</p>
           </div>
           <Button variant="ghost" size="sm" icon={<Languages />} onClick={toggleLang} aria-label={L("English", "عربي")}>{lang === "ar" ? "EN" : "ع"}</Button>

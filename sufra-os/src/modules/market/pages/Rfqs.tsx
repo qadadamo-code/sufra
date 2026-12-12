@@ -16,7 +16,7 @@ import { allToOne, allocationProblems, autoAllocate, counterSuggestion, deadline
 import { PAYMENT_LABEL } from "../lib/cart";
 import { pref } from "../settings";
 import { awardRfq, cancelRfq, counterBid, createRfq, newRound, type RfqInput } from "../ops";
-import { CATEGORIES, CATEGORY, dt, errText, useActor, useMarket, useMoney, type MarketData } from "../ui/shared";
+import { CATEGORIES, CATEGORY, dt, errText, useActor, useMarket, useMoney, type MarketData, TierBadge } from "../ui/shared";
 
 const RFQ_STATUS: Record<MarketRfq["status"], { ar: string; en: string; tone: "info" | "warn" | "ok" | "neutral" }> = {
   open: { ar: "بيستقبل عروض", en: "Open", tone: "info" },
@@ -180,7 +180,7 @@ function RfqDialog({ rfq, bids, m, onClose }: { rfq: MarketRfq; bids: MarketBid[
   // the latest bid of each supplier
   const latest = [...new Map([...v.bids].sort((a, b) => a.round - b.round).map((b) => [b.supplierId, b])).values()];
   const [mode, setMode] = useState<RankMode>(pref<string>(m.prefs, "rank.mode") as RankMode);
-  const scores = useMemo(() => scoreBids(rfq, latest, m.suppliers, rfq.weights, pref<number>(m.prefs, "rank.wCoverage")), [rfq, latest, m.suppliers, m.prefs]);
+  const scores = useMemo(() => scoreBids(rfq, latest, m.suppliers, rfq.weights, pref<number>(m.prefs, "rank.wCoverage"), pref<boolean>(m.settings?.values, "trust.tierInRanking") ? (id) => m.trustOf(id).tier : undefined), [rfq, latest, m]);
   const ranked = rankBids(scores, mode);
   const auto = useMemo(() => autoAllocate(rfq, latest, { objective: mode === "price" ? "price" : "weighted", scores, allowSplit: rfq.allowSplit, maxSuppliers: pref<number>(m.prefs, "award.maxSuppliers"), extraSupplierCostBp: pref<number>(m.prefs, "award.splitPenaltyPct") * 100, honourMinimums: pref<boolean>(m.prefs, "award.honourMinimums") }), [rfq, latest, scores, mode, m.prefs]);
   const [alloc, setAlloc] = useState<Allocation[] | null>(null);
@@ -220,7 +220,7 @@ function RfqDialog({ rfq, bids, m, onClose }: { rfq: MarketRfq; bids: MarketBid[
                   <th className="p-2 text-start">{L("الصنف", "Line")}</th>
                   {ranked.map((s, i) => (
                     <th key={s.bid.id} className="p-2 text-center align-top">
-                      <span className="block font-bold">{i === 0 ? "🥇 " : ""}{s.supplier ? loc(s.supplier.name) : "—"}</span>
+                      <span className="block font-bold">{i === 0 ? "🥇 " : ""}{s.supplier ? loc(s.supplier.name) : "—"} <TierBadge supplierId={s.bid.supplierId} /></span>
                       <span className="block font-normal text-muted">{Math.round(s.overall * 100)} · {s.bid.deliveryHours}{L("س", "h")} · ★{s.supplier?.rating.avg.toFixed(1)}</span>
                       <span className="block font-normal text-muted">{L("حد أدنى", "min")} {s.bid.minLines} / {money(s.bid.minValue, true)}</span>
                       {manage && rfq.status !== "awarded" ? <span className="mt-1 flex justify-center gap-1"><Button size="sm" variant="ghost" onClick={() => setAlloc(allToOne(rfq, s.bid))}>{L("كله له", "All to one")}</Button><Button size="sm" variant="ghost" onClick={() => setCounter(s.bid)}>{L("عرض مضاد", "Counter")}</Button></span> : null}

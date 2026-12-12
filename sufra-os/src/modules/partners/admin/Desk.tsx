@@ -6,6 +6,7 @@ import { useT } from "@/i18n/i18n";
 import { Badge, Button, Card, CardHeader, Input, Sheet, Textarea } from "@/ui";
 import { major } from "@/lib/money";
 import { usePartnersState } from "../store";
+import { EvidenceBox } from "../EvidenceBox";
 import { award, decisionOverdue, disputeMoney, isOpen, REASON_LABEL, suggestSplit } from "../disputes";
 import { appealOverdue } from "../tiers";
 import { closeDisputeCase, decideAppeal, decideDispute, escalateDispute, openAppeals, partnerByRef } from "../service";
@@ -123,10 +124,7 @@ function DisputeSheet({ d, onClose, nameOf }: { d: TrustDispute | null; onClose:
         <p className="rounded-xl bg-surface-2 px-3 py-2 text-[13.5px]">{d.description}</p>
         <section>
           <div className="mb-2 font-semibold">{L("الأدلة", "Evidence")}</div>
-          <ul className="grid gap-1.5 text-[13px]">
-            {d.evidence.length === 0 ? <li className="text-muted">{L("مفيش", "None")}</li> : null}
-            {d.evidence.map((e) => <li key={e.id} className="rounded-xl bg-surface-2 px-3 py-2">{e.kind} · {e.note} <span className="text-[12px] text-muted">· {e.by} · {fmtDateTime(e.at, lang)}</span></li>)}
-          </ul>
+          <EvidenceBox d={d} by={actor} />
         </section>
         <section>
           <div className="mb-2 font-semibold">{L("الخط الزمني", "Timeline")}</div>

@@ -159,3 +159,15 @@ export function Pill({ active, onClick, children }: { active: boolean; onClick: 
 export function UserIcon() {
   return <UserRound />;
 }
+
+/** shown while the partner rows load from the cloud, or when the data layer refused a write */
+export function SyncGate({ sync }: { sync: { ready: boolean; error: Error | null } }) {
+  const { L } = useT();
+  if (sync.error)
+    return (
+      <div role="alert" className="rounded-xl bg-danger-soft px-4 py-3 text-[14px] text-danger">
+        <b>{L("الحفظ ما نجحش", "Saving failed")}</b> — {sync.error.message}
+      </div>
+    );
+  return <div className="h-40 animate-pulse rounded-2xl bg-surface-2" aria-label={L("بنحمّل الشركاء", "Loading partners")} />;
+}

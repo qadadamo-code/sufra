@@ -13,6 +13,8 @@ export default defineModule({
   shortcut: "g r",
   nav: { path: "/reservations", group: "service", order: 50, useBadge: usePendingReservations },
   routes: [
+    // staff waitlist desk (guest experience team): queue, notify links, seat → floor, no-show, analytics
+    { path: "/reservations/desk", element: lazy(() => import("./WaitlistDesk")), permission: "reservations.view", title: { ar: "مكتب الانتظار", en: "Waitlist desk" } },
     { path: "/reservations/*", element: lazy(() => import("./ReservationsPage")) },
     // public "book from home" page (no login)
     { path: "/r/:restaurantSlug/book", element: lazy(() => import("./BookingPage")), layout: "guest", title: { ar: "احجز ترابيزة", en: "Book a table" } },

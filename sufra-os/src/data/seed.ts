@@ -583,6 +583,7 @@ export function buildSeed(now: Date = new Date()): Seed {
     conversationNotes: [], voiceNotes: [], voiceSessions: [],
     marketSuppliers: [], marketSupplierUsers: [], marketProducts: [], marketPriceLists: [], marketRfqs: [], marketBids: [], marketOrders: [], marketDisputes: [], marketEvents: [], marketSettings: [], branchPurchaseRules: [], marketPrefs: [],
     lgDocs: [], // الولاء والنمو: seeded on first open of /growth (src/modules/loyalty/sync.ts)
+    partnerDocs: [], // الشركاء والثقة: seeded on first open (src/modules/partners/sync.tsx)
     ...demoAccountingRows({ restaurantId: R, branchId: B, now, id, staffId: S, staffCompensation }),
     ...delivery,
     ...demoMessagingRows({ restaurantId: R, T, id, customerId: cid, staffId: S, orderId: (k) => id(`order:${k}`) }),

@@ -1,18 +1,28 @@
 /**
- * The Partners & Trust state: one immutable snapshot, persisted in the browser (demo). Public applications are
- * mirrored to the `partner_docs` table through /api/partners when the owner has configured it (./docs.ts). Every mutation goes through `commit`, which
- * writes the audit trail and notifies subscribers (React via useSyncExternalStore, and the cloud mirror).
+ * The Partners & Trust state: one immutable snapshot in memory, stored on the shared data layer (collection
+ * `partnerDocs` → LocalAdapter IndexedDB in the demo, Supabase partner_docs with RLS in the cloud). Every mutation goes
+ * through `commit`, which writes the audit trail, notifies subscribers (React via useSyncExternalStore, api.ts events)
+ * and hands the row difference (./rows.ts) to the attached writer (./sync.ts). Without a writer (unit tests, before the
+ * sync is connected) changes stay in memory. Rows read back from the data layer re-hydrate the state.
  */
 import { useSyncExternalStore } from "react";
 import type { AuditEntry, PartnersState } from "@/data/partnerTypes";
 import { uuid } from "@/lib/id";
-import { withDefaults } from "./policy";
 import { seedPartners } from "./seed";
+import { diffRows, type RowDiff } from "./rows";
 
-const KEY = "sufra.partners.v1";
 type Listener = (next: PartnersState, prev: PartnersState) => void;
 
+export interface PartnersWriter {
+  apply(diff: RowDiff): Promise<void>;
+}
+
 let state: PartnersState | null = null;
+let hydrated = false;
+let writer: PartnersWriter | null = null;
+let pending = 0;
+let afterWrite: (() => void) | null = null;
+let lastError: Error | null = null;
 const listeners = new Set<Listener>();
 let clock: () => string = () => new Date().toISOString();
 
@@ -20,42 +30,74 @@ let clock: () => string = () => new Date().toISOString();
 export const setClock = (f: () => string) => void (clock = f);
 export const now = () => clock();
 
-function load(): PartnersState {
-  try {
-    const raw = typeof localStorage !== "undefined" ? localStorage.getItem(KEY) : null;
-    if (raw) {
-      const s = JSON.parse(raw) as PartnersState;
-      if (s?.version === 1 && Array.isArray(s.partners)) return { ...s, policy: withDefaults(s.policy) };
-    }
-  } catch {
-    /* private mode / corrupt: fall back to the seed */
-  }
-  return seedPartners(now());
-}
-
-function persist(s: PartnersState) {
-  try {
-    if (typeof localStorage !== "undefined") localStorage.setItem(KEY, JSON.stringify(s));
-  } catch {
-    /* quota / private mode: the session still works in memory */
-  }
-}
-
 export function getState(): PartnersState {
-  if (!state) state = load();
+  if (!state) state = seedPartners(now());
   return state;
 }
 
-/** replace the whole state (tests, reset, cloud pull) */
-export function replaceState(next: PartnersState, notify = true) {
+/** true once rows from the data layer have been read */
+export const isHydrated = () => hydrated;
+/** the last write the data layer refused (shown by the screens), cleared by the next good write */
+export const writeError = () => lastError;
+
+function notify(next: PartnersState, prev: PartnersState) {
+  for (const l of listeners) l(next, prev);
+}
+
+function write(prev: PartnersState, next: PartnersState) {
+  if (!writer) return;
+  const diff = diffRows(prev, next);
+  if (!diff.inserts.length && !diff.updates.length && !diff.removes.length) return;
+  pending++;
+  const w = writer;
+  void w
+    .apply(diff)
+    .then(() => void (lastError = null))
+    .catch((e: unknown) => {
+      lastError = e instanceof Error ? e : new Error(String(e));
+      console.warn("[partners] write failed", e);
+    })
+    .finally(() => {
+      pending--;
+      if (pending === 0) afterWrite?.();
+    });
+}
+
+/** state read from the data layer (never written back); ignored while our own writes are in flight */
+export function hydrate(next: PartnersState) {
+  if (pending > 0) return;
   const prev = getState();
   state = next;
-  persist(next);
-  if (notify) for (const l of listeners) l(next, prev);
+  hydrated = true;
+  notify(next, prev);
+}
+
+/** replace the whole state and store the difference (tests pass persist=false through `notify=false` too) */
+export function replaceState(next: PartnersState, notifyListeners = true) {
+  const prev = getState();
+  state = next;
+  write(prev, next);
+  if (notifyListeners) notify(next, prev);
 }
 
 export function resetDemo() {
   replaceState(seedPartners(now()));
+}
+
+/** the sync connects a writer; `onSettled` runs when the last write in flight has landed (re-read) */
+export function attachWriter(w: PartnersWriter | null, onSettled: (() => void) | null = null) {
+  writer = w;
+  afterWrite = onSettled;
+  if (!w) hydrated = false;
+}
+
+/** count an outside write (the first-run seed) as in flight */
+export function track(p: Promise<unknown>) {
+  pending++;
+  void p.finally(() => {
+    pending--;
+    if (pending === 0) afterWrite?.();
+  });
 }
 
 export function subscribe(l: Listener): () => void {
@@ -90,8 +132,8 @@ export function commit(fn: (s: PartnersState) => PartnersState, audit: AuditInpu
     next = { ...next, audit: [...entries, ...next.audit].slice(0, 5000) };
   }
   state = next;
-  persist(next);
-  for (const l of listeners) l(next, prev);
+  write(prev, next);
+  notify(next, prev);
   return next;
 }
 

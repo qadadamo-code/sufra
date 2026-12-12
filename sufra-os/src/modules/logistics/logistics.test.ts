@@ -11,7 +11,8 @@ import { scorecard, suspendReason } from "./lib/scorecard";
 import { countByHeadline, DEFAULT_SETTINGS, HEADLINES, SETTINGS } from "./lib/settings";
 import { geofence, otpFor, etaNow } from "./lib/track";
 import { vehicleClass, modeOptions } from "./lib/modes";
-import { partnerStanding, canQuote, registerPartnerHooks } from "./lib/partners";
+import { partnerStanding, canQuote, registerPartnerHooks, driverAllowed, TIER_BONUS } from "./lib/partners";
+import { partnerKindOf } from "./partnersBridge";
 import { LGX_CARRIERS, LGX_BUYERS, LGX_SUPPLIERS, addLogisticsDemo } from "@/data/logisticsSeed";
 import type { SeedData } from "@/data/seed";
 
@@ -272,6 +273,19 @@ describe("scorecards, settings, tracking, partners", () => {
     registerPartnerHooks({ standing: () => ({ status: "active", tier: "gold", suspended: true, reason: "x" }) });
     expect(canQuote(partnerStanding(c))).toBe(false);
     registerPartnerHooks(null);
+  });
+  it("blocks suspended riders, ranks by Partners tier, maps carrier kinds", () => {
+    expect(driverAllowed("d1")).toBe(true);
+    registerPartnerHooks({ standing: () => null, driverStanding: (id) => (id === "d1" ? { status: "suspended", tier: null, suspended: true, reason: "x" } : null) });
+    expect(driverAllowed("d1")).toBe(false);
+    expect(driverAllowed("d2")).toBe(true);
+    registerPartnerHooks(null);
+    expect(TIER_BONUS.gold).toBeGreaterThan(TIER_BONUS.approved);
+    expect(TIER_BONUS.approved).toBeGreaterThan(TIER_BONUS.probation);
+    expect(partnerKindOf("customer_delivery")).toBe("delivery_company");
+    expect(partnerKindOf("independent")).toBe("driver");
+    expect(partnerKindOf("chilled")).toBe("shipping_company");
+    expect(partnerKindOf("supplier_fleet")).toBeNull();
   });
 });
 

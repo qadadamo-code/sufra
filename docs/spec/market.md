@@ -684,3 +684,14 @@ on-time, top categories). All writes audited in `market_events` with side `platf
 WhatsApp (`WHATSAPP_TOKEN`, `WHATSAPP_PHONE_ID`) for RFQ / PO / dispute messages · payment gateway keys used by the
 existing payments API for «online» payment · Supabase project with migration 0111 applied for multi-device / real
 suppliers · optional `MAPS_API_KEY` for tile maps (the static map works without it).
+
+## Partners & Trust integration (src/modules/partners/api.ts)
+
+Wired in `src/modules/market/partnersBridge.ts` → market partner hooks (`hooks.ts`), rules in `lib/trust.ts`:
+suspended / banned suppliers (`canTransact` false) leave the catalogue, RFQ matching and bidding, and orders / awards
+to them are refused · the tier is a badge (shop offers, bid matrix, supplier header) and a ±0.02–0.06 nudge in «best
+overall» · probation suppliers are capped per order and in open orders · pay-later stays within the restaurant's
+Partners credit (`creditLimitFor`; restaurants Partners doesn't manage keep the supplier's own terms) · online payments
+are held with `holdEscrow` at checkout and released with `confirmReceipt` at the GRN (short / rejected amount stays held).
+Extra settings: `trust.probationMaxOrder` (H2), `trust.probationMaxOpen` (H2), `trust.tierInRanking` (H6),
+`trust.partnersCredit` (H8) — settings now 113.

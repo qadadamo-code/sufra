@@ -179,3 +179,10 @@ export function onStandingChange(cb: (changed: PartnerRef[]) => void): () => voi
     if (changed.length) cb(changed.map((p) => p.ref));
   });
 }
+
+/**
+ * Connect Partners & Trust to the shared data layer once, before reading standings (Market, Logistics):
+ *   `await connectPartners(useRepo())` — local demo: IndexedDB; cloud: partner_docs under RLS (the caller sees its own
+ *   rows and the platform's verdict through `partner_standing`). Idempotent.
+ */
+export { connectPartners } from "./connect";

@@ -24,6 +24,7 @@ import { useRepo } from "@/data/hooks";
 import { ItemSheet } from "./ui/ItemSheet";
 import { CartBar, CartSheet } from "./ui/Cart";
 import { SmartWaiter, useGuestSettings } from "./waiter/SmartWaiter";
+import { LoyaltyBadge } from "./ui/LoyaltyBadge";
 import { VoiceChatLink } from "@/modules/voice/guest/GuestSpeak"; // Voice & Conversations: mic → voice waiter
 import { formatMoney } from "@/lib/money";
 import { zoneFee, zoneFor } from "@/modules/delivery/geo";
@@ -373,7 +374,7 @@ function OnlineView() {
       <div className="lg:hidden">
         <CartBar onOpen={() => setCartOpen(true)} mode={mode} deliveryFee={fee} />
       </div>
-      <SmartWaiter mode="online" settings={guestSettings} offset={n ? 72 : 0} speakSlot={<VoiceChatLink />} />
+      <SmartWaiter mode="online" settings={guestSettings} offset={n ? 72 : 0} speakSlot={<VoiceChatLink />} loyaltySlot={<LoyaltyBadge svc={svc} slug={slug} />} />
       <ItemSheet item={item} onClose={() => setItem(null)} />
       <CartSheet
         open={cartOpen}

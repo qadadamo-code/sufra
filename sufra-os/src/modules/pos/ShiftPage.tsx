@@ -18,8 +18,9 @@ import { AnimatedMoney, Badge, Button, Card, CardHeader, Dialog, EmptyState, Inp
 import { MoneyKeypad } from "./components/bits";
 import { OpenShiftDialog } from "./components/OpenShiftDialog";
 import { ZReportView } from "./components/ZReportView";
+import { TipPoolCard } from "./components/TipPoolCard";
 import { ReasonPicker } from "./components/LineSheet";
-import { buildZ, driverFeesOf, looseReceipts, cashMove, closeShift, setDeviceCode, withDriverFees, zToUnits, type ZReportU } from "./sale";
+import { buildZ, driverFeesOf, looseReceipts, cashMove, closeShift, setDeviceCode, withDriverFees, withTill, zToUnits, type ZReportU } from "./sale";
 import { methodsOf } from "@/modules/cc/finance/delivery";
 import { useShift, useStaffNames } from "./usePos";
 import { ShiftBranch } from "./components/ShiftBranch";
@@ -189,7 +190,7 @@ export default function ShiftPage() {
     if (!shift) return null;
     try {
       const detail = zDetail(receipts, rcOrders, zChannelOf(posSettings), openPairs);
-      return withDriverFees({ ...zToUnits(buildZ(shift, receipts, moves, null)), detail }, driverFeesOf(receipts, feeOrders, methodsOf((finSettings?.data ?? {}) as never)));
+      return withTill(withDriverFees({ ...zToUnits(buildZ(shift, receipts, moves, null)), detail }, driverFeesOf(receipts, feeOrders, methodsOf((finSettings?.data ?? {}) as never))), receipts);
     } catch (e) {
       return { error: String((e as Error).message) } as const;
     }
@@ -405,6 +406,7 @@ export default function ShiftPage() {
                 </div>
               </dl>
             </Card> : null}
+            {seeSales ? <TipPoolCard shift={shift} tips={xr.tips} /> : null}
           </div>
         </>
       ) : shift && x && "error" in x ? (

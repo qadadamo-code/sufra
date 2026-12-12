@@ -20,6 +20,9 @@ import { canRate, RATING_TAGS, summarize } from "./ratings";
 import { isOpen, REASON_LABEL, sameRef } from "./disputes";
 import { confirmReceipt, openDispute, partnerByRef, rateTxn } from "./service";
 import { useActor, useNow, useRun } from "./hooks";
+import { usePartnersSync } from "./sync";
+import { EvidenceBox } from "./EvidenceBox";
+import { SyncGate } from "./ui";
 import { Countdown, EscrowBadge, fmtDateTime, KV, Pill, ProgressRow, StatusBadge, TierBadge, useMoney } from "./ui";
 
 const REASONS: DisputeReason[] = ["missing", "short_qty", "quality", "damaged", "late", "wrong_item", "price", "other"];
@@ -28,6 +31,7 @@ export default function TrustPage() {
   const { L, loc, lang } = useT();
   const session = useSession();
   const rid = session.restaurant?.id ?? "";
+  const sync = usePartnersSync();
   const s = usePartnersState((x) => x);
   const nowIso = useNow();
   const money = useMoney();
@@ -47,6 +51,7 @@ export default function TrustPage() {
   const [tags, setTags] = useState<string[]>([]);
   const [comment, setComment] = useState("");
 
+  if (sync.cloud && !sync.ready) return <SyncGate sync={sync} />;
   if (!me) {
     return (
       <div className="grid gap-5">
@@ -125,6 +130,7 @@ export default function TrustPage() {
               <b className="num">{d.code}</b> <Badge size="sm" tone={isOpen(d) ? "warn" : "neutral"}>{d.status}</Badge> {loc(REASON_LABEL[d.reason])} <span className="num">{money(d.claimed)}</span>
               {d.status === "open" ? <Countdown deadline={d.respondBy} now={nowIso} /> : null}
               {d.decision ? <span className="text-muted">→ {money(d.decision.award)} · {d.decision.note}</span> : null}
+              {isOpen(d) ? <div className="basis-full"><EvidenceBox d={d} by={actor} /></div> : null}
             </li>
           ))}
         </ul>

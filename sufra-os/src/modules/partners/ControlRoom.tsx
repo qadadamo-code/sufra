@@ -22,7 +22,8 @@ import { remaining } from "./escrow";
 import { isOpen } from "./disputes";
 import { viewUrl } from "./docs";
 import { useActor, useNow, useRun } from "./hooks";
-import { Countdown, Empty, fmtDateTime, KindBadge, KV, Pill, RiskPill, ScorePill, StatusBadge, useMoney } from "./ui";
+import { usePartnersSync } from "./sync";
+import { Countdown, Empty, fmtDateTime, KindBadge, KV, Pill, RiskPill, ScorePill, StatusBadge, SyncGate, useMoney } from "./ui";
 import { useRepo } from "@/data/hooks";
 
 const Directory = lazy(() => import("./admin/Directory"));
@@ -39,6 +40,7 @@ export default function ControlRoom() {
   const { L } = useT();
   const [sp, setSp] = useSearchParams();
   const tab = (TABS.includes(sp.get("tab") as Tab) ? sp.get("tab") : "overview") as Tab;
+  const sync = usePartnersSync();
   const s = usePartnersState((x) => x);
   const nowIso = useNow();
   const q = useMemo(() => queueHealth(s.applications, s.policy, nowIso), [s.applications, s.policy, nowIso]);
@@ -63,6 +65,8 @@ export default function ControlRoom() {
           { value: "audit", label: L("السجل", "Audit"), icon: <History /> },
         ]}
       />
+      {sync.error || (sync.cloud && !sync.ready) ? <SyncGate sync={sync} /> : null}
+      {sync.cloud && !sync.ready ? null : (
       <Suspense fallback={<div className="h-40 animate-pulse rounded-2xl bg-surface-2" />}>
         {tab === "overview" ? <Overview onGo={setTab} /> : null}
         {tab === "queue" ? <Queue /> : null}
@@ -73,6 +77,7 @@ export default function ControlRoom() {
         {tab === "policy" ? <PolicyTab /> : null}
         {tab === "audit" ? <AuditTab /> : null}
       </Suspense>
+      )}
     </div>
   );
 }

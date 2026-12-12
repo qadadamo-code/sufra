@@ -38,7 +38,7 @@ export default function MoneyPage({ v }: { v: LgxView }) {
     { key: "type", header: L("النوع", "Type"), cell: (e) => <Badge size="sm" tone={edata(e).type.startsWith("penalty") || ["damage", "temperature", "loss", "no_show"].includes(edata(e).type) ? "danger" : edata(e).type === "commission" ? "brass" : "neutral"}>{loc(ENTRY_LABEL[edata(e).type])}</Badge> },
     { key: "who", header: L("من → إلى", "From → to"), cell: (e) => { const x = edata(e); return <span className="block max-w-[340px] truncate">{x.from.name ?? loc(PARTY_LABEL[x.from.kind])} → {x.to.name ?? loc(PARTY_LABEL[x.to.kind])}</span>; } },
     { key: "memo", header: L("البيان", "Memo"), cell: (e) => <span className="block max-w-[260px] truncate text-muted">{loc(edata(e).memo)}</span>, hideBelow: "lg" },
-    { key: "at", header: L("التاريخ", "Date"), cell: (e) => <span className="num">{time(e.createdAt)}</span>, hideBelow: "md" },
+    { key: "at", header: L("التاريخ", "Date"), cell: (e) => <span className="tabular-nums">{time(e.createdAt)}</span>, hideBelow: "md" },
     { key: "amt", header: L("المبلغ", "Amount"), cell: (e) => { const sign = main ? (edata(e).to.id === main.p.id ? 1 : edata(e).from.id === main.p.id ? -1 : 0) : 0; return <span className={`num font-semibold ${sign > 0 ? "text-ok" : sign < 0 ? "text-danger" : ""}`}>{sign < 0 ? "−" : sign > 0 ? "+" : ""}{money(e.amount)}</span>; }, align: "end" },
     { key: "st", header: L("كشف", "Statement"), cell: (e) => ((edata(e) as EntryData).statementId ? <Badge size="sm" tone="ok">{L("في كشف", "On statement")}</Badge> : null), hideBelow: "lg" },
   ];
@@ -117,7 +117,7 @@ function CodCard({ rows, v, onRemit }: { rows: CodRow[]; v: LgxView; onRemit: (r
             <span className="num font-semibold">{r.code}</span>
             <span>{r.supplierName}</span>
             <span className="text-muted">{r.carrierId && v.carrierById.get(r.carrierId) ? loc(cdata(v.carrierById.get(r.carrierId)!).name) : ""}</span>
-            <span className="num text-muted">{time(r.collectedAt)}</span>
+            <span className="tabular-nums text-muted">{time(r.collectedAt)}</span>
             <span className="num ms-auto font-semibold">{money(r.amount)}</span>
             {r.remitted ? <Badge size="sm" tone="ok">{L("اتورد", "Remitted")}</Badge> : r.overdue ? <Badge size="sm" tone="danger">{L(`متأخر ${r.daysOut} يوم`, `${r.daysOut} days overdue`)}</Badge> : <Badge size="sm" tone="warn">{L("مع الشركة", "With carrier")}</Badge>}
             {!r.remitted && (v.perspective === "platform" || v.perspective === "carrier") ? <Button size="sm" variant="ghost" onClick={() => onRemit(r)}>{L("اتورد", "Mark remitted")}</Button> : null}

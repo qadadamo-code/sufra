@@ -53,7 +53,7 @@ export default function DriverApp({ v }: { v: LgxView }) {
                   <div className="flex items-center justify-between gap-2"><span className="num text-[17px] font-bold">{s.code}</span><StatusBadge status={s.status} size="sm" /></div>
                   <div className="mt-1 text-[15px]"><Package className="me-1 inline size-4 text-muted" />{d.pickup.name}</div>
                   <div className="text-[15px]"><MapPin className="me-1 inline size-4 text-primary" />{d.dropoff.name}</div>
-                  <div className="num mt-1 flex items-center gap-2 text-[13px] text-muted">{L("التسليم", "Deliver")} {hm(d.window.from)}–{hm(d.window.to)}{isChilled(d) ? <Badge size="sm" tone="info" icon={<Snowflake />}>{L("مبرد", "Chilled")}</Badge> : null}{isOffice && d.driver ? ` · ${d.driver.name}` : ""}</div>
+                  <div className="mt-1 flex items-center gap-2 text-[13px] tabular-nums text-muted">{L("التسليم", "Deliver")} {hm(d.window.from)}–{hm(d.window.to)}{isChilled(d) ? <Badge size="sm" tone="info" icon={<Snowflake />}>{L("مبرد", "Chilled")}</Badge> : null}{isOffice && d.driver ? ` · ${d.driver.name}` : ""}</div>
                 </Card>
               </li>
             );
@@ -108,7 +108,7 @@ function Job({ v, s }: { v: LgxView; s: LgxDoc }) {
         <div className="flex items-center justify-between gap-2"><span className="num text-[20px] font-bold">{s.code}</span><StatusBadge status={s.status} /></div>
         <div className="mt-2 text-[15px] font-semibold">{["assigned", "at_pickup"].includes(s.status) ? L("روح استلم من", "Pick up at") : L("سلّم في", "Deliver to")}: {target.name}</div>
         <div className="text-[14px] text-muted">{target.address}</div>
-        <div className="num mt-1 text-[13px] text-muted">{["assigned", "at_pickup"].includes(s.status) ? `${hm(d.pickupWindow.from)}–${hm(d.pickupWindow.to)}` : `${hm(d.window.from)}–${hm(d.window.to)}`}{d.cod ? ` · ${L("حصّل", "Collect")} ${money(d.cod.amount)}` : ""}</div>
+        <div className="mt-1 text-[13px] tabular-nums text-muted">{["assigned", "at_pickup"].includes(s.status) ? `${hm(d.pickupWindow.from)}–${hm(d.pickupWindow.to)}` : `${hm(d.window.from)}–${hm(d.window.to)}`}{d.cod ? ` · ${L("حصّل", "Collect")} ${money(d.cod.amount)}` : ""}</div>
         <div className="mt-3 grid grid-cols-2 gap-2">
           <a href={navUrl(target)} target="_blank" rel="noopener" className="inline-flex h-12 items-center justify-center gap-2 rounded-xl bg-primary font-semibold text-white"><Navigation className="size-5" />{L("الخريطة", "Navigate")}</a>
           <a href={`tel:${target.phone}`} className="inline-flex h-12 items-center justify-center gap-2 rounded-xl border border-line font-semibold text-ink"><Phone className="size-5" />{L("اتصل", "Call")}</a>

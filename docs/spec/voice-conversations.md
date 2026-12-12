@@ -275,8 +275,22 @@ automations, supplier notifications and number strategy.
 | Server | `api/voice-tts.ts`, `api/voice-stt.ts` → `api/_dist/voice.cjs` | |
 | DB | `supabase/migrations/0112_voice_conversations.sql`, `supabase/tests/voice_test.sql` + `voice_run.sh` | |
 
-Known gaps (next pass): the public guest page uses the restaurant's dialect default by currency, not `settings.voice`
-(settings are private; a public `guest_voice_settings(slug)` RPC is needed); guest voice sessions are not logged (anon
-cannot insert — needs a rate-limited public RPC); `notesKeepAudio` stores text only (no audio upload yet); automated
-messages are previewed and sent on tap from `/messages/automations` — a server cron that sends them unattended is not
-wired; "warm the cache for the top-10 items" (1.6) is not built.
+### Second pass — the earlier gaps, closed
+
+| Gap | Now | Where |
+| --- | --- | --- |
+| Guest pages used currency defaults | `guest_voice_settings(slug, table)`: SECURITY DEFINER, `search_path ''`, an explicit allow-list (dialect with the table's branch override, rate, pitch, voice preference, TTS provider + voice id, menu reading, accessibility defaults, chat basics). Staff settings never leave the database. Not configured / error / demo copy → currency defaults (`publicVoiceFrom`). Cached once per slug+table per page load. | `0113_voice_ops.sql`, `lib/settings.ts`, `ui/guestVoice.ts`, `GuestSpeak.tsx`, `VoiceGuestPage.tsx` |
+| Guest sessions not logged | `guest_voice_log(...)`: counts and intents only (keys `^[a-z_]{1,24}$`, ≤20, values clamped), no audio, transcript text only when the new setting `chat.guestTranscripts` (default **off**) is on. Rate limits: 20/table/hour and 300/restaurant/hour in SQL, plus 3 per 10 min per device. Anon EXECUTE registered with the security team's `rpc_exposure` list. | `0113`, `0166_voice_rpc_exposure.sql`, `lib/guestLog.ts` |
+| «Keep audio» stored text only | Private bucket `voice-notes` (`<restaurant_id>/<uuid>.<ext>`, audio types, 2 MB). Members read, managers write and delete. Playback through 10-minute signed URLs. The trigger `voice_notes_audio_guard` drops the path when `staff.notesKeepAudio` is off, when it is outside the restaurant's folder, or when a non-manager sets it, and stamps `audio_expires_at` from the new setting `staff.notesAudioRetentionDays` (1–90, default 14). Auto-delete runs in the schedule: `voice_expired_audio` → Storage API delete → `voice_clear_audio`, all service-role only. The demo copy purges in the page. | `0113`, `lib/noteAudio.ts`, `ui/noteAudio.ts`, `staff/VoiceNotesPage.tsx` |
+| Automations sent only on tap | Vercel Schedules `voice-automations` (every 15 min, path target `/api/voice-cron` with `CRON_SECRET`). Events come from `collectEvents` (shared with the page) and pass through `decide`. Each event first claims a row in `wa_automation_runs` (unique restaurant+kind+event+mode) and only then sends, so it is sent once even when runs overlap. Without WhatsApp keys, or with `?dry=1`, the run is a dry run: it logs what it would send (masked phone) as mode `dry`. Texts use the restaurant's time zone. Up to 50 sends per restaurant per run. The same run also clears transcripts past `chat.transcriptRetentionDays`. The last 30 runs are shown on `/messages/automations`. | `api/_lib/voice-jobs.ts`, `api/voice-cron.ts`, `lib/autoCore.ts`, `whatsapp/ScheduleCard.tsx`, root `vercel.json` |
+| TTS cache warm-up missing | `/api/voice-warm` (manager JWT): the staff app sends the exact lines guests hear, for the default dialect and every branch dialect. The server skips items whose text hash matches `voice_tts_manifest`, generates up to 25 per call into the private `tts-cache` bucket under the same key live requests use, and removes items that are gone. It runs 20 s after a menu item is saved (`ItemEditor`, additive) and from the «جهّز دلوقتي» button in voice settings. | `lib/warmPlan.ts`, `ui/warm.ts`, `staff/VoiceSettingsPage.tsx` |
+
+New settings: `chat.guestTranscripts` (H2), `staff.notesAudioRetentionDays` (H3). The «keep note audio» switch is now on
+the settings page.
+
+Owner setup added: `CRON_SECRET` (≥16 random chars) for the schedule.
+
+Still open:
+- The schedule uses a `path` target with `CRON_SECRET`, because `@vercel/schedules` is not installed. Next step: move to a private `function` target with `handleSchedule` and keep the schedule name.
+- Automated texts are free-form. Outside Meta's 24-hour window they need approved templates, and the run records those sends as `failed` with Meta's error.
+- The nightly schedule does not pre-warm TTS: the spoken lines are built in the app.

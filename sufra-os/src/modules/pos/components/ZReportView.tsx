@@ -151,6 +151,15 @@ export function ZReportView({ z, kind, zNumber, restaurant, cashier, lang, categ
       <h2>{L("الضريبة", "Tax")}</h2>
       <R l={L("ضريبة ق.م مستحقة", "VAT due")} v={z.vatDue} big />
       <R l={L("فروق تقريب", "Rounding")} v={z.rounding} />
+      {z.till?.cashRounding ? <R l={L("تقريب الكاش في الدرج", "Cash rounding in the drawer")} v={z.till.cashRounding} /> : null}
+      {z.till && Object.keys(z.till.byCurrency).length ? (
+        <>
+          <h2>{L("العملات الأجنبية في الدرج", "Foreign currency in the drawer")}</h2>
+          {Object.entries(z.till.byCurrency).map(([code, c]) => (
+            <T key={code} l={`${code} · ${c.count}`} v={`${c.amount.toFixed(2)} ${code} = ${formatMoney(c.egp, { lang, bare: true })}`} />
+          ))}
+        </>
+      ) : null}
       {children}
       {kind === "Z" && !title ? (
         <div style={{ marginTop: "6mm" }}>

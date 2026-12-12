@@ -8,6 +8,7 @@ import { allowedFor, consolidate, needsApproval, rankForBranch, splitToBranches,
 import { allocationProblems, allToOne, autoAllocate, bidProblem, counterSuggestion, gradeScore, meetsMinimums, rankBids, rankOf, rfqMatches, scoreBids, trustedRating, visibleBids, winProbability } from "./rfq";
 import { actionsFor, canDo, fillRate, nextStatus, OrderTransitionError, performance, progress } from "./orders";
 import { lastPaid, packsFor, priceAnomaly, priceIndex, reorderList } from "./smart";
+import { applyTrust, creditProblem, OPEN_TRUST, tierBonus, trustProblem } from "./trust";
 import { creditCheck, openCredit, splitCart } from "./cart";
 import { parseChain, pref, SETTINGS, settingsPerHeadline } from "../settings";
 
@@ -423,5 +424,36 @@ describe("zone pricing", () => {
     expect(packPrice(p, pack, 1, null, undefined, 500)).toBe(egp(95));
     expect(packPrice(p, pack, 1, null, undefined, -1000)).toBe(egp(110));
     expect(packPrice(p, pack, 1, { discountBp: 0, active: true, overrides: [{ productId: "p", packId: "k", price: egp(90) }] }, undefined, 500)).toBe(egp(90));
+  });
+});
+
+describe("Partners & Trust rules", () => {
+  const cap = { maxOrder: egp(10_000), maxOpen: 3 };
+  it("suspended suppliers drop out; tier nudges the score; probation is capped", () => {
+    const s = { id: "a", status: "verified" } as MarketSupplier;
+    expect(applyTrust([s], () => ({ ...OPEN_TRUST, canTransact: false }))[0].status).toBe("suspended");
+    expect(applyTrust([s], () => OPEN_TRUST)[0]).toBe(s);
+    expect(tierBonus("gold")).toBeGreaterThan(tierBonus("approved"));
+    expect(tierBonus("probation")).toBeLessThan(0);
+    expect(tierBonus(null)).toBe(0);
+    expect(trustProblem({ ...OPEN_TRUST, canTransact: false }, 1, 0, cap)).toMatch(/موقوف/);
+    expect(trustProblem({ ...OPEN_TRUST, tier: "probation" }, egp(20_000), 0, cap)).toMatch(/الحد/);
+    expect(trustProblem({ ...OPEN_TRUST, tier: "probation" }, egp(1_000), 3, cap)).toMatch(/مفتوحة/);
+    expect(trustProblem({ ...OPEN_TRUST, tier: "probation" }, egp(1_000), 2, cap)).toBeNull();
+    expect(trustProblem({ ...OPEN_TRUST, tier: "gold" }, egp(99_000), 9, cap)).toBeNull();
+  });
+  it("pay-later within the restaurant's Partners credit; unmanaged restaurants keep supplier terms", () => {
+    expect(creditProblem(null, egp(1))).toBeNull();
+    expect(creditProblem({ limit: 0, available: 0, termsDays: 0, frozen: false, managed: false }, egp(1))).toBeNull();
+    expect(creditProblem({ limit: egp(100), available: egp(50), termsDays: 7, frozen: false, managed: true }, egp(60))).toMatch(/حد الآجل/);
+    expect(creditProblem({ limit: egp(100), available: egp(50), termsDays: 7, frozen: false, managed: true }, egp(40))).toBeNull();
+    expect(creditProblem({ limit: 0, available: 0, termsDays: 0, frozen: true, managed: true }, egp(1))).toMatch(/متوقف/);
+  });
+  it("gold tier wins a tie in best overall", () => {
+    const rfq = { lines: [{ id: "l", qty: 10 }] } as MarketRfq;
+    const bid = (id: string) => ({ id, supplierId: id, status: "submitted", deliveryHours: 12, lines: [{ lineId: "l", qty: 10, price: egp(10), grade: "", brand: "", vatBp: 0 }] }) as unknown as MarketBid;
+    const sups = ["x", "y"].map((id) => ({ id, rating: { avg: 4, count: 5, quality: 4 } }) as MarketSupplier);
+    const sc = scoreBids(rfq, [bid("x"), bid("y")], sups, undefined, 10, (id) => (id === "y" ? "gold" : null));
+    expect(rankBids(sc, "best")[0].bid.supplierId).toBe("y");
   });
 });

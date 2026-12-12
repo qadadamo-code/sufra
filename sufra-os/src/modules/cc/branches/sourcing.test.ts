@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 import type { SourceNode, TransferDoc } from "@/data/branchTypes";
 import { major } from "@/lib/money";
-import { approversFor, budgetCheck, canMoveTransfer, etaDay, moveTransfer, nearestBranch, nextApprover, nextTransferNumber, rankSources, sourceFor, toStockLines, transferIdeas, transferUnitPrice, transferValue, variances } from "./sourcing";
+import { approversFor, budgetCheck, canMoveTransfer, etaDay, planTransfer, moveTransfer, nearestBranch, nextApprover, nextTransferNumber, rankSources, sourceFor, toStockLines, transferIdeas, transferUnitPrice, transferValue, variances } from "./sourcing";
 import { DEFAULT_SETTINGS, mergeSettings } from "./settings";
+import { transferHtml } from "./transferPrint";
 
 const S = DEFAULT_SETTINGS;
 const node = (id: string, kind: SourceNode["kind"], lat: number, lng: number, extra: Partial<SourceNode> = {}): SourceNode => ({ id, kind, name: id, branchId: null, supplierId: null, geo: { lat, lng }, categories: [], radiusKm: 100, leadHours: 12, cutoff: "16:00", days: [], minOrder: 0, active: true, ...extra });
@@ -110,5 +111,47 @@ describe("transfer suggestions", () => {
     expect(ideas).toHaveLength(1);
     expect(ideas[0]).toMatchObject({ fromBranchId: "zam", toBranchId: "alex", qty: 80 });
     expect(ideas[0].coverAfter).toBeGreaterThan(ideas[0].coverBefore);
+  });
+});
+
+describe("new transfer form", () => {
+  const base = { existingNumbers: ["TR-0001", "TR-0007"], chains: [{ branchId: null, kind: "transfer" as const, tiers: [{ above: 0, role: "manager" }, { above: major(5000), role: "admin" }] }], budgets: [{ branchId: "b", month: "2026-12", category: "*", amount: major(10000), spent: major(9000) }], month: "2026-12", by: "m1", at: "2026-12-12T10:00:00Z" };
+  const line = (itemId: string, qty: number, cost = major(10), extra = {}) => ({ itemId, name: itemId, unit: "كجم", qty, cost, ...extra });
+  it("numbers, prices, merges duplicate lines and builds the chain", () => {
+    const p = planTransfer({ fromBranchId: "a", toBranchId: "b", reason: " نقص ", needBy: "2026-12-14", lines: [line("rice", 10), line("rice", 5), line("oil", 2, major(50))] }, base, S);
+    expect(p.doc.number).toBe("TR-0008");
+    expect(p.doc.lines.map((l) => [l.itemId, l.qty])).toEqual([["rice", 15], ["oil", 2]]);
+    expect(p.value).toBe(major(250));
+    expect(p.doc.reason).toBe("نقص");
+    expect(p.doc.status).toBe("requested");
+    expect(p.doc.history[0]).toMatchObject({ action: "requested", by: "m1" });
+    expect(p.approvers).toEqual(["manager"]);
+    expect(p.problems).toEqual([]);
+    const big = planTransfer({ fromBranchId: "a", toBranchId: "c", reason: "", needBy: null, lines: [line("beef", 100, major(80))] }, base, S);
+    expect(big.approvers).toEqual(["manager", "admin"]);
+    expect(big.needsHq).toBe(big.value > S.sourcing.transferApprovalAbove);
+  });
+  it("cost plus markup when the settings say so", () => {
+    const s = mergeSettings({ sourcing: { ...S.sourcing, transferPricing: "cost_plus", transferMarkupBp: 1000 } });
+    expect(planTransfer({ fromBranchId: "a", toBranchId: "c", reason: "", needBy: null, lines: [line("rice", 1, major(100))] }, base, s).doc.lines[0].unitCost).toBe(major(110));
+  });
+  it("refuses bad forms and warns on stock and budget", () => {
+    expect(planTransfer({ fromBranchId: "a", toBranchId: "a", reason: "", needBy: null, lines: [] }, base, S).problems.map((x) => x.en)).toEqual(["From and to are the same branch", "Add at least one line"]);
+    expect(planTransfer({ fromBranchId: "a", toBranchId: "c", reason: "", needBy: null, lines: [line("rice", 0)] }, base, S).problems).toHaveLength(1);
+    const w = planTransfer({ fromBranchId: "a", toBranchId: "b", reason: "", needBy: null, lines: [line("rice", 80, major(10), { onHand: 50 })] }, base, S);
+    expect(w.warnings.map((x) => x.en)).toEqual(["rice: asking 80, the branch holds 50", "Receiving budget reaches 98%"]);
+    const hard = mergeSettings({ sourcing: { ...S.sourcing, budgetHardStop: true } });
+    expect(planTransfer({ fromBranchId: "a", toBranchId: "b", reason: "", needBy: null, lines: [line("rice", 200)] }, base, hard).budget.blocked).toBe(true);
+    expect(planTransfer({ fromBranchId: "a", toBranchId: "b", reason: "", needBy: null, lines: [line("rice", 1)] }, { ...base, status: "draft" }, S).doc.status).toBe("draft");
+  });
+  it("prints a full transfer document, escaped", () => {
+    const p = planTransfer({ fromBranchId: "a", toBranchId: "b", reason: "<script>x</script>", needBy: null, lines: [line("rice", 3)] }, base, S);
+    const html = transferHtml(p.doc, { company: "سُفرة", branchName: (id) => `فرع ${id}`, money: (u) => String(u / 100000), approvers: ["مدير الفرع"], needsHq: true, statusLabel: (s) => s, who: () => "مدير", printedAt: "2026-12-12" });
+    expect(html).toContain("TR-0008");
+    expect(html).toContain("فرع a");
+    expect(html).toContain("مدير الفرع ثم الإدارة");
+    expect(html).toContain("المستلِم");
+    expect(html).not.toContain("<script>x");
+    expect(html).toContain("&lt;script&gt;");
   });
 });

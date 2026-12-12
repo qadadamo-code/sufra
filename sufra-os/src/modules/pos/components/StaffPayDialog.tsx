@@ -17,11 +17,14 @@ import { limitLeft, mealLeft, staffPrice, STATUS_LABEL, type BuyProfile } from "
 import { answerRequest, askEmployee, cancelRequest, markUsed, usedOf } from "@/modules/cc/staffbuy/ops";
 import { setBillDiscount } from "../ops";
 import { takePayment } from "../sale";
+import { useApproval } from "@/auth/approval";
+import { useProfile } from "@/modules/onboarding/useProfile";
+import { staffMealCheck } from "../tillRules";
 
 export const STAFF_REASON = "موظف";
 export const isStaffDiscount = (c: Pick<Check, "discountReason"> | null) => !!c?.discountReason?.startsWith(STAFF_REASON);
 
-export function StaffPayDialog({ open, onClose, check, items, menu, buyer, part = null, onPaid }: {
+export function StaffPayDialog({ open, onClose, check, items, menu, buyer, part = null, onPaid, shiftFrom = null }: {
   open: boolean;
   onClose: () => void;
   check: Check | null;
@@ -31,6 +34,8 @@ export function StaffPayDialog({ open, onClose, check, items, menu, buyer, part 
   /** جزء من الفاتورة على حسابه والباقي بطريقة تانية; null = all that is left */
   part?: Units | null;
   onPaid: () => Promise<void> | void;
+  /** بداية الوردية المفتوحة: حد الوردية لوجبات الموظفين */
+  shiftFrom?: string | null;
 }) {
   const db = useDb();
   const repo = useRepo();
@@ -69,7 +74,23 @@ export function StaffPayDialog({ open, onClose, check, items, menu, buyer, part 
   // what goes on his account now: the part the cashier typed, at most what is left of the bill
   const due = check ? Math.max(0, check.total - check.paid) : 0;
   const charge = part && part > 0 ? Math.min(part, due) : due;
-  const overLimit = price && left != null && charge > left;
+  // حدود المطعم لوجبات ومشتريات الموظف (وردية / يوم / شهر) فوق حده الشخصي؛ التجاوز بموافقة مدير لو الإعداد بيسمح
+  const profile = useProfile();
+  const approve = useApproval();
+  const [overOk, setOverOk] = useState<string | null>(null);
+  useEffect(() => setOverOk(null), [open, buyer?.memberId, charge]);
+  const sum = (rows: StaffRequest[]) => rows.reduce((a, r) => a + r.amount, 0) as Units;
+  const meals = profile.pos.staffMeals;
+  const limits = used ? staffMealCheck(meals.on ? meals : { ...meals, perShiftLimit: 0, perDayLimit: 0, monthlyLimit: 0, overLimit: "block" }, { shift: sum(shiftFrom ? used.today.filter((r) => r.createdAt >= shiftFrom) : used.today), day: sum(used.today), month: sum(used.month) }, charge as Units, left) : null;
+  const overLimit = !!price && !!limits && !limits.ok && !overOk;
+  const LIMIT_AR = { shift: "حد الوردية", day: "الحد اليومي", month: "حد الشهر للمطعم", personal: "حده الشهري" } as const;
+  const askOver = async () => {
+    if (!limits || !buyer || !check) return;
+    const who = await approve({ kind: "comp" }, `تجاوز حد وجبات الموظف: ${buyer.profile.name}`, undefined, limits.over.map((o) => `${LIMIT_AR[o.limit]} +${egp(o.by)}`).join(" · "));
+    if (!who) return;
+    setOverOk(who.id);
+    void db.audit("staffmeal.over_limit", "checks", check.id, { memberId: buyer.memberId, charge, over: limits.over }, who.id).catch(() => undefined);
+  };
 
   /** the staff price becomes the bill's discount (the reason starts with «موظف») */
   const setDiscount = async (on: boolean) => {
@@ -186,7 +207,12 @@ export function StaffPayDialog({ open, onClose, check, items, menu, buyer, part 
             <div className="flex justify-between border-t border-line pt-1 text-[18px] font-bold"><dt>على حسابه</dt><dd className="num">{egp(req?.amount ?? charge)}</dd></div>
             {left != null ? <div className="flex justify-between text-[13px]"><dt className="text-muted">فاضل من حده الشهري</dt><dd className="num">{egp(left)}</dd></div> : null}
           </dl>
-          {overLimit ? <p className="rounded-xl bg-danger-soft px-3 py-2 text-[13.5px] font-semibold text-danger">الفاتورة أكبر من الفاضل من حده الشهري. يدفع الفرق كاش الأول أو يشيل أصناف.</p> : null}
+          {overLimit && limits ? (
+            <div className="grid gap-2 rounded-xl bg-danger-soft px-3 py-2 text-[13.5px] font-semibold text-danger">
+              <p>فوق الحد: {limits.over.map((o) => `${LIMIT_AR[o.limit]} بـ ${egp(o.by)}`).join("، ")}. {limits.needsApproval ? "محتاج موافقة مدير، أو يدفع الفرق بطريقة تانية." : "يدفع الفرق بطريقة تانية الأول أو يشيل أصناف."}</p>
+              {limits.needsApproval ? <Button size="sm" variant="secondary" onClick={() => void askOver()}>موافقة المدير على التجاوز</Button> : null}
+            </div>
+          ) : overOk ? <p className="rounded-xl bg-ok-soft px-3 py-2 text-[13px] font-semibold text-ok">التجاوز متوافق عليه من المدير</p> : null}
           {completing ? (
             <p className="flex items-center gap-2 rounded-xl bg-ok-soft px-3 py-3 text-[14px] font-semibold text-ok"><Hourglass className="size-5 animate-pulse" /> {buyer.profile.name} وافق، جاري تقفيل الطلب والطباعة…</p>
           ) : waiting && ringFrom ? (

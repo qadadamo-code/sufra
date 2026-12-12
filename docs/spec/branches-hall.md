@@ -278,6 +278,64 @@ reserved 15, free 0, blocked 0} · `hall.autoDirtyOnPaid` true · `hall.waitlist
 | X7 Balanced sections | `balanceSections` | Hall sections |
 | X8 Nearest source / branch | `rankSources`, `nearestBranch` | Sourcing, call centre / delivery (API) |
 
+## Y. Settings that act (phase 2)
+
+Every setting below used to be stored without changing behaviour. Each one now drives behaviour, and each is covered by tests.
+
+| Setting | What it does now | Code | Tests |
+| --- | --- | --- | --- |
+| `org.ramadanAuto` | With Ramadan hours on and no typed dates, the Umm al-Qura Hijri calendar (Intl `islamic-umalqura`, month 9) switches a branch to its Ramadan hours. Typed dates still win. New branches start with Ramadan hours on. The profile has a «املا تواريخ رمضان الجاي» button. | `org.ts` `hijriMonth`, `isRamadanDay`, `ramadanRange`, `inRamadan`, `hoursFor(…, auto)`, `isOpenAt(…, auto)` | `org.test.ts` |
+| `org.branchCodePrefix` | Every branch profile gets a code under the prefix (`BR-03`). It uses the store number when that is free, otherwise the next free code. Older profiles get one when they are opened. The code is editable and shown on the org tree, and duplicates are flagged. | `org.ts` `branchCodeFor`, `defaultProfile(…, existingCodes)` | `org.test.ts` |
+| `rules.overrideNeedsApproval` | A branch change saved by anyone below HQ becomes a request: a `rules` row with status `pending`, the changed keys and the requester. The rule book ignores it until HQ approves. HQ sees «طلبات تعديل من الفروع» with before → after values and approves or rejects. The nav shows a badge. The database enforces this too: migration `0116_branch_rules_approval.sql` adds a trigger that refuses a live branch layer from a non-owner/admin while the setting is on. | `governance.ts` `needsApproval`, `changedKeys`, `applyRequest`; `RulesTab` `RequestsPanel`; `useRequestsBadge` | `governance.test.ts`, `branch_docs_test.sql` |
+| `rules.notifyOnOverride` | The HQ tower lists branch rule changes from the last 24 h (which branch, which rules). Pending requests are always listed first. | `governance.ts` `overrideNotices`; HQ «تعديلات الفروع على القواعد» | `governance.test.ts` |
+| `rules.keepHistoryDays` | Operational rows older than the limit can be deleted from HQ «سجل قديم». These are day stats, tower snapshots, table-state marks, finished waitlist entries and decided rule requests. Transfers, loans and policies are never deleted. | `governance.ts` `prunable` | `governance.test.ts` |
+| `hall.seatPreferSection` | When on, the requested waiter's own tables score +25, a joined pair inside one section is preferred, and a pair across sections loses 12. When off, the requested waiter follows the guest to the best table. A waitlist entry can name a waiter. | `hall.ts` `seatSuggestions`; `WaitlistEntry.waiterId` | `hall.test.ts` |
+| `hq.refreshSec` | The tower recomputes its time-based figures and re-reads its rows on this beat, and only while the tab is visible. The rows also stream in live between beats. | `HqPage` | — |
+
+### HQ live figures from the real rows
+
+`live.ts` `deriveLive` builds each branch's board from the following rows:
+
+| Figure | Rows |
+| --- | --- |
+| Sales and discounts | Checks paid today |
+| Covers | Checks opened or paid today |
+| Orders | Orders today, excluding voids |
+| Kitchen | Late fired lines past `hq.kitchenLateMin`, and the average fire → ready time |
+| Voids | Voided lines today |
+| Open tables | Seated, ordered and bill tables, out of all non-blocked tables |
+| Cash | Open till floats, plus cash taken since the first opened, plus paid-in, minus paid-out |
+| Staff planned | Roster shifts on now, including overnight shifts |
+| Staff on shift | Members whose last punch today is not an `out` |
+| Waiting | The waitlist |
+
+`liveBoard` uses these figures for any branch with POS activity. A branch with no activity keeps its newest snapshot `live` doc, shown with the badge «آخر لقطة». Tested in `live.test.ts`.
+
+### New transfer
+
+The «تحويل جديد» sheet in Sourcing has these fields and checks:
+
+- From and to branch, including central kitchens.
+- Item lines from the stores catalogue (`stockItems`), or from the stock snapshots. Each line shows what the sending branch holds from `stockLevels`.
+- Quantities, reason and need-by date.
+- The approval chain (`approversFor`) and the HQ limit.
+- The receiving branch's budget this month (`budgetCheck`).
+- Problems that block the save and warnings that do not.
+
+The transfer can be saved as a draft or sent as a request.
+
+`sourcing.ts` `planTransfer` prices each line at cost or cost plus markup, merges duplicate lines and numbers the document (`TR-0008`). `transferPrint.ts` `transferHtml` produces a printable A4 RTL document with the lines, the approval chain, signature boxes and the history. It is used from the new-transfer sheet and from every transfer. Tested in `sourcing.test.ts`.
+
+### Hall editor: align and distribute
+
+The «تصميم الصالة» view draws the zone plan. Managers pick tables on it, then use these actions:
+
+- Align on the right, left, top or bottom edge, or on the horizontal or vertical centre (needs 2 tables).
+- Distribute evenly across or down (needs 3 tables).
+- Undo the last step.
+
+Each change writes `tables.x/y` and an audit row. The pure `align` and `distribute` functions are tested in `hall.test.ts`.
+
 ## Counts
 
 | Headline | Capabilities | Settings |

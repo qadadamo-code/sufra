@@ -8,6 +8,7 @@ import type { Units } from "@/lib/money";
 import { Button, Input, Money, useReduced, useToast } from "@/ui";
 import { Mark } from "@/shell/Logo";
 import { normalizePhone, type GuestService } from "../api/service";
+import { saveClub } from "../club";
 
 export interface ReceiptData {
   restaurant: Localized;
@@ -175,6 +176,7 @@ export function LoyaltyCard({ svc, slug, checkId, defaultName = "", defaultPhone
     try {
       const r = await svc.joinLoyalty(slug, { name, phone, checkId });
       setPoints(r.points);
+      saveClub(slug, r.points); // the waiter panel's club badge (LoyaltyBadge)
       // explicit opt-in for WhatsApp points/offers (marketing needs it); 0007_messaging.sql
       if (waOptIn) void svc.recordConsent(slug, { phone, name, source: "qr_loyalty", granted: true, wording: L(CLUB_WORDING.ar, CLUB_WORDING.en) }).catch(() => undefined);
     } catch {

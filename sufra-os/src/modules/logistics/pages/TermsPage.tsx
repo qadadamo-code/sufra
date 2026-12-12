@@ -109,7 +109,7 @@ function TermsView({ v, t, versions, onVersion }: { v: LgxView; t: LgxDoc; versi
         </div>
         <div className="rounded-xl border border-line p-3">
           <h3 className="mb-1 font-semibold text-ink">{L("الموافقات على النسخة دي", "Acceptances of this version")} <span className="num text-muted">({accepted.length})</span></h3>
-          <ul className="max-h-40 space-y-0.5 overflow-y-auto text-[13px]">{accepted.map((a) => { const y = a.data as unknown as AcceptanceData; return <li key={a.id} className="flex flex-wrap justify-between gap-2"><span>{loc(PARTY_LABEL[y.party.kind])}: {y.party.name} · {y.by.name}</span><span className="num text-muted">{y.method === "signature" ? "✍︎" : "☑︎"} {time(y.at)} · {y.textHash.slice(0, 8)}</span></li>; })}</ul>
+          <ul className="max-h-40 space-y-0.5 overflow-y-auto text-[13px]">{accepted.map((a) => { const y = a.data as unknown as AcceptanceData; return <li key={a.id} className="flex flex-wrap justify-between gap-2"><span>{loc(PARTY_LABEL[y.party.kind])}: {y.party.name} · {y.by.name}</span><span className="tabular-nums text-muted">{y.method === "signature" ? "✍︎" : "☑︎"} {time(y.at)} · {y.textHash.slice(0, 8)}</span></li>; })}</ul>
           {me && t.status === "published" && x.requiredFrom.includes(me.kind) ? (
             mine ? <p className="mt-2 text-[13px] text-ok">{L("وافقت على النسخة دي.", "You accepted this version.")}</p> : (
               <div className="mt-3 space-y-2">
@@ -223,7 +223,7 @@ function Disputes({ v }: { v: LgxView }) {
                   <div className="font-semibold">{e.kind} · {e.by}</div>
                   {e.note ? <div>{e.note}</div> : null}
                   {e.kind === "temperature_log" && e.values ? <TempChart temps={e.values.map((y) => ({ at: y.at, c: Number(y.v), by: "" }))} limit={5} /> : null}
-                  {e.kind === "gps_trail" && e.values ? <div className="num text-muted">{e.values.length} {L("نقطة GPS", "GPS points")}</div> : null}
+                  {e.kind === "gps_trail" && e.values ? <div className="tabular-nums text-muted">{e.values.length} {L("نقطة GPS", "GPS points")}</div> : null}
                 </div>
               ))}
             </div>

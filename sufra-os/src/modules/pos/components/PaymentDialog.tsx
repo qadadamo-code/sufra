@@ -16,6 +16,8 @@ import { activePayMethods, onChannel, tenderOf } from "@/modules/cc/finance/payM
 import { useSession } from "@/auth/session";
 import { onInBranch } from "@/data/channels";
 import { normalizeGiftCode, usable } from "@/lib/promo/giftcards";
+import { useProfile } from "@/modules/onboarding/useProfile";
+import { cashRound, fxNeeded, fxTender, roundingStepFor } from "../tillRules";
 
 const ICON: Record<PaymentMethod, typeof Banknote> = { cash: Banknote, card: CreditCard, wallet: Smartphone, instapay: QrCode, online: Link2, gift_card: Gift, employee: UserRound, customer: UserRound };
 
@@ -28,6 +30,12 @@ export interface TenderInput {
   splitLabel: string | null;
   /** طريقة الدفع المعرفة في الحسابات > المبيعات > طرق الدفع */
   payMethodId?: string | null;
+  /** تقريب الكاش: المدفوع − المستحق (ملف المطعم > الكاشير > التقريب) */
+  rounding?: Units;
+  /** كاش بعملة أجنبية: tendered = قيمتها بالجنيه، والباقي بالجنيه */
+  currency?: string | null;
+  fxAmount?: number | null;
+  fxRate?: number | null;
 }
 
 /** a tender on the dialog: a payment method defined in الحسابات (each with its till / bank), else the plain ones */
@@ -101,19 +109,51 @@ export function PaymentDialog({ open, onClose, check, payments, shares, tipsEnab
   useEffect(() => setTip(0), [method]);
 
   const isCash = method === "cash";
+  // تقريب الكاش وعملات أجنبية (ملف المطعم)
+  const profile = useProfile();
+  const rd = useMemo(() => cashRound(due, roundingStepFor(profile.pos, "cash"), profile.pos.roundingMode), [due, profile.pos]);
+  const currencies = profile.pos.multiCurrency.on ? profile.pos.multiCurrency.currencies.filter((c) => c.rate > 0) : [];
+  const [cur, setCur] = useState("");
+  const [fxAmt, setFxAmt] = useState("");
+  useEffect(() => {
+    if (!open) return;
+    setCur("");
+    setFxAmt("");
+  }, [open]);
+  const fx = isCash && cur ? currencies.find((c) => c.code === cur) ?? null : null;
+  const fxVal = useMemo(() => {
+    if (!fx || !(Number(fxAmt) > 0)) return null;
+    try {
+      return fxTender(due, Number(fxAmt), fx);
+    } catch {
+      return null;
+    }
+  }, [fx, fxAmt, due]);
+  // the tender closes the check once the guest hands the rounded amount
+  const rounded = isCash && !fx && rd.rounding !== 0 && toPiastre(amount) >= rd.pay;
+  useEffect(() => {
+    // the full due typed or pre-filled: what the guest actually hands is the rounded amount
+    if (open && isCash && rd.rounding && amount === due && shareDue === due) setAmount(rd.pay);
+  }, [open, isCash, rd, due, amount, shareDue]);
   // gift card tender: the code goes in `ref`; the amount is capped at the card's balance (marketing/ops redeemGiftCard)
   const gc = useLive("giftCards", { where: { code: normalizeGiftCode(ref) } }, { enabled: method === "gift_card" && ref.trim().length >= 6 }).data[0] ?? null;
   const gcUsable = method === "gift_card" && gc ? usable(gc, due) : 0;
   const isLink = method === "online";
-  const apply = Math.min(toPiastre(amount), due);
-  const change = isCash ? changeDue(apply, amount) : 0;
-  const quick = useMemo(() => quickTenders(shareDue), [shareDue]);
-  const canTake = !busy && due > 0 && amount > 0 && (isCash || amount <= due) && method !== "online" && (method !== "gift_card" || (gcUsable > 0 && amount <= gcUsable));
+  const apply = fx ? (fxVal?.applied ?? 0) : rounded ? due : Math.min(toPiastre(amount), due);
+  const change = fx ? (fxVal?.change ?? 0) : rounded ? Math.max(0, toPiastre(amount) - rd.pay) : isCash ? changeDue(apply, amount) : 0;
+  const quickBase = isCash && rd.rounding && shareDue === due ? rd.pay : shareDue;
+  const quick = useMemo(() => quickTenders(quickBase as Units), [quickBase]);
+  const canTake = fx ? !busy && due > 0 && !!fxVal && fxVal.applied > 0 : !busy && due > 0 && amount > 0 && (isCash || amount <= due) && method !== "online" && (method !== "gift_card" || (gcUsable > 0 && amount <= gcUsable));
 
   const driverNet = isCash && delivery && delivery.mode === "daily" && delivery.party > 0 && apply >= due ? (Math.max(0, apply - delivery.party) as Units) : null;
   const take = async () => {
     if (!canTake) return;
-    await onTender({ method, amount: apply, tip: isCash ? 0 : tip, tendered: isCash ? toPiastre(amount) : null, reference: ref.trim() || null, splitLabel: shares ? shares.labels[shareIdx] : null, payMethodId: opt?.payMethodId ?? null });
+    const splitLabel = shares ? shares.labels[shareIdx] : null;
+    if (fx && fxVal) {
+      await onTender({ method: "cash", amount: fxVal.applied, tip: 0, tendered: fxVal.egp, reference: null, splitLabel, payMethodId: opt?.payMethodId ?? null, currency: fx.code, fxAmount: Number(fxAmt), fxRate: fx.rate });
+      return;
+    }
+    await onTender({ method, amount: apply, tip: isCash ? 0 : tip, tendered: isCash ? toPiastre(amount) : null, reference: ref.trim() || null, splitLabel, payMethodId: opt?.payMethodId ?? null, ...(rounded ? { rounding: rd.rounding } : {}) });
   };
   useHotkeys({ "mod+enter": take }, { enabled: open, inInputs: true });
 
@@ -216,7 +256,21 @@ export function PaymentDialog({ open, onClose, check, payments, shares, tipsEnab
             })}
           </div>
 
-          <div className={cn("flex items-end justify-between gap-3 rounded-2xl border border-line bg-surface-2 px-4 py-3", (method === "employee" || method === "customer") && "hidden")}>
+          {isCash && currencies.length ? (
+            <div className="flex flex-wrap items-center gap-2" role="radiogroup" aria-label={L("العملة", "Currency")}>
+              {[{ code: "", name: L("جنيه", "EGP") }, ...currencies].map((c) => (
+                <button key={c.code || "base"} type="button" role="radio" aria-checked={cur === c.code} onClick={() => { setCur(c.code); setFxAmt(""); }} className={cn("h-10 rounded-full border px-3.5 text-[13.5px] font-semibold", cur === c.code ? "border-primary bg-primary-soft text-primary" : "border-line bg-surface hover:bg-surface-2")}>
+                  {c.code || c.name}
+                </button>
+              ))}
+            </div>
+          ) : null}
+          {isCash && !fx && rd.rounding ? (
+            <p className="rounded-xl bg-surface-2 px-3 py-2 text-[13px] font-semibold text-muted">
+              {L("المطلوب بعد تقريب الكاش", "Due after cash rounding")} <span className="num text-ink">{formatMoney(rd.pay, { lang })}</span> ({rd.rounding > 0 ? "+" : "−"}{formatMoney(Math.abs(rd.rounding) as Units, { lang, bare: true })})
+            </p>
+          ) : null}
+          <div className={cn("flex items-end justify-between gap-3 rounded-2xl border border-line bg-surface-2 px-4 py-3", (method === "employee" || method === "customer" || fx) && "hidden")}>
             <div>
               <div className="text-[12.5px] font-semibold text-muted">{isCash ? L("العميل دفع", "Tendered") : L("المبلغ", "Amount")}</div>
               <div className="num text-[30px] font-semibold leading-tight" dir="ltr">
@@ -233,7 +287,24 @@ export function PaymentDialog({ open, onClose, check, payments, shares, tipsEnab
             ) : null}
           </div>
 
-          {isCash ? (
+          {fx ? (
+            <div className="grid gap-2 rounded-2xl border border-line bg-surface-2 p-4">
+              <div className="flex items-center justify-between text-[13px] font-semibold text-muted">
+                <span>{L("السعر", "Rate")}: 1 {fx.code} = <span className="num">{fx.rate}</span> {L("جنيه", "EGP")}</span>
+                <button type="button" className="num underline" onClick={() => setFxAmt(String(fxNeeded(due, fx)))}>{L("المطلوب", "Needed")} {fxNeeded(due, fx).toFixed(2)} {fx.code}</button>
+              </div>
+              <label className="grid gap-1 text-[12.5px] font-semibold text-muted">
+                {L(`العميل دفع (${fx.code})`, `Tendered (${fx.code})`)}
+                <input inputMode="decimal" dir="ltr" value={fxAmt} onChange={(e) => setFxAmt(e.target.value.replace(/[^0-9.]/g, ""))} className="num h-12 rounded-xl border border-line bg-surface px-3.5 text-[22px] font-semibold text-ink outline-none focus:border-primary" />
+              </label>
+              {fxVal ? (
+                <div className="flex items-center justify-between text-[13.5px] font-semibold">
+                  <span>{L("بالجنيه", "In EGP")} <span className="num">{formatMoney(fxVal.egp, { lang })}</span></span>
+                  <span className={fxVal.change ? "text-ok" : "text-faint"}>{L("الباقي بالجنيه", "Change in EGP")} <span className="num">{formatMoney(fxVal.change, { lang })}</span></span>
+                </div>
+              ) : null}
+            </div>
+          ) : isCash ? (
             <div className="flex flex-wrap gap-2">
               {quick.map((q, i) => (
                 <button key={q} type="button" onClick={() => setAmount(q)} className={cn("num h-11 rounded-xl border px-3.5 text-[15px] font-semibold", amount === q ? "border-primary bg-primary text-primary-ink" : "border-line bg-surface hover:bg-surface-2")}>
@@ -292,7 +363,7 @@ export function PaymentDialog({ open, onClose, check, payments, shares, tipsEnab
             </div>
           ) : (
           <>
-          <MoneyKeypad value={amount} onChange={setAmount} />
+          {fx ? null : <MoneyKeypad value={amount} onChange={setAmount} />}
           <Button size="xl" variant="brass" block disabled={!canTake || isLink} loading={busy} onClick={take} className={isLink ? "hidden" : undefined}>
             {due ? (
               driverNet != null ? (

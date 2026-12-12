@@ -588,6 +588,11 @@ export function runDaily(by = "system"): RunReport {
     }
     // dispute clocks
     s = { ...s, disputes: s.disputes.map((d) => { const n = tickDispute(d, at); if (n !== d) r.disputesEscalated++; return n; }) };
+    // settlements agreed in the partner portal (cloud: the partner cannot move money) → escrow + ledger now
+    for (const d of s.disputes.filter((x) => x.status === "resolved" && x.settlement !== null)) {
+      const t = s.txns.find((x) => x.id === d.txnId);
+      if (t && t.status !== "closed") s = settleDisputeMoney(s, d, by);
+    }
     // escrow releases due
     s = { ...s, escrows: s.escrows.map((e) => { const n = releaseDue(e, at); if (n !== e) r.escrowsReleased++; return n; }) };
     // ratings whose window ended are revealed

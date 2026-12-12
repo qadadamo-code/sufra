@@ -20,7 +20,9 @@ import { deliverySlots, cairoParts } from "../lib/eta";
 import { pastBranchCutoff } from "../lib/branch";
 import { pref } from "../settings";
 import { approvalFor, placeOrders } from "../ops";
-import { CATEGORIES, CATEGORY, CategoryIcon, Stepper, errText, useActor, useCart, useMarket, useMoney, type MarketData } from "../ui/shared";
+import { creditProblem } from "../lib/trust";
+import { marketPartner } from "../hooks";
+import { CATEGORIES, CATEGORY, CategoryIcon, Stepper, errText, useActor, useCart, useMarket, useMoney, type MarketData, TierBadge } from "../ui/shared";
 
 type Sort = "best" | "price" | "eta" | "rating";
 
@@ -165,7 +167,7 @@ function OffersDialog({ group, onClose, m, index, orders, anomalyPct }: { group:
             <div key={o.product.id} className="grid gap-2 rounded-2xl border border-line p-3 md:grid-cols-[1.4fr_1fr_auto] md:items-center">
               <div className="min-w-0">
                 <p className="flex flex-wrap items-center gap-1.5 font-semibold">
-                  {loc(o.supplier.name)} {o.supplier.status === "verified" ? <BadgeCheck className="size-4 text-ok" aria-label={L("موثّق", "Verified")} /> : null}
+                  {loc(o.supplier.name)} {o.supplier.status === "verified" ? <BadgeCheck className="size-4 text-ok" aria-label={L("موثّق", "Verified")} /> : null} <TierBadge supplierId={o.supplier.id} />
                   {o.preferred ? <Badge tone="brass" size="sm">{L("مفضّل للفرع", "Branch preferred")}</Badge> : null}
                   {list ? <Badge tone="ok" size="sm">{L("سعر تعاقد", "Contract price")}</Badge> : null}
                   {o.product.promo ? <Badge tone="danger" size="sm">{loc(o.product.promo.label)}</Badge> : null}
@@ -276,7 +278,10 @@ function CheckoutDialog({ open, onClose, onDone, carts, m, orders }: { open: boo
     const list = m.lists.find((l) => l.supplierId === c.supplier.id && l.active) ?? null;
     return creditCheck(c.supplier, list, openCredit(orders, c.supplier.id), c.totals.total);
   });
-  const creditOk = credit.every((x) => x.ok);
+  // Partners & Trust: pay-later also stays within the restaurant's Partners credit limit
+  const partnersCredit = pref<boolean>(m.settings?.values, "trust.partnersCredit") ? marketPartner().restaurantCredit(db.restaurantId) : null;
+  const partnersCreditProblem = creditProblem(partnersCredit, total);
+  const creditOk = credit.every((x) => x.ok) && !partnersCreditProblem;
   // a cook (no purchasing permission) requests: every order waits for a manager
   const rule = can("purchasing.manage") ? m.rule : m.rule ? { ...m.rule, spendLimit: 1 } : null;
   const approvals = carts.map((c) => approvalFor(rule, c.totals.total)).filter(Boolean).length;
@@ -317,6 +322,7 @@ function CheckoutDialog({ open, onClose, onDone, carts, m, orders }: { open: boo
             {carts.map((c, i) => <p key={c.supplier.id} className={credit[i].ok ? "text-ok" : "text-danger"}>{loc(c.supplier.name)}: {c.supplier.credit.offered ? L(`متاح ${money(credit[i].available, true)} من ${money(credit[i].limit, true)} · ${c.supplier.credit.days} يوم`, `available ${money(credit[i].available, true)} of ${money(credit[i].limit, true)} · ${c.supplier.credit.days} days`) : L("مش بيبيع آجل", "no credit")}</p>)}
           </div>
         ) : null}
+        {payment === "credit" && partnersCredit?.managed ? <p className={`rounded-xl px-3 py-2 text-[12.5px] ${partnersCreditProblem ? "bg-danger-soft" : "bg-surface-2"}`}>{L("حد الآجل المتاح من الشركاء: ", "Partners credit available: ")}<b className="num">{money(partnersCredit.available)}</b>{partnersCreditProblem ? ` — ${partnersCreditProblem}` : ""}</p> : partnersCreditProblem && payment === "credit" ? <p className="rounded-xl bg-danger-soft px-3 py-2 text-[12.5px]">{partnersCreditProblem}</p> : null}
         {payment === "online" ? <p className="rounded-xl bg-info-soft px-3 py-2 text-[12.5px]">{L("الفلوس بتتحجز عند سُفرة لحد ما تستلم (ضمان). الدفع الحقيقي محتاج إعداد من المالك: ", "Money is held by Sufra until you receive (escrow). Live payments need owner setup: ")}<code className="font-mono">PAYMOB_SECRET_KEY</code></p> : null}
         <Select label={L("التوصيل", "Delivery")} value={mode} onChange={(e) => setMode(e.target.value as MarketOrder["deliveryMode"])} options={[
           { value: "supplier", label: L("عربيات المورد", "Supplier's fleet") }, { value: "sufra", label: L("لوجستيات سُفرة", "Sufra logistics") }, { value: "pickup", label: L("هنستلم من المخزن", "We pick up") },

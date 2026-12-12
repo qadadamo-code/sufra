@@ -8,7 +8,8 @@ Out of scope here, with hooks left for the owning teams:
   `WaiterChat` / `SmartWaiter`, `reminderTimes()` in `reservations/bookingExtras.ts`, and the `wa.me` click-to-chat
   links, which need no API.
 - **Loyalty**: points, gifts and cards. Hook: the `loyaltySlot` prop on the chat, plus the existing `LoyaltyCard` on
-  the table page.
+  the table page. The slot is filled by `guest/ui/LoyaltyBadge.tsx` (B15), which reads only Loyalty's public pure exports
+  (`loyalty/tiers.progress`, `loyalty/settings.DEFAULT_SETTINGS`).
 
 ## 0. Where it lives
 
@@ -26,7 +27,10 @@ Out of scope here, with hooks left for the owning teams:
 | AI waiter: server | `api/ai-waiter.ts` → `api/_dist/waiter.cjs`, built from `api/_lib/ai-waiter.ts` (BUNDLES entry `waiter`) |
 | Booking page | `/r/:slug/book`: `src/modules/reservations/BookingPage.tsx`, `booking.ts`, `bookingExtras.ts` (+ test) |
 | Online ordering | `/r/:slug`: `OnlinePage.tsx` (existing pickup / delivery / scheduled flow + smart waiter) |
-| DB | `supabase/migrations/0125_guest_experience.sql`. Test: `supabase/tests/guest_experience_test.sql` + `guest_run.sh` |
+| DB | `supabase/migrations/0125_guest_experience.sql`, `0126_guest_deposits.sql`. Tests: `supabase/tests/guest_experience_test.sql`, `guest_deposits_test.sql` (both run by `guest_run.sh`) |
+| Guest deposit | `src/modules/reservations/deposit.ts` (+ `deposit.test.ts`, `deposit.server.test.ts`); server: `api/_lib/pay-handlers.ts` + `pay-db.ts` (additive) |
+| Waitlist desk | `/reservations/desk`: `src/modules/reservations/WaitlistDesk.tsx`, `waitlistDesk.ts` (+ test), `waitlistStore.ts` |
+| Club badge | `src/modules/guest/club.ts` (+ `club.test.ts`), `ui/LoyaltyBadge.tsx` |
 | Marketplace search | `sufra-web/src/lib/{intent,partners,searchConfig,arabic,search}.ts` and `src/pages/Explore.tsx`, `src/pages/Restaurant.tsx` |
 
 ### Conventions
@@ -274,8 +278,7 @@ Existing settings still apply: `settings.qrOrdering{enabled, requireWaiterConfir
   - Peak is judged by the **Cairo** weekday and hour.
   - The deposit is charged per guest.
   - It is refundable until `refundHours` before the booking.
-  - The page never charges the card itself: staff send a payment link, because the `deposit` kind is staff-only in
-    `pay-handlers`.
+  - Paying it online is B13.
 
 **B6 — سياسة عدم الحضور / No-show policy + double confirm**
 - **Who:** guest
@@ -332,6 +335,51 @@ Existing settings still apply: `settings.qrOrdering{enabled, requireWaiterConfir
   - Other places get "احجز بالتليفون" (Book by phone) as a `tel:` link to their real phone.
   - Places with no phone get no button.
 
+**B13 — دفع العربون أونلاين / Guest-paid deposit**
+- **Who:** guest (pays), manager (refunds)
+- **Data:**
+  - `POST /api/pay-intent {kind:"deposit", purposeRef:"booking:<uuid>"}` with **no amount**.
+  - The server takes the amount from `pay_booking_deposit_quote` (0126, service_role only), which recomputes
+    `guest_deposit_amount()` from the booking rule and writes it to `reservations.deposit`.
+  - `reservations.deposit_intent_id`, `deposit_outcome`.
+- **States:** due → redirect to gateway → paid; or due → staff link (no gateway / 501); then refund_due → refunded, or
+  forfeited
+- **Rules:**
+  - The client's amount, tip and customer fields are ignored for booking deposits.
+  - Idempotent: one open intent per booking (partial unique index `payment_intents_open_booking_deposit`). A repeat
+    call returns the open intent; a paid booking returns 409 `deposit_already_paid`; no rule → 409 `no_deposit_due`.
+  - A deposit without a booking reference stays staff-only, as before.
+  - Payment success (trigger on `payment_intents`) sets `deposit_paid` and links the intent.
+  - No-show → `forfeited`. Cancel before `refundHours` → `refund_due`, later → `forfeited`. A manager issues the refund
+    from Payments (`/api/pay-refund`); a full refund sets `refunded`.
+  - With `onlineDeposit` off, in local mode, or with no gateway configured, the done screen says the restaurant will
+    text a payment link.
+
+**B14 — مكتب الانتظار / Staff waitlist desk**
+- **Who:** host (`reservations.view` to see, `reservations.manage` to act)
+- **Data:** `reservations` rows with status `waiting` (`quoted_wait_min`, `arrived_at`, `notified_at`), and
+  `booking_waitlist` for the online list
+- **States:** waiting → notified (hold timer) → seated, or no-show; online: waiting → notified → booked / removed /
+  expired
+- **Rules:**
+  - Queue in arrival order, with waited vs quoted minutes and an over-quote flag.
+  - "Table ready" by WhatsApp (`wa.me`) or SMS (`sms:`) link; sending stamps `notified_at`. No API key needed.
+  - Seat hands off to the floor: `seatReservation` picks the tables and opens the check.
+  - No-show is highlighted once `waitlistHoldMin` has passed since the message.
+  - Analytics: waiting now, seated, left, average wait vs quote, on-time % (within quote + 5 min), online list size and
+    conversion.
+  - Online "Book" creates a confirmed reservation at the wanted date and time.
+
+**B15 — شارة النادي / Club badge in the waiter panel**
+- **Who:** guest
+- **Data:** device storage `sufra-guest.loyalty.<slug>` = `{points, at}` from `guest_join_loyalty`; tier from
+  Loyalty's `progress()` with `DEFAULT_SETTINGS.tiers`
+- **States:** not a member → join form → member (tier, points, progress to next)
+- **Rules:**
+  - Reads only Loyalty's public pure exports. Loyalty internals are not touched.
+  - Points are "as of joining on this device". A live balance needs a guest-safe balance read from the Loyalty team.
+  - When tiers are not measured in points, the badge shows points without a tier.
+
 ### 2.2 Settings (`settings.guest.booking`)
 
 | Setting | Type | Default | Scope |
@@ -342,7 +390,7 @@ Existing settings still apply: `settings.qrOrdering{enabled, requireWaiterConfir
 | leadTimeMin | int | 60 | org |
 | daysAhead | int 1–180 | 30 | org |
 | deposit | off\|large_parties\|peak\|always | large_parties | org |
-| depositMinParty | int | 8 | org |
+| depositMinParty | int | 6 | org |
 | depositPerGuest | EGP | 100 | org |
 | peakDays | weekday[] (0 = Sun) | [4,5] (Thu, Fri) | org |
 | peakFromHour | 0–23 | 19 | org |
@@ -354,11 +402,15 @@ Existing settings still apply: `settings.qrOrdering{enabled, requireWaiterConfir
 | whatsappConfirm | bool | true | org |
 | occasions | string[] | birthday, anniversary, date, business, family | org |
 | autoConfirm | bool | false | org/branch |
+| onlineDeposit | bool | true | org |
+| waitlistHoldMin | int 0–60 | 10 | org |
 
 ### 2.3 Cross-cutting
 
 - **Permissions:**
   - Guests use anon RPCs: `guest_booking_*` and `guest_waitlist_join`.
+  - The deposit quote RPC is service_role only; `guest_deposit_amount` is staff-callable (`rpc_exposure` row in 0126).
+  - The waitlist desk route needs `reservations.view`; its actions need `reservations.manage`.
   - The waitlist table is readable and writable only by members (RLS `is_member`). Anon has no direct table access.
 - **Notifications:**
   - The guest gets a WhatsApp click-to-chat link.
@@ -767,7 +819,7 @@ payments provider.
 | Headline | Capabilities | Settings |
 | --- | --- | --- |
 | 1. QR menu per table | 12 | 15 (+3 existing) |
-| 2. Bookings | 12 | 18 |
+| 2. Bookings | 15 | 20 |
 | 3. Online ordering | 11 | 10 (+ existing zones and payments) |
 | 4. AI smart waiter | 13 | 13 (+3 env) |
 | 5. Search & filters | 14 | 12 (+2 env) |

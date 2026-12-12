@@ -14,6 +14,7 @@ import { RecipeEditor } from "@/modules/inventory/RecipeEditor";
 import { useInventory } from "@/modules/inventory/useInventory";
 import { pct, readImage } from "@/modules/inventory/bits";
 import { CHANNELS, scheduleLabel } from "./rules";
+import { scheduleTtsWarm } from "@/modules/voice/ui/warm"; // voice team: pre-warm the guests' server voice after a menu change
 
 type Tab = "details" | "pricing" | "recipe" | "availability" | "options";
 const TAGS: { id: MenuTag; ar: string; en: string }[] = [
@@ -37,6 +38,7 @@ const blank = (categoryId: string): Omit<MenuItem, "id" | "createdAt" | "updated
 export function ItemEditor({ item, categoryId, onClose }: { item: MenuItem | null; categoryId: string | null; onClose: () => void }) {
   const { L, lang, loc } = useT();
   const { can, branches } = useSession();
+  const { restaurant: voiceRestaurant } = useSession(); // voice team (TTS pre-warm)
   const db = useDb();
   const { toast } = useToast();
   const inv = useInventory();
@@ -66,6 +68,7 @@ export function ItemEditor({ item, categoryId, onClose }: { item: MenuItem | nul
         if (item.price !== d.price) await db.audit("menu.price", "menuItems", item.id, { from: item.price, to: d.price });
       } else await db.insert("menuItems", row);
       toast({ title: L("اتحفظ — المنيو اتحدّث في كل مكان", "Saved — every menu is updated"), tone: "success" });
+      scheduleTtsWarm(db.repo, voiceRestaurant?.id, voiceRestaurant?.slug); // voice team: no-op unless server voice is on
       onClose();
     } finally {
       setBusy(false);

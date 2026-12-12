@@ -4,6 +4,9 @@
  * (owner / sales / warehouse / driver). With Supabase the PIN is checked by `market_supplier_pin_ok()` (0111_market.sql)
  * and the session is a Supabase Auth user linked by market_supplier_users.user_id.
  */
+import { applyTrust } from "@/modules/market/lib/trust";
+import { marketPartner } from "@/modules/market/hooks";
+import { subscribeTrust, trustTick } from "@/modules/market/partnersBridge";
 import { useMemo, useSyncExternalStore } from "react";
 import { useLive } from "@/data/hooks";
 import type { Repo } from "@/data/repo";
@@ -47,7 +50,9 @@ export function useSupplierSession(): { status: "out" | "loading" | "in"; user: 
   const users = useLive("marketSupplierUsers", { where: { id: id ?? "-" } }, { unscoped: true, enabled: !!id });
   const user = users.data[0] ?? null;
   const sups = useLive("marketSuppliers", { where: { id: user?.supplierId ?? "-" } }, { unscoped: true, enabled: !!user });
-  const supplier = sups.data[0] ?? null;
+  const trustV = useSyncExternalStore(subscribeTrust, trustTick, trustTick);
+  // Partners & Trust: a supplier Partners suspended reads as "suspended" here too (no RFQs, no bids)
+  const supplier = useMemo(() => (sups.data[0] ? applyTrust([sups.data[0]], (sid) => marketPartner().standing(sid))[0] : null), [sups.data, trustV]); // eslint-disable-line react-hooks/exhaustive-deps
   return useMemo(() => {
     if (!id) return { status: "out" as const, user: null, supplier: null, actor: null };
     if (!user || !supplier) return { status: (users.loading || sups.loading ? "loading" : "out") as "loading" | "out", user, supplier, actor: null };

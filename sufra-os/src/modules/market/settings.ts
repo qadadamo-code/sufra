@@ -163,6 +163,11 @@ export const SETTINGS: SettingDef[] = [
   // platform money knobs (headline 10: payouts)
   n("platform.collectionBp", 10, "رسوم التحصيل (نقطة أساس)", "Collection fee (bp)", 150, "platform", 0, 2000),
   n("platform.feeVatBp", 10, "ضريبة رسوم سُفرة (نقطة أساس)", "VAT on Sufra fees (bp)", 1400, "platform", 0, 3000),
+  // trust (Partners & Trust standing: status, tier, probation, restaurant credit, escrow)
+  m("trust.probationMaxOrder", 2, "أقصى قيمة طلب لمورد تحت التجربة (ج.م)", "Max order for a probation supplier (EGP)", 10000, "platform"),
+  n("trust.probationMaxOpen", 2, "أقصى طلبات مفتوحة لمورد تحت التجربة", "Max open orders for a probation supplier", 3, "platform", 0, 100),
+  b("trust.tierInRanking", 6, "درجة الشريك (ذهبي / معتمد / تجربة) تدخل في الأفضل إجمالًا", "Partner tier counts in best overall", true, "platform"),
+  b("trust.partnersCredit", 8, "الشراء الآجل في حدود ائتمان المطعم من الشركاء", "Pay-later within the restaurant's Partners credit limit", true, "platform"),
 ];
 
 export const settingByKey = new Map(SETTINGS.map((d) => [d.key, d]));

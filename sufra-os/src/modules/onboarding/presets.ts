@@ -67,7 +67,7 @@ const BASE_POS: PosProfile = {
   courseNames: ["مقبلات", "رئيسي", "حلو"],
   startScreen: "menu",
   serviceCharge: { rate: 12, modes: ["dine_in"], minGuests: 0, removable: true },
-  tips: { on: true, presetsPct: [5, 10, 15], pooling: "equal" },
+  tips: { on: true, presetsPct: [5, 10, 15], pooling: "equal", roleShares: { manager: 2, waiter: 3, cashier: 2, chef: 2, kitchen: 1 }, roles: [], houseCutPct: 0 },
   discountReasons: ["زبون دايم", "تعويض عن تأخير", "عرض اليوم", "موظف", "إدارة"],
   voidReasons: ["الزبون غيّر رأيه", "اتسجل غلط", "اتأخر كتير", "الصنف خلص", "مشكلة في الجودة"],
   refundReasons: ["الزبون مش راضي", "صنف غلط", "صنف ناقص", "الطلب اتأخر", "اتحاسب مرتين"],
@@ -75,6 +75,8 @@ const BASE_POS: PosProfile = {
   discountPresetsPct: [5, 10, 15, 20],
   quickCash: [50, 100, 200, 500],
   rounding: 0,
+  roundingByMethod: { cash: 0.5 },
+  roundingMode: "nearest",
   paymentMethods: [
     { id: "cash", name: "كاش", kind: "cash", on: true },
     { id: "card", name: "فيزا", kind: "card", on: true },
@@ -86,7 +88,7 @@ const BASE_POS: PosProfile = {
   ],
   multiCurrency: { on: false, currencies: [{ code: "USD", name: "دولار", rate: 50 }, { code: "EUR", name: "يورو", rate: 54 }, { code: "SAR", name: "ريال سعودي", rate: 13.3 }] },
   customerCredit: { on: false, defaultLimit: 2000 },
-  staffMeals: { on: true, discountPct: 30, monthlyLimit: 1500, freeMealValue: 100 },
+  staffMeals: { on: true, discountPct: 30, monthlyLimit: 1500, freeMealValue: 100, perShiftLimit: 0, perDayLimit: 300, overLimit: "manager" },
   splitModes: ["items", "seats", "even", "amount"],
   holdRecall: true,
   offlineQueue: true,
@@ -215,7 +217,7 @@ const SHAPES: Record<BusinessType, Shape> = {
     modifiers: ["pizzaSize", "crust", "toppings", "extras", "ice"],
   },
   fine: {
-    pos: { seats: true, courses: true, startScreen: "tables", serviceCharge: { rate: 12, modes: ["dine_in"], minGuests: 0, removable: false }, tips: { on: true, presetsPct: [10, 12, 15], pooling: "hours" }, orderTypes: { dineIn: true, takeaway: true, delivery: false, aggregator: false, pickupLater: false, driveThru: false }, deviceRoles: ["main", "captain", "kitchen"], approvals: { ...BASE_POS.approvals, maxDiscountPct: 5 } },
+    pos: { seats: true, courses: true, startScreen: "tables", serviceCharge: { rate: 12, modes: ["dine_in"], minGuests: 0, removable: false }, tips: { ...BASE_POS.tips, presetsPct: [10, 12, 15], pooling: "hours" }, orderTypes: { dineIn: true, takeaway: true, delivery: false, aggregator: false, pickupLater: false, driveThru: false }, deviceRoles: ["main", "captain", "kitchen"], approvals: { ...BASE_POS.approvals, maxDiscountPct: 5 } },
     kitchen: { fireCourses: "manual", expo: true, amberMin: 15, redMin: 25 },
     categories: [
       C("amuse", "مقبلات باردة", "Cold starters", "#2E9E5B", "cold", 8, ["حساسية", "من غير مكسرات"]),
@@ -228,7 +230,7 @@ const SHAPES: Record<BusinessType, Shape> = {
     modifiers: ["doneness", "side"],
   },
   cloud: {
-    pos: { tableService: "none", askGuests: false, serviceCharge: { rate: 0, modes: [], minGuests: 0, removable: true }, tips: { on: false, presetsPct: [], pooling: "none" }, orderTypes: { dineIn: false, takeaway: true, delivery: true, aggregator: true, pickupLater: true, driveThru: false }, startScreen: "channels", deviceRoles: ["main", "callcenter", "kitchen", "pass"] },
+    pos: { tableService: "none", askGuests: false, serviceCharge: { rate: 0, modes: [], minGuests: 0, removable: true }, tips: { ...BASE_POS.tips, on: false, presetsPct: [], pooling: "none" }, orderTypes: { dineIn: false, takeaway: true, delivery: true, aggregator: true, pickupLater: true, driveThru: false }, startScreen: "channels", deviceRoles: ["main", "callcenter", "kitchen", "pass"] },
     menu: { aggregatorMarkupPct: 20, photosOnPos: false },
     kitchen: { pickupBoard: false, amberMin: 8, redMin: 15 },
     categories: [
@@ -253,7 +255,7 @@ const SHAPES: Record<BusinessType, Shape> = {
     modifiers: ["size", "sugar", "ice", "milk"],
   },
   bakery: {
-    pos: { tableService: "none", askGuests: false, barcode: true, serviceCharge: { rate: 0, modes: [], minGuests: 0, removable: true }, tips: { on: false, presetsPct: [], pooling: "none" }, orderTypes: { dineIn: false, takeaway: true, delivery: true, aggregator: true, pickupLater: true, driveThru: false }, openPriceItems: true },
+    pos: { tableService: "none", askGuests: false, barcode: true, serviceCharge: { rate: 0, modes: [], minGuests: 0, removable: true }, tips: { ...BASE_POS.tips, on: false, presetsPct: [], pooling: "none" }, orderTypes: { dineIn: false, takeaway: true, delivery: true, aggregator: true, pickupLater: true, driveThru: false }, openPriceItems: true },
     menu: { photosOnPos: true, outOfStock: "hide" },
     kitchen: { mode: "printers", amberMin: 10, redMin: 30 },
     categories: [

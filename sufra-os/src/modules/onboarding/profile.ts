@@ -15,7 +15,7 @@ export function profileOf(s: { profile?: unknown } | null | undefined): Restaura
   return {
     ...d,
     ...(p as Partial<RestaurantProfile>),
-    pos: { ...d.pos, ...(p.pos ?? {}), approvals: { ...d.pos.approvals, ...(p.pos?.approvals ?? {}) }, dayClose: { ...d.pos.dayClose, ...(p.pos?.dayClose ?? {}) } },
+    pos: { ...d.pos, ...(p.pos ?? {}), approvals: { ...d.pos.approvals, ...(p.pos?.approvals ?? {}) }, dayClose: { ...d.pos.dayClose, ...(p.pos?.dayClose ?? {}) }, tips: { ...d.pos.tips, ...(p.pos?.tips ?? {}) }, staffMeals: { ...d.pos.staffMeals, ...(p.pos?.staffMeals ?? {}) }, multiCurrency: { ...d.pos.multiCurrency, ...(p.pos?.multiCurrency ?? {}) }, roundingByMethod: { ...d.pos.roundingByMethod, ...(p.pos?.roundingByMethod ?? {}) } },
     menu: { ...d.menu, ...(p.menu ?? {}) },
     notes: { ...d.notes, ...(p.notes ?? {}) },
     kitchen: { ...d.kitchen, ...(p.kitchen ?? {}) },

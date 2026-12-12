@@ -17,7 +17,13 @@ import type { Localized } from "@/data/types";
 
 export interface PartnerHooks {
   /** null = Partners does not know this carrier; logistics falls back to the row */
-  standing(carrierId: string): PartnerStanding | null;
+  standing(carrierId: string, kind?: CarrierKind): PartnerStanding | null;
+  /** a driver (rider) onboarded with Partners: null = unknown → allowed */
+  driverStanding?(driverId: string): PartnerStanding | null;
+  /** a late penalty computed from the terms' ladder → the Partners penalty ledger (idempotent per shipment there) */
+  latePenalty?(x: { shipmentId: string; carrierId: string; carrierKind: CarrierKind; minutesLate: number; freight: number; terms: import("@/data/logisticsTypes").TermsData }): void;
+  /** proof of delivery captured → the escrow release hook (Market orders and shipments) */
+  podConfirmed?(x: { sourceType: string; sourceId: string | null; shipmentId: string; method: "otp" | "signature" | "photo"; by: string; shortAmount: number; geo: { lat: number; lng: number } | null; photo: string | null }): void;
   suspend?(carrierId: string, reason: Localized, auto: boolean): Promise<void>;
   reinstate?(carrierId: string, note: string): Promise<void>;
   /** where "join Sufra" sends a company or a driver */
@@ -30,8 +36,8 @@ export function registerPartnerHooks(h: PartnerHooks | null) {
 }
 export const partnerHooks = () => hooks;
 
-export function partnerStanding(c: { id: string; status: string; data: Pick<CarrierData, "suspension"> }): PartnerStanding {
-  const h = hooks?.standing(c.id);
+export function partnerStanding(c: { id: string; status: string; data: Pick<CarrierData, "suspension"> & Partial<Pick<CarrierData, "kind">> }): PartnerStanding {
+  const h = hooks?.standing(c.id, (c.data as Partial<CarrierData>).kind);
   if (h) return h;
   const status = (["applied", "under_review", "probation", "active", "suspended", "rejected"].includes(c.status) ? c.status : "applied") as PartnerStanding["status"];
   return { status, tier: null, suspended: status === "suspended", reason: c.data.suspension?.reason ?? null };
@@ -40,4 +46,11 @@ export function partnerStanding(c: { id: string; status: string; data: Pick<Carr
 /** May this carrier be offered work? */
 export const canQuote = (s: PartnerStanding) => !s.suspended && (s.status === "active" || s.status === "probation");
 
-export const TIER_BONUS: Record<string, number> = { gold: 5, silver: 3, bronze: 1 };
+/** May this driver get a job? (suspended / banned riders in Partners cannot be assigned or offered work) */
+export const driverAllowed = (driverId: string) => {
+  const st = hooks?.driverStanding?.(driverId) ?? null;
+  return !st || canQuote(st);
+};
+
+/** dispatch priority by Partners tier (added to the rating used to rank quotes): gold first, probation last */
+export const TIER_BONUS: Record<string, number> = { gold: 5, approved: 2, probation: -2, silver: 3, bronze: 1 };

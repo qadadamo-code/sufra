@@ -14,11 +14,14 @@ import { Mark } from "@/shell/Logo";
 import { GuestToggles } from "@/modules/guest/ui/bits";
 import { cn } from "@/lib/cn";
 import { major } from "@/lib/money";
-import { getState, usePartnersState } from "./store";
+import { getState, hydrate, isHydrated, usePartnersState } from "./store";
 import { EXPIRING_SLOTS, KIND_BLURB, KIND_LABEL, SLOT_LABEL } from "./policy";
 import { DRIVER_QUIZ, GOVERNORATES, inEgypt, needsChilled, plateOk, STEP_LABEL, stepsFor, SUPPLY_CATEGORIES, VEHICLE_LABEL, vehicleTypesFor, suggestKind, type StepId } from "./checklist";
 import { accountOk, completion, hashAccount, maskAccount, stepProblems } from "./checks";
 import { acceptTerms, cooldownUntil, DEMO_OTP, newApplication, putDocument, resumeApplication, saveApplication, submitApplication, takeQuiz, verifyOtp } from "./service";
+import { useRepo } from "@/data/hooks";
+import { connectPartners } from "./connect";
+import { fromRows } from "./rows";
 import { DOC_ACCEPT, fileProblem, mirrorApplication, uploadDoc, storageMode, type StorageMode } from "./docs";
 import { useNow, useRun } from "./hooks";
 import { KIND_ICON, StatusBadge, fmtDateTime } from "./ui";
@@ -45,7 +48,17 @@ function Chrome({ children }: { children: ReactNode }) {
 export default function JoinPage() {
   const { kind } = useParams();
   const k = PARTNER_KINDS.includes(kind as PartnerKind) ? (kind as PartnerKind) : null;
-  return <Chrome>{k ? <Wizard kind={k} /> : <Picker />}</Chrome>;
+  const repo = useRepo();
+  // local demo: drafts live in IndexedDB like everything else · cloud: the applicant is anonymous (RLS shows nothing),
+  // so the draft stays in memory and is saved through /api/partners (mirrorApplication) with its resume code
+  const [ready, setReady] = useState(() => repo.kind !== "local" || isHydrated());
+  useEffect(() => {
+    let live = true;
+    if (repo.kind === "local") void connectPartners(repo).then(() => live && setReady(true));
+    else if (!isHydrated()) hydrate(fromRows([]));
+    return () => { live = false; };
+  }, [repo]);
+  return <Chrome>{!ready ? <div className="h-40 animate-pulse rounded-2xl bg-surface" /> : k ? <Wizard kind={k} /> : <Picker />}</Chrome>;
 }
 
 /* ───────── pick a type / resume ───────── */

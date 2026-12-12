@@ -24,20 +24,32 @@ async function tokenOf(repo: unknown): Promise<string | null> {
   }
 }
 
-let cached: Promise<StorageMode> | null = null;
-/** is the private bucket wired? (GET never returns secrets) */
-export function storageMode(): Promise<StorageMode> {
-  cached ??= (async (): Promise<StorageMode> => {
+export interface ServerInfo {
+  configured: boolean;
+  bucket: string | null;
+  /** the owner set SMS_PROVIDER_KEY (and the Supabase phone provider): partners sign in with an SMS code */
+  phoneOtp: boolean;
+}
+let info: Promise<ServerInfo> | null = null;
+/** what /api/partners can do here (GET never returns secrets); no server → nothing configured */
+export function serverInfo(): Promise<ServerInfo> {
+  info ??= (async (): Promise<ServerInfo> => {
     try {
       const r = await fetch(`${base()}/api/partners`, { method: "GET" });
-      if (!r.ok) return { mode: "local", reason: "needs owner setup: SUPABASE_SERVICE_ROLE_KEY" };
-      const j = (await r.json()) as { configured?: boolean; bucket?: string };
-      return j.configured && j.bucket ? { mode: "cloud", bucket: j.bucket } : { mode: "local", reason: "needs owner setup: SUPABASE_SERVICE_ROLE_KEY" };
+      if (!r.ok) return { configured: false, bucket: null, phoneOtp: false };
+      const j = (await r.json()) as { configured?: boolean; bucket?: string; phoneOtp?: boolean };
+      return { configured: !!j.configured && !!j.bucket, bucket: j.bucket ?? null, phoneOtp: !!j.phoneOtp };
     } catch {
-      return { mode: "local", reason: "needs owner setup: SUPABASE_URL" };
+      return { configured: false, bucket: null, phoneOtp: false };
     }
   })();
-  return cached;
+  return info;
+}
+
+/** is the private bucket wired? */
+export async function storageMode(): Promise<StorageMode> {
+  const i = await serverInfo();
+  return i.configured && i.bucket ? { mode: "cloud", bucket: i.bucket } : { mode: "local", reason: "needs owner setup: SUPABASE_SERVICE_ROLE_KEY" };
 }
 
 export function fileProblem(f: { size: number; type: string }): string | null {
@@ -70,6 +82,39 @@ export async function uploadDoc(x: { orgId: string; slot: DocSlot; file: File; r
   const put = await fetch(s.url, { method: "PUT", headers: { "content-type": x.file.type, "x-upsert": "false" }, body: x.file });
   if (!put.ok) throw new Error("upload");
   return { ...meta, path: s.path };
+}
+
+/* ───────── dispute evidence: same private bucket, <disputeId>/evidence/<uuid>.<ext>, parties + platform only ───────── */
+
+export const MAX_EVIDENCE_BYTES = 8 * 1024 * 1024;
+export const EVIDENCE_ACCEPT = DOC_ACCEPT;
+export const evidenceKind = (mime: string): "photo" | "document" => (mime.startsWith("image/") ? "photo" : "document");
+
+/**
+ * Upload one evidence file for a dispute. The server checks the caller is a party (or the platform), the type and the
+ * size, and writes an audit row. Local demo: a `local/…` stub path.
+ */
+export async function uploadEvidence(x: { disputeId: string; file: File; repo?: unknown }): Promise<{ path: string; kind: "photo" | "document"; fileName: string }> {
+  const problem = fileProblem(x.file);
+  if (problem) throw new Error(problem);
+  const ext = EXT_OF[x.file.type];
+  const kind = evidenceKind(x.file.type);
+  const fileName = x.file.name.slice(0, 120);
+  const m = await storageMode();
+  if (m.mode === "local") return { path: `local/${x.disputeId}/evidence/${uuid()}.${ext}`, kind, fileName };
+  const token = await tokenOf(x.repo);
+  if (!token) throw new Error("forbidden");
+  const r = await fetch(`${base()}/api/partners`, {
+    method: "POST",
+    headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
+    body: JSON.stringify({ action: "sign-evidence", disputeId: x.disputeId, ext, mime: x.file.type, size: x.file.size }),
+  });
+  if (!r.ok) throw new Error(r.status === 403 ? "forbidden" : r.status === 413 ? "size" : r.status === 415 ? "type" : "upload");
+  const s = (await r.json()) as { path: string; url: string | null };
+  if (!s.url) throw new Error("upload");
+  const put = await fetch(s.url, { method: "PUT", headers: { "content-type": x.file.type, "x-upsert": "false" }, body: x.file });
+  if (!put.ok) throw new Error("upload");
+  return { path: s.path, kind, fileName };
 }
 
 /** a 5-minute signed URL to view a document (platform admin or the owning partner); null for local stubs */

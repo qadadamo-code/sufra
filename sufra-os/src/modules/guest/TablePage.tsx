@@ -21,6 +21,7 @@ import { CallWaiterSheet, SentStatus, chipFor } from "./ui/CallWaiter";
 import { StageBar, STAGE_COPY, Timeline } from "./ui/Tracker";
 import { BillSheet, type PayChoice } from "./ui/Bill";
 import { FeedbackCard, LoyaltyCard, ReceiptCard } from "./ui/AfterMeal";
+import { LoyaltyBadge } from "./ui/LoyaltyBadge";
 import { useTableCalls } from "./ui/useTableCalls";
 import { useLiveFetch } from "./ui/useLiveFetch";
 import { usePayment } from "./ui/usePayment";
@@ -237,6 +238,7 @@ function TableView() {
         mode="table"
         settings={guestSettings}
         speakSlot={<VoiceChatLink />}
+        loyaltySlot={<LoyaltyBadge svc={svc} slug={slug} />}
         offset={dockH + (n ? 72 : 0)}
         onService={async (a: ServiceAction) => {
           const r = await calls.send(a === "call_waiter" ? "waiter" : a === "request_bill" ? "bill" : a, L("من الجرسون الذكي", "via the smart waiter"));

@@ -137,6 +137,7 @@ export default function GuestExperiencePage() {
               {num("booking", "refundHours", L("استرجاع لحد (ساعة قبل)", "Refund until (h before)"))}
             </div>
             {list("booking", "peakDays", L("أيام الذروة (0=الأحد)", "Peak days (0=Sun)"), "4, 5")}
+            {sw("booking", "onlineDeposit", L("الضيف يدفع العربون أونلاين", "Guests pay the deposit online"), L("المبلغ بيتحسب على السيرفر. لو مفيش بوابة دفع: هنبعتله لينك من الموظف", "Amount is computed on the server. No gateway: staff send a payment link"))}
           </Card>
           <Card className="grid content-start gap-3 p-5">
             <p className="text-[15.5px] font-bold">{L("عدم الحضور والتذكير", "No-shows & reminders")}</p>
@@ -144,6 +145,7 @@ export default function GuestExperiencePage() {
             <Input key={`ns-ar-${b.noShowPolicy.ar}`} label={L("السياسة (عربي)", "Policy (Arabic)")} defaultValue={b.noShowPolicy.ar} onBlur={(e) => save("booking", { noShowPolicy: { ...b.noShowPolicy, ar: e.target.value } })} />
             <Input key={`ns-en-${b.noShowPolicy.en}`} label={L("السياسة (إنجليزي)", "Policy (English)")} dir="ltr" defaultValue={b.noShowPolicy.en} onBlur={(e) => save("booking", { noShowPolicy: { ...b.noShowPolicy, en: e.target.value } })} />
             {list("booking", "reminderHours", L("تذكير قبلها بـ (ساعات)", "Remind before (hours)"), "24, 2")}
+            {num("booking", "waitlistHoldMin", L("نمسك الترابيزة بعد ما نبلّغ (د)", "Hold the table after notifying (min)"), "0–60")}
             {sw("booking", "waitlistNotify", L("قائمة انتظار «بلّغني لو فضي مكان»", "Waitlist “notify me”"))}
             {sw("booking", "whatsappConfirm", L("زر تأكيد واتساب للضيف", "WhatsApp confirmation button"))}
           </Card>

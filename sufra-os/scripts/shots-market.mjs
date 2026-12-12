@@ -10,7 +10,7 @@ import fs from "node:fs";
 
 const BASE = process.argv[2] || "http://127.0.0.1:4319/app/";
 const OUT = process.argv[3] || "shots-market";
-const CHROME = process.env.CHROME || "/opt/pw-browsers/chromium_headless_shell-1194/chrome-linux/headless_shell";
+const CHROME = process.env.CHROME || "/opt/pw-browsers/chromium_headless_shell-1243/chrome-headless-shell-linux64/chrome-headless-shell";
 const WIDTHS = (process.env.WIDTHS || "1440,1024,390").split(",").map(Number);
 const THEMES = (process.env.THEMES || "light,dark").split(",");
 fs.mkdirSync(OUT, { recursive: true });
@@ -47,7 +47,8 @@ const closeDialogs = async (page) => {
 };
 async function staffLogin(page, pin) {
   await page.goto(BASE + "login/pin", { waitUntil: "networkidle" });
-  await page.waitForTimeout(400);
+  await page.getByText(/PIN/).first().waitFor();
+  await page.waitForTimeout(1000);
   for (const d of pin) await page.keyboard.press(d);
   await page.keyboard.press("Enter");
   await page.waitForURL((u) => !u.pathname.includes("/login"), { timeout: 10000 });
@@ -65,11 +66,11 @@ for (const width of WIDTHS) {
     await step(`${tag} login`, () => staffLogin(page, "1000"));
     await step(`${tag} search`, async () => {
       await page.goto(BASE + "market", { waitUntil: "networkidle" });
-      await page.getByRole("searchbox").or(page.locator("input[type=search]")).first().fill("فراخ");
+      await page.locator("main input").first().fill("فراخ");
       await shot(page, `01-search-${tag}`);
     });
     await step(`${tag} cart`, async () => {
-      await page.getByRole("searchbox").or(page.locator("input[type=search]")).first().fill("");
+      await page.locator("main input").first().fill("");
       const adds = page.getByRole("button", { name: "أضف", exact: true });
       for (let i = 0; i < 3; i++) await adds.nth(i * 2).click().catch(() => {});
       await page.getByRole("button", { name: /السلة/ }).first().click();

@@ -9,7 +9,8 @@ import type { MarketOrder, MarketRfq, MarketSupplier } from "@/data/marketTypes"
 import { egp } from "./lib/pricing";
 import { approvalFor, awardRfq, decideApproval, MarketError, openDispute, payOrder, placeOrders, receiveOrder, settleDispute, submitBid, supplierAct, rateOrder, withdrawBid } from "./ops";
 import { splitCart } from "./lib/cart";
-import { marketOrderDeliveryRequest, registerMarketDeliveryProvider, setMarketOrderDeliveryStatus } from "./hooks";
+import { marketOrderDeliveryRequest, registerMarketDeliveryProvider, registerMarketPartnerHooks, setMarketOrderDeliveryStatus } from "./hooks";
+import { OPEN_TRUST } from "./lib/trust";
 
 const boss = { id: null, name: "المدير", canApprove: true };
 const T0 = "2026-11-10T00:00:00.000Z";
@@ -143,5 +144,36 @@ describe("market operations wired into stores & finance", async () => {
     expect((await db.repo.get("marketBids", b2.id))!.status).toBe("won");
     expect((await db.get("marketRfqs", rfq.id))!.status).toBe("awarded");
     await expect(withdrawBid(db.repo, (await db.repo.get("marketBids", b2.id))!, me)).rejects.toThrow();
+  });
+
+  it("Partners & Trust: suspended suppliers can't sell or bid; probation capped; pay-later within the credit limit; escrow held → released at GRN", async () => {
+    const carts = splitCart([{ productId: product.id, packId: "kg", qty: 10 }], [product], [sup]);
+    const input = { carts, branch, window: { kind: "tomorrow" as const, from: T0, to: T0 }, deliveryMode: "supplier" as const, note: "" };
+    const released: number[] = [];
+    let trust = { ...OPEN_TRUST, canTransact: false };
+    registerMarketPartnerHooks({ standing: () => trust, restaurantCredit: () => ({ limit: egp(500), available: egp(500), termsDays: 7, frozen: false, managed: true }), escrowHold: async (o) => o.totals.total, escrowRelease: async (_o, short = 0) => void released.push(short) });
+    try {
+      await expect(placeOrders(db, { ...input, payment: "cod" }, boss)).rejects.toThrow(/موقوف/);
+      const rfq = (await db.list("marketRfqs"))[0];
+      await expect(submitBid(db.repo, { ...rfq, status: "open", deadline: "2999-01-01T00:00:00Z" }, me, { lines: [], minLines: 1, minValue: 0, deliveryHours: 12, extras: "", validUntil: T0 }, { allowPartial: true })).rejects.toThrow(/موقوف/);
+      trust = { ...OPEN_TRUST, tier: "probation" };
+      await db.repo.insert("marketSettings", { collectionBp: 150, feeVatBp: 1400, featuredWeekly: 0, defaultRfqHours: 24, commissionOverrides: {}, values: { "trust.probationMaxOrder": 500, "trust.partnersCredit": true } });
+      await expect(placeOrders(db, { ...input, payment: "cod" }, boss)).rejects.toThrow(/التجربة/);
+      trust = { ...OPEN_TRUST, tier: "gold" };
+      await expect(placeOrders(db, { ...input, payment: "credit" }, boss)).rejects.toThrow(/حد الآجل/);
+      const [o] = await placeOrders(db, { ...input, payment: "online" }, boss);
+      expect(o.status).toBe("placed");
+      const held = (await db.get("marketOrders", o.id))!;
+      expect(held.escrow?.held).toBe(held.totals.total);
+      await supplierAct(db.repo, held, "confirm", me);
+      for (const a of ["prepare", "dispatch", "deliver"] as const) await supplierAct(db.repo, (await db.get("marketOrders", o.id))!, a, me);
+      const conf = (await db.get("marketOrders", o.id))!;
+      const ln = conf.lines[0];
+      await receiveOrder(db, conf, sup, { locationId: loc.id, vehicleTemp: null, lines: [{ lineId: ln.id, deliveredQty: ln.qty, acceptedQty: ln.qty - 1, stockItemId: mayo.id, temp: 3, expiresOn: null, look: "ok" }], invoiceNow: false, disputeShort: false, note: "", photos: [] }, boss);
+      expect(released).toEqual([ln.price]);
+      expect((await db.get("marketOrders", o.id))!.escrow?.releasedAt).toBeTruthy();
+    } finally {
+      registerMarketPartnerHooks(null);
+    }
   });
 });

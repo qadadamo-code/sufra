@@ -129,7 +129,7 @@ export function Timeline({ s }: { s: ShipmentData }) {
             </span>
             <div className="flex flex-wrap items-baseline gap-x-2">
               <span className="font-semibold text-ink">{loc(STATUS_LABEL[e.status as ShipmentStatus]) || e.status}</span>
-              <span className="num text-[12.5px] text-muted">{time(e.at)}</span>
+              <span className="tabular-nums text-[12.5px] text-muted">{time(e.at)}</span>
             </div>
             <div className="text-[13px] text-muted">{[e.by, e.note].filter(Boolean).join(" · ")}</div>
           </li>
@@ -158,7 +158,7 @@ export function TempChart({ temps, limit }: { temps: ShipmentData["temps"]; limi
       </svg>
       <figcaption className="flex items-center justify-between text-[12px] text-muted">
         <span className="inline-flex items-center gap-1"><Thermometer className="size-3.5" />{L(`الحد ${limit}°م`, `Limit ${limit}°C`)}</span>
-        <span className="num">{hm(temps[0].at)} – {hm(temps.at(-1)!.at)} · {L("أعلى", "max")} {Math.max(...vals)}°</span>
+        <span className="tabular-nums">{hm(temps[0].at)} – {hm(temps.at(-1)!.at)} · {L("أعلى", "max")} {Math.max(...vals)}°</span>
       </figcaption>
     </figure>
   );

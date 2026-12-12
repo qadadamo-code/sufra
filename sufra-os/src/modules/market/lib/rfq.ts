@@ -6,6 +6,7 @@
  *   ranking      cheapest / fastest / best quality / best rated / weighted overall (weights adjustable)
  *   allocation   best-of checklist: per-line award across suppliers honouring every supplier's minimums (exact search)
  */
+import { tierBonus } from "./trust";
 import type { BidLine, MarketBid, MarketRfq, MarketSupplier, RfqLine, RfqWeights } from "@/data/marketTypes";
 import type { Units } from "@/lib/money";
 import { haversineKm, supplierCovers } from "./geo";
@@ -112,7 +113,7 @@ export interface BidScore {
 /** Bayesian rating: few ratings lean on the prior so one 5★ doesn't beat a hundred 4.7★ */
 export const trustedRating = (avg: number, count: number, minCount = 3, prior = 4) => (count * avg + minCount * prior) / (count + minCount);
 
-export function scoreBids(rfq: Pick<MarketRfq, "lines">, bids: MarketBid[], suppliers: MarketSupplier[], weights: RfqWeights = DEFAULT_WEIGHTS, coverageWeight = 10): BidScore[] {
+export function scoreBids(rfq: Pick<MarketRfq, "lines">, bids: MarketBid[], suppliers: MarketSupplier[], weights: RfqWeights = DEFAULT_WEIGHTS, coverageWeight = 10, tierOf?: (supplierId: string) => string | null): BidScore[] {
   const live = bids.filter((b) => b.status !== "withdrawn");
   if (!live.length) return [];
   const sById = new Map(suppliers.map((s) => [s.id, s]));
@@ -130,7 +131,9 @@ export function scoreBids(rfq: Pick<MarketRfq, "lines">, bids: MarketBid[], supp
     const rating = s ? trustedRating(s.rating.avg, s.rating.count) / 5 : 0.6;
     const W = weights.price + weights.speed + weights.quality + weights.rating + coverageWeight || 1;
     const overall = (weights.price * price + weights.speed * speed + weights.quality * (0.5 * quality + 0.5 * (s ? s.rating.quality / 5 : 0.6)) + weights.rating * rating + coverageWeight * coverage) / W;
-    return { bid: b, supplier: s, total: bidValue(b), covered, coverage, price, speed, quality, rating, overall: Math.round(overall * 1000) / 1000 };
+    // Partners tier (gold / approved / probation) nudges "best overall" only
+    const withTier = Math.min(1, Math.max(0, overall + tierBonus(tierOf?.(b.supplierId))));
+    return { bid: b, supplier: s, total: bidValue(b), covered, coverage, price, speed, quality, rating, overall: Math.round(withTier * 1000) / 1000 };
   });
   return rows;
 }

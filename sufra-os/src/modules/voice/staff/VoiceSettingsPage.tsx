@@ -3,9 +3,9 @@
  * before/after. Server voice / server listening show "needs owner setup: ENV" when the key is missing.
  */
 import { useEffect, useState, type ReactNode } from "react";
-import { BellRing, BookOpenText, Mic, Save, Server, Trash2, Users } from "lucide-react";
+import { BellRing, BookOpenText, Flame, Mic, Save, Server, Trash2, Users } from "lucide-react";
 import { useSession } from "@/auth/session";
-import { useLive } from "@/data/hooks";
+import { useLive, useRepo } from "@/data/hooks";
 import { DIALECT_IDS, type Dialect, type VoiceSettings } from "@/data/voiceTypes";
 import { useT } from "@/i18n/i18n";
 import { PageHeader } from "@/shell/PageHeader";
@@ -15,6 +15,7 @@ import { suggestDialect } from "../lib/settings";
 import { pickVoice } from "../lib/tts";
 import { speaker, useServerVoiceStatus, useVoices } from "../ui/speech";
 import { useVoiceSettings } from "../ui/useVoice";
+import { warmMenuTts, type WarmResult } from "../ui/warm";
 
 function Row({ label, hint, children }: { label: ReactNode; hint?: ReactNode; children: ReactNode }) {
   return (
@@ -40,6 +41,8 @@ export default function VoiceSettingsPage() {
   const [s, setS] = useState<VoiceSettings | null>(null);
   const [busy, setBusy] = useState(false);
   const [alias, setAlias] = useState({ say: "", itemId: "" });
+  const repo = useRepo();
+  const [warm, setWarm] = useState<{ busy: boolean; done: number; total: number; result: WarmResult | null }>({ busy: false, done: 0, total: 0, result: null });
   useEffect(() => {
     if (ready && !s) setS(voice);
   }, [ready, voice, s]);
@@ -129,6 +132,34 @@ export default function VoiceSettingsPage() {
             <Row label={L("كود صوت ElevenLabs", "ElevenLabs voice id")} hint={L("فاضي = ELEVENLABS_VOICE_ID", "Empty = ELEVENLABS_VOICE_ID")}>
               <Input value={s.serverVoiceId} onChange={(e) => set({ serverVoiceId: e.target.value.replace(/[^A-Za-z0-9]/g, "").slice(0, 40) })} aria-label={L("كود الصوت", "Voice id")} />
             </Row>
+            <Row
+              label={L("جهّز صوت المنيو", "Pre-warm menu audio")}
+              hint={
+                warm.busy ? `${warm.done}/${warm.total}`
+                : warm.result?.status === "done" ? L(`اتعمل ${warm.result.generated} · من غير تغيير ${warm.result.unchanged}${warm.result.failed ? ` · فشل ${warm.result.failed}` : ""}`, `Generated ${warm.result.generated} · unchanged ${warm.result.unchanged}${warm.result.failed ? ` · failed ${warm.result.failed}` : ""}`)
+                : warm.result?.status === "needs" ? needs(warm.result.needs)
+                : warm.result?.status === "off" ? L("شغّل صوت السيرفر واحفظ الأول", "Turn on and save the server voice first")
+                : warm.result?.status === "local" ? L("على السيرفر بس (مش النسخة التجريبية)", "Server only (not the demo copy)")
+                : warm.result?.status === "error" ? L(`ما نجحش (${warm.result.error})`, `Failed (${warm.result.error})`)
+                : L("بيتعمل لوحده بعد تعديل المنيو — الأصناف اللي ما اتغيرتش بتتساب", "Runs by itself after a menu change — unchanged items are skipped")
+              }
+            >
+              <Button
+                size="sm"
+                variant="outline"
+                icon={<Flame />}
+                loading={warm.busy}
+                disabled={!restaurant || dirty}
+                title={dirty ? L("احفظ الأول", "Save first") : undefined}
+                onClick={() => {
+                  if (!restaurant) return;
+                  setWarm({ busy: true, done: 0, total: 0, result: null });
+                  void warmMenuTts(repo, { restaurantId: restaurant.id, slug: restaurant.slug, settings: voice, onProgress: (done, total) => setWarm((w) => ({ ...w, done, total })) }).then((result) => setWarm((w) => ({ ...w, busy: false, result })));
+                }}
+              >
+                {L("جهّز دلوقتي", "Warm now")}
+              </Button>
+            </Row>
             <Row label={L("مدة حفظ الأصوات (يوم)", "Audio cache (days)")}>
               <Input type="number" min={1} max={365} value={s.cacheDays} onChange={(e) => set({ cacheDays: num(e.target.value, 1, 365) })} aria-label={L("أيام", "Days")} />
             </Row>
@@ -166,6 +197,7 @@ export default function VoiceSettingsPage() {
             <Switch checked={s.chat.allowBooking} onChange={(allowBooking) => sub("chat", { allowBooking })} label={L("يسمح بالحجز بالصوت", "Allow booking by voice")} />
             <Switch checked={s.chat.allowBillRequest} onChange={(allowBillRequest) => sub("chat", { allowBillRequest })} label={L("يسمح بطلب الحساب", "Allow bill requests")} />
             <Switch checked={s.chat.storeTranscripts} onChange={(storeTranscripts) => sub("chat", { storeTranscripts })} label={L("احفظ نص المحادثة (من غير صوت)", "Keep transcripts (text only)")} />
+            <Switch checked={s.chat.guestTranscripts} onChange={(guestTranscripts) => sub("chat", { guestTranscripts })} label={L("احفظ نص محادثات الضيوف", "Keep guests' transcripts")} description={L("مقفول افتراضيًا: من غيره بنسجل عدد الجمل والطلبات بس", "Off by default: otherwise only counts and intents are logged")} />
             <Switch checked={s.chat.storeAudio} onChange={(storeAudio) => sub("chat", { storeAudio })} label={L("احفظ الصوت", "Keep audio")} description={L("مقفول دايمًا في الجلسات — قاعدة البيانات بترفضه", "Always off for sessions — the database refuses it")} disabled />
             <div className="grid gap-3 sm:grid-cols-2">
               <Input label={L("مدة حفظ النص (يوم)", "Transcript retention (days)")} type="number" value={s.chat.transcriptRetentionDays} onChange={(e) => sub("chat", { transcriptRetentionDays: num(e.target.value, 1, 365) })} />
@@ -185,6 +217,8 @@ export default function VoiceSettingsPage() {
             <Switch checked={s.staff.dictationSendToKitchen} onChange={(dictationSendToKitchen) => sub("staff", { dictationSendToKitchen })} label={L("زرار «أكّد وابعت للمطبخ»", "“Confirm & send to kitchen” button")} />
             <Switch checked={s.staff.notesEnabled} onChange={(notesEnabled) => sub("staff", { notesEnabled })} label={L("ملاحظات المدير الصوتية", "Manager voice notes")} />
             <Input label={L("أقصى مدة للملاحظة (ثانية)", "Max note length (s)")} type="number" value={s.staff.notesMaxSec} onChange={(e) => sub("staff", { notesMaxSec: num(e.target.value, 10, 300) })} />
+            <Switch checked={s.staff.notesKeepAudio} onChange={(notesKeepAudio) => sub("staff", { notesKeepAudio })} label={L("احفظ صوت الملاحظة كمان", "Keep the note's audio too")} description={L("في مخزن خاص، بيتسمع بلينك مؤقت وبيتمسح لوحده", "Private storage, played through a temporary link, deleted automatically")} />
+            <Input label={L("امسح الصوت بعد (يوم)", "Delete audio after (days)")} type="number" disabled={!s.staff.notesKeepAudio} value={s.staff.notesAudioRetentionDays} onChange={(e) => sub("staff", { notesAudioRetentionDays: num(e.target.value, 1, 90) })} />
           </div>
         </Card>
 

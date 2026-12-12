@@ -23,6 +23,7 @@ import type { DeliveryMethod } from "@/data/financeTypes";
 import type { CashMoveKind, Check, LedgerEntry, Order, Payment, PaymentMethod, Receipt, ReceiptBill, Settings, Shift } from "@/data/types";
 import { methodsOf, takenAtTill } from "@/modules/cc/finance/delivery";
 import type { MethodCount } from "./methodCount";
+import { expectedCashEgp, zTill, type TillPay, type ZTill } from "./tillRules";
 import { fromAmount, toAmount, type Units } from "@/lib/money";
 import { loadRaw, saveRaw } from "@/lib/storage";
 import { nowIso } from "@/lib/time";
@@ -48,15 +49,17 @@ export const receiptNumber = (device: string, seq: number) => `${device}-${Strin
 
 /* ───────── tenders ───────── */
 
-export async function takePayment(db: Db, check: Check, p: { method: PaymentMethod; amount: Units; tip: Units; tendered: Units | null; reference?: string | null; splitLabel?: string | null; payMethodId?: string | null }) {
+export async function takePayment(db: Db, check: Check, p: { method: PaymentMethod; amount: Units; tip: Units; tendered: Units | null; reference?: string | null; splitLabel?: string | null; payMethodId?: string | null; /** تقريب الكاش: المدفوع − المستحق (0117) */ rounding?: Units; /** دفع بعملة أجنبية: tendered = قيمتها بالجنيه */ currency?: string | null; fxAmount?: number | null; fxRate?: number | null }) {
   const amount = toPiastre(p.amount);
   if (amount <= 0) throw new Error("amount must be positive");
   if (p.tip && p.method === "cash") throw new Error("cash tips go to the tip jar, not through the till");
   const branchId = check.branchId;
   const row = await db.insert("payments", {
     branchId, checkId: check.id, method: p.method, amount, tip: toPiastre(p.tip), tendered: p.method === "cash" ? (p.tendered ?? amount) : null,
-    change: p.method === "cash" ? Math.max(0, (p.tendered ?? amount) - amount) : null, reference: p.reference ?? null, splitLabel: p.splitLabel ?? null,
+    change: p.method === "cash" ? Math.max(0, (p.tendered ?? amount) - amount - (p.rounding ? Math.round(p.rounding) : 0)) : null, reference: p.reference ?? null, splitLabel: p.splitLabel ?? null,
     status: "captured", takenBy: db.actorId, refundOf: null, ...(p.payMethodId ? { payMethodId: p.payMethodId } : {}),
+    ...(p.method === "cash" && p.rounding ? { rounding: Math.round(p.rounding) } : {}),
+    ...(p.method === "cash" && p.currency && p.fxAmount ? { currency: p.currency, fxAmount: p.fxAmount, fxRate: p.fxRate ?? null } : {}),
   });
   const paid = (await db.list("payments", { where: { checkId: check.id, status: "captured" } })).reduce((a, x) => a + x.amount, 0);
   await db.update("checks", check.id, { paid });
@@ -215,7 +218,7 @@ export async function closeCheck(db: Db, checkId: string, opts: { shift: Shift |
   const live = t.items.filter((i) => i.status !== "void");
   const frozen = freezeBill(bill, live);
   const pmName = new Map(((fin?.data as { payMethods?: { sales?: { id: string; name: string }[] } } | undefined)?.payMethods?.sales ?? []).map((m) => [m.id, m.name]));
-  const tenders = pays.map((p) => ({ method: p.method, amount: p.amount, tip: p.tip, ...(p.payMethodId ? { payMethodId: p.payMethodId, label: pmName.get(p.payMethodId) ?? null } : {}) }));
+  const tenders = pays.map((p) => ({ method: p.method, amount: p.amount, tip: p.tip, ...(p.payMethodId ? { payMethodId: p.payMethodId, label: pmName.get(p.payMethodId) ?? null } : {}), ...(p.rounding ? { rounding: p.rounding } : {}), ...(p.currency && p.fxAmount ? { currency: p.currency, fxAmount: p.fxAmount, fxRate: p.fxRate ?? null, tendered: p.tendered ?? null } : {}) }));
   // overpayment by card/wallet (cash change is handled at the till) is not allowed to slip into revenue
   const over = tenders.reduce((a, p) => a + p.amount, 0) - frozen.payable;
   if (over > 0) {
@@ -390,6 +393,8 @@ export interface ZReportU {
   detail?: ZDetail;
   /** عدّ طرق الدفع التانية عند الإقفال (Saqr 2026-12-12) */
   methodCounts?: MethodCount[];
+  /** تقريب الكاش والعملات الأجنبية في الدرج (0117) */
+  till?: ZTill;
 }
 
 /**
@@ -419,6 +424,15 @@ export function withDriverFees(zu: ZReportU, fees: Units): ZReportU {
     sales: { ...zu.sales, delivery: (zu.sales.delivery - fees) as Units, total: (zu.sales.total - fees) as Units },
     cash: { ...zu.cash, expected, difference: zu.cash.counted == null ? null : ((zu.cash.counted - expected) as Units) },
   };
+}
+
+/** تقريب الكاش + العملات الأجنبية: سطر في Z لكل عملة، والكاش المتوقع بالجنيه بعد التقريب ومن غير اللي اتدفع بعملة تانية */
+export function withTill(zu: ZReportU, receipts: Pick<Receipt, "kind" | "shiftId" | "device" | "issuedAt" | "payments">[]): ZReportU {
+  const mine = receipts.filter((r) => r.shiftId === zu.shiftId || (!r.shiftId && r.device === zu.device && r.issuedAt >= zu.openedAt && r.issuedAt <= zu.closedAt));
+  const t = zTill(mine.map((r) => ({ kind: r.kind === "SC" ? "sale" : "return", payments: r.payments as TillPay[] })));
+  if (!t.cashRounding && !Object.keys(t.byCurrency).length) return zu;
+  const expected = expectedCashEgp(zu.cash.expected, t);
+  return { ...zu, till: t, cash: { ...zu.cash, expected, difference: zu.cash.counted == null ? null : ((zu.cash.counted - expected) as Units) } };
 }
 
 /** loads what driverFeesOf needs for a shift's receipts */
@@ -478,7 +492,7 @@ export async function closeShift(db: Db, shift: Shift, counted: Units, carried?:
   const zNumber = (prev[0]?.zNumber ?? 0) + 1;
   const mineR = receipts.filter((r) => r.shiftId === shift.id || (!r.shiftId && r.issuedAt <= closedAt));
   const detail = await loadZDetail(db, mineR, open);
-  const zu: ZReportU = withDriverFees({ ...zToUnits(z), ...(carried?.count ? { carried } : {}), ...(detail ? { detail } : {}), ...(methodCounts.length ? { methodCounts } : {}) }, await shiftDriverFees(db, receipts));
+  const zu: ZReportU = withTill(withDriverFees({ ...zToUnits(z), ...(carried?.count ? { carried } : {}), ...(detail ? { detail } : {}), ...(methodCounts.length ? { methodCounts } : {}) }, await shiftDriverFees(db, receipts)), receipts);
   const row = await db.update("shifts", shift.id, {
     status: "closed", closedAt, closedBy: db.actorId, countedCash: toPiastre(counted), expectedCash: zu.cash.expected, difference: zu.cash.difference, zNumber, zReport: zu as unknown as Record<string, unknown>,
   });

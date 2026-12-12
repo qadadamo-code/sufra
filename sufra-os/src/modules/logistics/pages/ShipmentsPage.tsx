@@ -147,7 +147,7 @@ function ShipmentDetail({ v, s, onClose }: { v: LgxView; s: LgxDoc; onClose: () 
             <Row k={L("الاستلام من", "Pickup")} v={<span>{d.pickup.name}<span className="block text-[12.5px] text-muted">{d.pickup.address}</span></span>} />
             <Row k={L("التسليم في", "Drop-off")} v={<span>{d.dropoff.name}<span className="block text-[12.5px] text-muted">{d.dropoff.address}</span></span>} />
             <Row k={L("ميعاد الاستلام من المورد", "Pickup window")} v={<span className="num">{hm(d.pickupWindow.from)}–{hm(d.pickupWindow.to)}</span>} />
-            <Row k={L("ميعاد التسليم", "Delivery window")} v={<span className="num">{time(d.window.from)} – {hm(d.window.to)}</span>} />
+            <Row k={L("ميعاد التسليم", "Delivery window")} v={<span className="tabular-nums">{time(d.window.from)} – {hm(d.window.to)}</span>} />
             <Row k={L("الوصول المتوقع", "ETA")} v={<span className="num">{d.deliveredAt ? `${L("اتسلمت", "Delivered")} ${hm(d.deliveredAt)}` : hm(d.eta)}</span>} />
             <Row k={L("الناقل", "Carrier")} v={d.quote ? loc(d.quote.carrierName) : d.mode === "self" ? L("عربية المورد", "Supplier's vehicle") : "—"} />
             <Row k={L("السواق", "Driver")} v={d.driver ? `${d.driver.name} · ${d.driver.plate}` : "—"} />

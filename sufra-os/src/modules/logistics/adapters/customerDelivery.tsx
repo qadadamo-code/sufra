@@ -7,6 +7,7 @@
  *                                             priced from the BRANCH the order leaves from (multi-branch)
  *   requestPartnerDelivery(db, input, quote)  creates the customer_order shipment (idempotent per order) and books it
  */
+import "../partnersBridge"; // Partners: suspended partners get no offers
 import { useMemo, useState } from "react";
 import { Handshake, Star } from "lucide-react";
 import { useDb, useLive } from "@/data/hooks";

@@ -284,6 +284,8 @@ export interface MenuItem extends TenantRow {
   calories?: number | null;
   /** a combo/meal: selling it deducts each component's recipe */
   comboOf?: ComboComponent[];
+  /** سعر مفتوح: الكاشير بيكتب السعر وقت البيع (بملاحظة وموافقة حسب ملف المطعم). 0117 */
+  openPrice?: boolean;
   /** hidden from these channels (e.g. not on aggregators) */
   hiddenOn?: SalesChannel[];
   /** قنوات البيع (ids) اللي الصنف مش مفعل فيها: بيختفي من الكاشير لما الطلب عليها. 0049 */
@@ -445,6 +447,8 @@ export type CheckStatus = "open" | "bill_requested" | "paid" | "void";
 export type Discount = { kind: "percent"; rate: number } | { kind: "amount"; value: Units };
 
 export interface Check extends TenantRow {
+  /** عضو الولاء المربوط بالشيك واللي هيتستبدل (POS & Menu). 0117 */
+  loyalty?: import("./posMenuTypes").CheckLoyalty | null;
   branchId: string;
   /** first id is the primary table */
   tableIds: string[];
@@ -494,6 +498,12 @@ export interface Payment extends TenantRow {
   refundOf: string | null;
   /** طريقة الدفع المعرفة في الحسابات > المبيعات > طرق الدفع. 0049 */
   payMethodId?: string | null;
+  /** تقريب الكاش: + الزبون دفع أكتر من المطلوب، − أقل. 0117 */
+  rounding?: Units;
+  /** دفع بعملة أجنبية: العملة والمبلغ اللي اتسلم وسعر الصرف (الباقي دايماً بالجنيه). 0117 */
+  currency?: string | null;
+  fxAmount?: number | null;
+  fxRate?: number | null;
 }
 
 /* ───────────── Service ───────────── */
@@ -817,7 +827,7 @@ export interface Receipt extends TenantRow {
   issuedBy: string | null;
   bill: ReceiptBill;
   /** payMethodId + label: the sales pay method of الحسابات: the posting goes to its account, the bill shows its name */
-  payments: { method: PaymentMethod; amount: Units; tip: Units; payMethodId?: string | null; label?: string | null }[];
+  payments: { method: PaymentMethod; amount: Units; tip: Units; payMethodId?: string | null; label?: string | null; /** 0117 */ rounding?: Units; currency?: string | null; fxAmount?: number | null; fxRate?: number | null; tendered?: Units | null }[];
   /** RC: the original sale */
   refundOf: string | null;
   etaUuid: string | null;
@@ -1293,6 +1303,8 @@ export interface Collections {
   boPeriods: import("./backOfficeTypes").BoPeriodRow;
   /* الولاء والنمو: points, tiers, cards, gifts, campaigns, Sufra ads (0150_loyalty_growth.sql, ./loyaltyTypes.ts) */
   lgDocs: import("./loyaltyTypes").LgDoc;
+  /* الشركاء والثقة: applications, partners, trust txns, escrow, disputes, ledger, ratings (0161_partners.sql, ./partnerTypes.ts) */
+  partnerDocs: import("./partnerTypes").PartnerDocRow;
 }
 export type CollectionName = keyof Collections;
 export type RowOf<C extends CollectionName> = Collections[C];
@@ -1444,6 +1456,7 @@ export const TABLE_NAMES: { [C in CollectionName]: string } = {
   boApprovalRules: "bo_approval_rules",
   boPeriods: "bo_periods",
   lgDocs: "lg_docs",
+  partnerDocs: "partner_docs",
 };
 export const COLLECTIONS = Object.keys(TABLE_NAMES) as CollectionName[];
 

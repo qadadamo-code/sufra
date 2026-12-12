@@ -622,3 +622,24 @@ export interface PartnersState {
   audit: AuditEntry[];
   seq: number;
 }
+
+/* ───────── storage on the shared data layer (collection `partnerDocs`, table partner_docs, 0161) ───────── */
+
+/** one row per entity of PartnersState; `data` holds the entity as the app writes it */
+export const PARTNER_DOC_KINDS = ["application", "partner", "review", "dispute", "escrow", "ledger", "rating", "flag", "appeal", "policy", "audit", "txn", "meta"] as const;
+export type PartnerDocKind = (typeof PARTNER_DOC_KINDS)[number];
+export interface PartnerDocRow {
+  id: string;
+  createdAt: string;
+  updatedAt: string;
+  /** the partner organisation the row belongs to (RLS): partner id, restaurant id for restaurants, application id; nil uuid = platform */
+  orgId: string;
+  branchId: string | null;
+  kind: PartnerDocKind;
+  partnerKind: PartnerKind | null;
+  code: string;
+  name: string;
+  status: string;
+  data: Record<string, unknown>;
+  createdBy?: string | null;
+}
