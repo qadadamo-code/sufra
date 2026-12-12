@@ -30,6 +30,7 @@ import { KitchenTicketView, SAMPLE_TICKET, TICKET_KEYS, ticketLayout } from "../
 import { allPrinters, devicePrinter, savedPrintOf, setDevicePrinter, withPrintAll } from "../print/setup";
 import { useSession } from "@/auth/session";
 import { mainBranchOf, onMenuOf } from "../menu/menuBranch";
+import { cn } from "@/lib/cn";
 
 const InvoiceDesigner = lazy(() => import("@/modules/settings/invoice/InvoiceDesigner"));
 
@@ -216,6 +217,7 @@ function Cashier({ setup, save, readOnly, branchId }: Props & { branchId: string
           options={[{ value: "menu", label: "زي ترتيب المنيو" }, { value: "custom", label: "ترتيب خاص" }]} />
         {setup.posCatOrder?.length ? <CustomCatOrder cats={posCats} order={setup.posCatOrder} readOnly={readOnly} where="شاشة الكاشير" open={posOpen} setOpen={setPosOpen} onSave={(posCatOrder) => void save({ posCatOrder })} /> : null}
       </Card>
+      <CatColorsEdit setup={setup} save={save} readOnly={readOnly} cats={posCats} />
       <Suspense fallback={<Skeleton className="h-64" />}><InvoiceDesigner embedded /></Suspense>
     </div>
   );
@@ -253,6 +255,7 @@ function Kitchen({ setup, save, readOnly, branchId }: Props & { branchId: string
         {setup.kitchenSort === "custom" ? <CustomCatOrder cats={cats} order={setup.kitchenCatOrder ?? []} readOnly={readOnly} open={catOpen} setOpen={setCatOpen} onSave={(kitchenCatOrder) => void save({ kitchenCatOrder })} /> : null}
       </Card>
       <KitchenTimeEdit setup={setup} save={save} readOnly={readOnly} />
+      {setup.kitchenPrint ? <CatPrepEdit setup={setup} save={save} readOnly={readOnly} cats={cats} /> : null}
       {!setup.kitchenPrint ? <ReviewEdit setup={setup} save={save} readOnly={readOnly} /> : null}
       {setup.kitchenPrint ? <>
       <div className="grid items-start gap-5 lg:grid-cols-2">
@@ -296,6 +299,81 @@ function KitchenTimeEdit({ setup, save, readOnly }: Props) {
         {num("زيادة لكل فئة مختلفة في الأوردر", "perCategory", "دقيقة")}
       </div>
       <p className="text-[13px] text-muted">مثال من غير زيادة الفئات: {ex}</p>
+    </Card>
+  );
+}
+
+type CatRow = { id: string; name: { ar: string; en: string }; color?: string | null };
+
+/** وقت التجهيز لكل فئة: نظام الطابعات بس؛ الأوردر بياخد أطول وقت بين فئاته */
+function CatPrepEdit({ setup, save, readOnly, cats }: Props & { cats: CatRow[] }) {
+  const t = kitchenTimeOf(setup.kitchenTime);
+  const m = setup.catPrepMin ?? {};
+  const put = (id: string, v: number) => {
+    const next = { ...m };
+    if (v > 0) next[id] = v;
+    else delete next[id];
+    void save({ catPrepMin: next });
+  };
+  return (
+    <Card className="grid gap-3 p-4" data-cat-prep>
+      <Head title="وقت التجهيز لكل فئة" help={`الأوردر بياخد أطول وقت بين فئاته، وبعدها زيادة الأوردرات والفئات زي ما هي. الفئة الفاضية بتاخد وقت الأوردر العادي (${t.baseMin} د).`} />
+      <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
+        {cats.map((c) => (
+          <label key={c.id} className="flex items-center gap-2 rounded-xl border border-line px-3 py-1.5">
+            <span className="min-w-0 flex-1 truncate text-[14px] font-semibold">{c.name.ar || c.name.en}</span>
+            <input type="number" inputMode="numeric" min={0} dir="ltr" disabled={readOnly} aria-label={`وقت تجهيز ${c.name.ar || c.name.en}`} placeholder={String(t.baseMin)} defaultValue={m[c.id] ? String(m[c.id]) : ""}
+              className="num h-9 w-16 rounded-lg border border-line bg-surface px-2 text-center text-[15px] outline-none focus:border-primary"
+              onBlur={(e) => { const v = Math.max(0, Math.round(Number(e.target.value) || 0)); if (v !== (m[c.id] ?? 0)) put(c.id, v); }} />
+            <span className="text-[12.5px] text-muted">د</span>
+          </label>
+        ))}
+      </div>
+      {!cats.length ? <p className="text-[13px] text-muted">مفيش فئات في منيو الفرع.</p> : null}
+    </Card>
+  );
+}
+
+/** لون الفئة في شاشة الكاشير: للتمييز بين الفئات وكروت أصنافها */
+export const CAT_SWATCHES = ["#E53935", "#F4511E", "#F8BB18", "#7CB342", "#2E9E5B", "#00897B", "#039BE5", "#3949AB", "#8E24AA", "#D81B60", "#6D4C41", "#546E7A"];
+function CatColorsEdit({ setup, save, readOnly, cats }: Props & { cats: CatRow[] }) {
+  const m = setup.posCatColors ?? {};
+  const [open, setOpen] = useState<string | null>(null);
+  const put = (id: string, v: string | null) => {
+    const next = { ...m };
+    if (v) next[id] = v;
+    else delete next[id];
+    void save({ posCatColors: next });
+  };
+  return (
+    <Card className="grid gap-3 p-4" data-cat-colors>
+      <Head title="ألوان الفئات" help="لون كل فئة في شاشة الكاشير: زر الفئة وكروت أصنافها بتاخد اللون ده عشان تتميز" />
+      <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
+        {cats.map((c) => {
+          const col = m[c.id] ?? c.color ?? "#F8BB18";
+          return (
+            <div key={c.id} className="grid gap-2 rounded-xl border border-line px-3 py-2">
+              <div className="flex items-center gap-2">
+                <span className="size-6 shrink-0 rounded-full border border-line" style={{ background: col }} aria-hidden />
+                <span className="min-w-0 flex-1 truncate text-[14px] font-semibold">{c.name.ar || c.name.en}</span>
+                {!readOnly ? <Button size="sm" variant="outline" onClick={() => setOpen(open === c.id ? null : c.id)}>{open === c.id ? "تمام" : "غيّر اللون"}</Button> : null}
+              </div>
+              {open === c.id ? (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {CAT_SWATCHES.map((x) => (
+                    <button key={x} type="button" aria-label={`لون ${x}`} onClick={() => put(c.id, x)} className={cn("size-8 rounded-full border-2", col.toLowerCase() === x.toLowerCase() ? "border-ink" : "border-transparent")} style={{ background: x }} />
+                  ))}
+                  <label className="relative grid size-8 cursor-pointer place-items-center overflow-hidden rounded-full border border-line text-[11px] font-bold text-muted" title="لون تاني">
+                    +
+                    <input type="color" value={col} onChange={(e) => put(c.id, e.target.value)} className="absolute inset-0 cursor-pointer opacity-0" aria-label="لون تاني" />
+                  </label>
+                  {m[c.id] ? <Button size="sm" variant="ghost" onClick={() => put(c.id, null)}>الأصلي</Button> : null}
+                </div>
+              ) : null}
+            </div>
+          );
+        })}
+      </div>
     </Card>
   );
 }

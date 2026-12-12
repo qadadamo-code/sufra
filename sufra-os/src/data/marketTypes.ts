@@ -75,6 +75,12 @@ export interface MarketSupplier extends BaseRow {
   featured: boolean;
   bio: Localized;
   color: string;
+  /** supplier-scoped settings (src/modules/market/settings.ts, scope "supplier") */
+  prefs: Record<string, unknown>;
+  /** capacity calendar: day → max orders / max value it accepts that day (missing = no cap) */
+  capacity: Record<string, { orders: number; value: Units; closed?: boolean }>;
+  /** price lists per zone / tier: area id → bp off (negative = surcharge) */
+  zonePricing: Record<string, number>;
 }
 
 export interface MarketRatingAgg {
@@ -291,6 +297,12 @@ export interface MarketOrder extends TenantRow {
   events: MarketEventEntry[];
   note: string;
   approvedBy: string | null;
+  /** approval chain when the order is above the branch's spend limit */
+  approval: { needed: boolean; steps: { role: string; by: string | null; at: string | null; decision: "pending" | "approved" | "declined" }[] } | null;
+  /** recurring order template this order came from / defines */
+  standing: MarketStanding | null;
+  /** escrow (Partners team): money held by Sufra until the GRN */
+  escrow: { held: Units; releasedAt: string | null } | null;
 }
 
 export type DisputeKind = "missing" | "wrong_qty" | "quality" | "damaged" | "price";
@@ -333,6 +345,20 @@ export interface MarketSettings extends BaseRow {
   defaultRfqHours: number;
   /** per-supplier commission override, percent ×100 (bp); empty = the plan */
   commissionOverrides: Record<string, number>;
+  /** platform-scoped settings (src/modules/market/settings.ts, scope "platform") */
+  values: Record<string, unknown>;
+}
+
+/** A restaurant's market settings (one row per restaurant; scope "org" in src/modules/market/settings.ts). */
+export interface MarketPrefs extends TenantRow {
+  values: Record<string, unknown>;
+}
+
+/** recurring order: the same cart every week on these days (BlueCart standing orders) */
+export interface MarketStanding {
+  days: number[];
+  slot: string;
+  active: boolean;
 }
 
 /** Per-branch purchasing rules (the owner's multi-branch sourcing). */
@@ -354,4 +380,8 @@ export interface BranchPurchaseRule extends TenantRow {
   transferRadiusKm: number;
   /** central warehouse / kitchen that can consolidate and supply this branch */
   centralBranchId: string | null;
+  /** monthly purchasing budget for the branch (0 = none) */
+  monthlyBudget: Units;
+  /** who approves above the spend limit, in order (e.g. manager then owner above 2× the limit) */
+  approvalChain: { role: string; above: Units }[];
 }

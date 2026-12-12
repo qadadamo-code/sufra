@@ -1253,6 +1253,7 @@ export interface Collections {
   marketEvents: import("./marketTypes").MarketEvent;
   marketSettings: import("./marketTypes").MarketSettings;
   branchPurchaseRules: import("./marketTypes").BranchPurchaseRule;
+  marketPrefs: import("./marketTypes").MarketPrefs;
 }
 export type CollectionName = keyof Collections;
 export type RowOf<C extends CollectionName> = Collections[C];
@@ -1390,6 +1391,7 @@ export const TABLE_NAMES: { [C in CollectionName]: string } = {
   marketEvents: "market_events",
   marketSettings: "market_settings",
   branchPurchaseRules: "branch_purchase_rules",
+  marketPrefs: "market_prefs",
 };
 export const COLLECTIONS = Object.keys(TABLE_NAMES) as CollectionName[];
 

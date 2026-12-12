@@ -23,7 +23,8 @@ export type LgxKind =
   | "dispute"      // DisputeData
   | "entry"        // one money line: freight, commission, penalty, COD … (EntryData)
   | "statement"    // a statement or invoice for one party and period (StatementData)
-  | "driver-app";  // an independent driver's application to join (DriverAppData)
+  | "backhaul"     // a return-leg capacity offer from a carrier going back empty (BackhaulData)
+  | "settings";    // the logistics settings (LogisticsSettings in src/modules/logistics/lib/settings.ts), one row
 
 export interface LgxDoc {
   id: string;
@@ -227,6 +228,8 @@ export interface LateTier {
 
 export interface TermsData {
   carrierId: string | null;
+  /** whose terms: a carrier's, a supplier's (e.g. its receiving and returns rules), a restaurant's (its receiving hours), or null = Sufra's */
+  owner: PartyRef | null;
   version: number;
   title: Localized;
   effectiveFrom: string;
@@ -247,6 +250,12 @@ export interface TermsData {
   /** the share of the goods' value charged for a cold-chain break (bp) */
   temperature: { chilledMaxC: number; frozenMaxC: number; liabilityBp: number };
   responsibility: Record<LiabilityEvent, PartyKind>;
+  /** SLA per service level: minutes allowed from booking to pickup and from pickup to delivery */
+  slaTiers: Record<ServiceLevel, { pickupMin: number; deliveryMin: number }>;
+  /** events that suspend the SLA and its penalties once the platform accepts them */
+  forceMajeure: { events: Localized[]; maxHours: number };
+  /** who may waive a charge, and up to how much without the platform */
+  waivers: { byVictimUpTo: Units; platformAbove: boolean };
   clauses: Localized[];
   /** who must accept it before booking */
   requiredFrom: PartyKind[];
@@ -385,7 +394,14 @@ export interface ShipmentData {
   pickedUpAt: string | null;
   deliveredAt: string | null;
   routeId?: string | null;
-  failReason?: string | null;
+  /** minutes the driver waited at each end (beyond the arrival) */
+  waits: { pickupMin: number; dropoffMin: number };
+  /** set when a shipment fails: whose side it was */
+  failReason?: "restaurant_closed" | "supplier_not_ready" | "carrier_no_show" | "refused" | "address" | "vehicle" | "other" | null;
+  /** charges the party that would receive them gave up (by event) */
+  waivers?: { event: LiabilityEvent; by: string; party: PartyKind; reason: string; at: string }[];
+  /** a force-majeure claim (road closure, storm, curfew …); approved = penalties for lateness are not charged */
+  forceMajeure?: { reason: string; by: string; at: string; status: "claimed" | "approved" | "rejected" } | null;
   /** penalties already settled into entries (so a recompute does not double them) */
   settled?: boolean;
   notes?: string;
@@ -450,7 +466,7 @@ export interface DisputeData {
 
 /* ───────── money ───────── */
 
-export type EntryType = "freight" | "commission" | "penalty_late" | "damage" | "loss" | "temperature" | "no_show" | "waiting" | "cod_collected" | "cod_fee" | "insurance" | "payout" | "adjustment";
+export type EntryType = "freight" | "commission" | "penalty_late" | "damage" | "loss" | "temperature" | "no_show" | "waiting" | "cod_collected" | "cod_remit" | "cod_fee" | "insurance" | "payout" | "waiver" | "adjustment";
 export interface EntryData {
   type: EntryType;
   shipmentId: string | null;
@@ -476,23 +492,31 @@ export interface StatementData {
   paidAt?: string | null;
 }
 
-/* ───────── driver applications ───────── */
+/* ───────── partners (owned by the Partners team) ───────── */
 
-export type DriverStage = "applied" | "documents" | "vehicle_check" | "training" | "probation" | "active" | "rejected" | "suspended";
-export interface DriverAppData {
-  fullName: string;
-  phone: string;
-  nationalId: string;
-  birthYear: number;
-  city: string;
-  vehicle: { type: Extract<VehicleType, "motorbike" | "car">; plate: string; model: string; year: number; owned: boolean };
-  /** join as an independent Sufra partner, or under a delivery company */
-  joinCarrierId: string | null;
-  docs: DocCheck[];
-  vehicleCheck: { item: string; ok: boolean | null }[];
-  quiz: { score: number; total: number; at: string | null; attempts: number };
-  probation: { from: string | null; until: string | null; trips: number; onTimePct: number; rating: number; complaints: number };
-  stageLog: { at: string; stage: DriverStage; by: string; note?: string }[];
-  /** the carrier created for them once active */
-  carrierId?: string | null;
+/** what the Partners team (onboarding, KYC, acceptance tiers, disputes desk) tells logistics about a carrier or driver */
+export interface PartnerStanding {
+  status: "applied" | "under_review" | "probation" | "active" | "suspended" | "rejected";
+  /** acceptance tier, e.g. "bronze" | "silver" | "gold"; logistics ranks quotes with it */
+  tier: string | null;
+  suspended: boolean;
+  reason?: string | null;
+}
+
+/* ───────── backhaul ───────── */
+
+export interface BackhaulData {
+  carrierId: string;
+  vehicle: VehicleType;
+  /** where the vehicle will be empty, and where it is heading back */
+  from: LatLng & { label: string };
+  to: LatLng & { label: string };
+  freeFrom: string;
+  freeTo: string;
+  freeKg: number;
+  freeM3: number;
+  chilled: boolean;
+  /** discount on the normal quote, bp */
+  discountBp: number;
+  matchedShipmentIds: string[];
 }

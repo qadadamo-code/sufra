@@ -45,6 +45,38 @@ export interface WaiterContext {
   budget?: number | null;
   /** what is already in the cart: item ids and quantities */
   cart?: { itemId: string; qty: number }[];
+  /** the restaurant's rules (settings.guest.waiter) — enforced server-side too */
+  rules?: WaiterRules;
+}
+
+/** What the owner controls (Settings → Guest experience → AI waiter). */
+export interface WaiterRules {
+  upsell: "off" | "gentle" | "active";
+  maxUpsell: number;
+  promoted: string[];
+  excluded: string[];
+  disclaimer: boolean;
+  services: boolean;
+  tone: "friendly" | "formal" | "playful";
+  budgetHelper: boolean;
+  houseNote: string;
+}
+export const DEFAULT_RULES: WaiterRules = { upsell: "gentle", maxUpsell: 1, promoted: [], excluded: [], disclaimer: true, services: true, tone: "friendly", budgetHelper: true, houseNote: "" };
+
+export function parseRules(v: unknown): WaiterRules {
+  const r = (v ?? {}) as Record<string, unknown>;
+  const ids = (x: unknown) => (Array.isArray(x) ? x.map(id).filter(Boolean).slice(0, 40) : []);
+  return {
+    upsell: r.upsell === "off" || r.upsell === "active" ? r.upsell : "gentle",
+    maxUpsell: Math.round(num(r.maxUpsell, 0, 3) ?? 1),
+    promoted: ids(r.promoted),
+    excluded: ids(r.excluded),
+    disclaimer: r.disclaimer !== false,
+    services: r.services !== false,
+    tone: r.tone === "formal" || r.tone === "playful" ? r.tone : "friendly",
+    budgetHelper: r.budgetHelper !== false,
+    houseNote: clean(r.houseNote, 200),
+  };
 }
 
 export interface WaiterRequest {
@@ -158,6 +190,7 @@ export function parseRequest(raw: unknown): WaiterRequest {
     mode: c.mode === "online" ? "online" : "table",
     party: num(c.party, 1, 40),
     budget: num(c.budget, 0, 1_000_000),
+    rules: parseRules(c.rules),
     cart: (Array.isArray(c.cart) ? c.cart : []).slice(0, 50).map((l) => ({ itemId: id((l as { itemId?: unknown })?.itemId), qty: num((l as { qty?: unknown })?.qty, 1, 50) ?? 1 })).filter((l) => l.itemId),
   };
   const tableCode = typeof b.tableCode === "string" && /^[A-Z0-9-]{1,16}$/i.test(b.tableCode) ? b.tableCode.toUpperCase() : null;
@@ -191,18 +224,19 @@ export function defaultOptions(menu: WaiterMenu, item: WaiterItem): string[] {
  * item's groups and respect min/max (missing required options are filled with the defaults), a short clean note;
  * service actions from the fixed list, and only on the table page. Duplicates are merged.
  */
-export function validateSuggestions(raw: unknown, menu: WaiterMenu, mode: WaiterContext["mode"]): Suggestion[] {
+export function validateSuggestions(raw: unknown, menu: WaiterMenu, mode: WaiterContext["mode"], rules: WaiterRules = DEFAULT_RULES): Suggestion[] {
   const out: Suggestion[] = [];
   for (const s0 of Array.isArray(raw) ? raw.slice(0, 20) : []) {
     const s = (s0 ?? {}) as Record<string, unknown>;
     if (s.kind === "service") {
       const action = s.action as ServiceAction;
-      if (mode !== "table" || !SERVICE_ACTIONS.includes(action) || out.some((x) => x.kind === "service" && x.action === action)) continue;
+      if (mode !== "table" || !rules.services || !SERVICE_ACTIONS.includes(action) || out.some((x) => x.kind === "service" && x.action === action)) continue;
       out.push({ kind: "service", action, reason: clean(s.reason, 160) });
       continue;
     }
     if (s.kind !== "add") continue;
     const item = itemById(menu, String(s.itemId ?? ""));
+    // excluded dishes can still be added when the guest named them — the model only proposes what was asked
     if (!item || !item.available) continue;
     const qty = Math.round(num(s.qty, 1, LIMITS.qty) ?? 1);
     const groups = groupsOf(menu, item);

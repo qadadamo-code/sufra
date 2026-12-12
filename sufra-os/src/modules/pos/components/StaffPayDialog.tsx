@@ -2,7 +2,7 @@
  * على حساب موظف: الكاشير بيبعت الفاتورة للموظف، والموظف بيوافق بالرقم السري من جهازه.
  * الخصم ووجبة الوردية بيتحسبوا من ملف الموظف ويتحطوا خصم على الفاتورة؛ أول ما يوافق الدفعة بتتسجل والشيك بيتقفل.
  */
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Hourglass, UserRound, X } from "lucide-react";
 import { useSession } from "@/auth/session";
 import { useDb, useLive, useRepo } from "@/data/hooks";
@@ -42,16 +42,22 @@ export function StaffPayDialog({ open, onClose, check, items, menu, buyer, part 
   const liveReq = useLive("staffRequests", { where: { id: reqId ?? "-" } }, { enabled: !!reqId }).data.find((r) => r.id === reqId) ?? null;
   // the answer from the phone: polled every 3 s in case the live update is late
   const [polled, setPolled] = useState<StaffRequest | null>(null);
-  useEffect(() => {
-    if (!reqId) return setPolled(null);
-    const t = setInterval(() => void db.get("staffRequests", reqId).then((r) => r && setPolled(r)).catch(() => undefined), 1000);
-    return () => clearInterval(t);
-  }, [reqId]); // eslint-disable-line react-hooks/exhaustive-deps
   const req = polled && polled.status !== "pending" && polled.id === reqId ? polled : liveReq;
+  // بيسأل بس وهو مستني رد الموبايل والشاشة مفتوحة (الكاشير كان بيعلق: 05)
+  const asking = open && !!reqId && (!req || req.status === "pending");
+  useEffect(() => {
+    if (!asking || !reqId) return;
+    const t = setInterval(() => void db.get("staffRequests", reqId).then((r) => r && setPolled(r)).catch(() => undefined), 2000);
+    return () => clearInterval(t);
+  }, [asking, reqId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (!open || !buyer) return;
     setReqId(null);
+    setPolled(null);
+    setRingFrom(0);
+    setCompleting(false);
+    done.current = null;
     setUsed(null);
     void usedOf(db, buyer.memberId).then(setUsed);
   }, [open, buyer?.memberId]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -73,7 +79,8 @@ export function StaffPayDialog({ open, onClose, check, items, menu, buyer, part 
     else if (isStaffDiscount(check)) await setBillDiscount(db, check.id, null, null, null);
   };
 
-  const send = async (): Promise<StaffRequest | null> => {
+  /** notify = يبعت للموبايل ويرن؛ من غيره (الرقم السري على الكاشير) مفيش إشعار */
+  const send = async (notify = true): Promise<StaffRequest | null> => {
     if (!check || !price || !buyer || overLimit) return null;
     setBusy(true);
     try {
@@ -88,8 +95,10 @@ export function StaffPayDialog({ open, onClose, check, items, menu, buyer, part 
         data: { name: buyer.profile.name, cashier: staff?.name ?? "", cashierId: staff?.id ?? null, gross: price.gross, meal: price.meal, discount: price.discount, pct: buyer.profile.pct, lines: live.map((i) => ({ qty: i.qty, name: i.name.ar || i.name.en })), finEmployeeId: buyer.profile.finEmployeeId },
       });
       setReqId(r.id);
-      setRingFrom(Date.now());
-      push(r.id, amount);
+      if (notify) {
+        setRingFrom(Date.now());
+        push(r.id, amount);
+      }
       return r;
     } catch (e) {
       toast({ tone: "error", title: "تعذر إرسال الطلب", description: e instanceof Error ? e.message : String(e) });
@@ -105,14 +114,14 @@ export function StaffPayDialog({ open, onClose, check, items, menu, buyer, part 
   };
   const [ringFrom, setRingFrom] = useState(0);
   useEffect(() => {
-    if (!req || req.status !== "pending") return;
+    if (!open || !req || req.status !== "pending" || !ringFrom) return;
     let n = 0;
     const t = setInterval(() => {
       if (Date.now() - ringFrom > 120_000 || ++n > 40) return clearInterval(t);
       push(req.id, req.amount);
     }, 3000);
     return () => clearInterval(t);
-  }, [req?.id, req?.status, ringFrom]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [open, req?.id, req?.status, ringFrom]); // eslint-disable-line react-hooks/exhaustive-deps
   // الموظف يكتب الرقم السري بتاعه على الكاشير نفسه، قبل الإرسال أو وهو مستني
   const [pinErr, setPinErr] = useState<string | null>(null);
   const pinHere = async (pin: string) => {
@@ -123,28 +132,35 @@ export function StaffPayDialog({ open, onClose, check, items, menu, buyer, part 
       return false;
     }
     setPinErr(null);
-    const r = req && req.status === "pending" ? req : await send();
+    const r = req && req.status === "pending" ? req : await send(false);
     if (!r) return false;
     await answerRequest(db, r, true);
+    // على طول من غير ما يستنى التحديث: الدفعة تتسجل والطلب يتقفل ويتطبع
+    await complete({ ...r, status: "approved" });
     return true;
   };
 
-  // the employee approved: the payment goes on his account and the bill closes
+  // the employee approved: the payment goes on his account, the bill closes and the receipt prints, once per request
+  const done = useRef<string | null>(null);
+  const [completing, setCompleting] = useState(false);
+  const complete = async (r: StaffRequest) => {
+    if (!check || !buyer || done.current === r.id) return;
+    done.current = r.id;
+    setCompleting(true);
+    try {
+      const p = r.amount > 0 ? await takePayment(db, check, { method: "employee", amount: r.amount, tip: 0, tendered: null, reference: buyer.profile.name }) : null;
+      void markUsed(db, r, (p as { id?: string } | null)?.id ?? null).catch(() => undefined);
+      toast({ tone: "success", title: `${buyer.profile.name} وافق`, description: `${egp(r.amount)} على حسابه` });
+      await onPaid();
+    } catch (e) {
+      done.current = null;
+      toast({ tone: "error", title: "تعذر تسجيل الدفعة", description: e instanceof Error ? e.message : String(e) });
+    } finally {
+      setCompleting(false);
+    }
+  };
   useEffect(() => {
-    if (!req || req.status !== "approved" || !check || !buyer) return;
-    let gone = false;
-    void (async () => {
-      try {
-        const p = req.amount > 0 ? await takePayment(db, check, { method: "employee", amount: req.amount, tip: 0, tendered: null, reference: buyer.profile.name }) : null;
-        if (gone) return;
-        await markUsed(db, req, (p as { id?: string } | null)?.id ?? null);
-        toast({ tone: "success", title: `${buyer.profile.name} وافق`, description: `${egp(req.amount)} على حسابه` });
-        await onPaid();
-      } catch (e) {
-        toast({ tone: "error", title: "تعذر تسجيل الدفعة", description: e instanceof Error ? e.message : String(e) });
-      }
-    })();
-    return () => void (gone = true);
+    if (req && req.status === "approved") void complete(req);
   }, [req?.status]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const close = async () => {
@@ -171,21 +187,24 @@ export function StaffPayDialog({ open, onClose, check, items, menu, buyer, part 
             {left != null ? <div className="flex justify-between text-[13px]"><dt className="text-muted">فاضل من حده الشهري</dt><dd className="num">{egp(left)}</dd></div> : null}
           </dl>
           {overLimit ? <p className="rounded-xl bg-danger-soft px-3 py-2 text-[13.5px] font-semibold text-danger">الفاتورة أكبر من الفاضل من حده الشهري. يدفع الفرق كاش الأول أو يشيل أصناف.</p> : null}
-          {waiting ? (
+          {completing ? (
+            <p className="flex items-center gap-2 rounded-xl bg-ok-soft px-3 py-3 text-[14px] font-semibold text-ok"><Hourglass className="size-5 animate-pulse" /> {buyer.profile.name} وافق، جاري تقفيل الطلب والطباعة…</p>
+          ) : waiting && ringFrom ? (
             <p className="flex items-center gap-2 rounded-xl bg-warn-soft px-3 py-3 text-[14px] font-semibold text-warn"><Hourglass className="size-5 animate-pulse" /> مستني {buyer.profile.name} يوافق ويكتب الرقم السري من جهازه…</p>
           ) : declined ? (
             <p className="flex items-center gap-2 rounded-xl bg-danger-soft px-3 py-3 text-[14px] font-semibold text-danger"><X className="size-5" /> {buyer.profile.name} رفض الطلب</p>
           ) : req ? (
             <p className="rounded-xl bg-ok-soft px-3 py-3 text-[14px] font-semibold text-ok">{STATUS_LABEL[req.status]}</p>
           ) : null}
-          {!req || declined ? (
-            <Button size="lg" block icon={<UserRound />} loading={busy} disabled={!!overLimit || !live.length || charge <= 0} onClick={() => void send()}>ابعت للموظف يوافق على موبايله</Button>
-          ) : null}
-          {(!req || waiting || declined) && !overLimit && charge > 0 ? (
-            <div className="grid gap-2 border-t border-line pt-3">
-              <p className="text-center text-[13.5px] font-semibold">أو {buyer.profile.name} يكتب الرقم السري بتاعه هنا</p>
+          {/* الموظف يوافق بالرقم السري على الكاشير نفسه، والموبايل اختياري */}
+          {(!req || waiting || declined) && !overLimit && charge > 0 && !completing ? (
+            <div className="grid gap-2">
+              <p className="text-center text-[13.5px] font-semibold">{buyer.profile.name} يكتب الرقم السري بتاعه هنا للموافقة</p>
               <PinPad key={reqId ?? "-"} onComplete={pinHere} error={pinErr} size="md" />
             </div>
+          ) : null}
+          {(!req || declined || (waiting && !ringFrom)) && !completing ? (
+            <Button variant="outline" block icon={<UserRound />} loading={busy} disabled={!!overLimit || !live.length || charge <= 0} onClick={() => void send()}>أو ابعت له يوافق من موبايله</Button>
           ) : null}
           <Button variant="secondary" block onClick={() => void close()}>{waiting ? "إلغاء الطلب" : "رجوع"}</Button>
         </div>
