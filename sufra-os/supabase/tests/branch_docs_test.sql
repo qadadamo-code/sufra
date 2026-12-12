@@ -118,6 +118,45 @@ end $$;
 update public.branch_docs set data = '{}' where kind = 'settings';
 reset role;
 
+-- ─── 0119: budget spend from Market orders: any member of the order's branch, amount from the order, once per order ───
+insert into public.market_suppliers (id) values ('cccccccc-0000-4000-8000-0000000000f1');
+insert into public.market_orders (id, restaurant_id, supplier_id, branch_id, totals) values
+  ('cccccccc-0000-4000-8000-0000000000e1', 'cccccccc-0000-4000-8000-000000000001', 'cccccccc-0000-4000-8000-0000000000f1', 'cccccccc-0000-4000-8000-00000000000a', '{"total":150000000}'),
+  ('cccccccc-0000-4000-8000-0000000000e2', 'cccccccc-0000-4000-8000-000000000001', 'cccccccc-0000-4000-8000-0000000000f1', 'cccccccc-0000-4000-8000-00000000000b', '{"total":5}');
+select pg_temp.act('cccccccc-0000-4000-8000-0000000000a3') \g /dev/null
+set role authenticated;
+do $$ declare ok boolean := false; r jsonb; begin
+  r := public.branch_budget_spend('market_order', 'cccccccc-0000-4000-8000-0000000000e1', false, 'produce');
+  if r ->> 'status' <> 'spent' or (r ->> 'amount')::bigint <> 150000000 then raise exception 'spend not recorded from the order: %', r; end if;
+  perform public.branch_budget_spend('market_order', 'cccccccc-0000-4000-8000-0000000000e1');
+  begin perform public.branch_budget_spend('market_order', 'cccccccc-0000-4000-8000-0000000000e2'); exception when insufficient_privilege then ok := true; end;
+  if not ok then raise exception 'waiter of A recorded a spend on a branch B order'; end if;
+  ok := false;
+  begin perform public.branch_budget_spend('expense', 'cccccccc-0000-4000-8000-0000000000e1'); exception when invalid_parameter_value then ok := true; end;
+  if not ok then raise exception 'unknown spend source accepted'; end if;
+end $$;
+reset role;
+do $$ begin
+  if (select count(*) from public.branch_docs where kind = 'budget' and code like 'spend:%') <> 1 then raise exception 'spend recorded twice'; end if;
+  if (select data ->> 'category' from public.branch_docs where code like 'spend:%') <> 'produce' then raise exception 'spend category lost'; end if;
+end $$;
+select pg_temp.act('cccccccc-0000-4000-8000-0000000000a2') \g /dev/null
+set role authenticated;
+do $$ declare r jsonb; begin
+  r := public.branch_budget_spend('market_order', 'cccccccc-0000-4000-8000-0000000000e1', true);
+  if r ->> 'status' <> 'reversed' then raise exception 'cancel did not reverse the spend'; end if;
+  r := public.branch_budget_spend('market_order', 'cccccccc-0000-4000-8000-0000000000e1');
+  if r ->> 'status' <> 'reversed' then raise exception 'a reversed spend counted again'; end if;
+end $$;
+reset role;
+select pg_temp.act('cccccccc-0000-4000-8000-0000000000a4') \g /dev/null
+set role authenticated;
+do $$ declare ok boolean := false; begin
+  begin perform public.branch_budget_spend('market_order', 'cccccccc-0000-4000-8000-0000000000e1'); exception when insufficient_privilege then ok := true; end;
+  if not ok then raise exception 'another restaurant recorded a spend'; end if;
+end $$;
+reset role;
+
 -- ─── another restaurant sees nothing ───
 select pg_temp.act('cccccccc-0000-4000-8000-0000000000a4') \g /dev/null
 set role authenticated;
@@ -134,11 +173,14 @@ do $$ declare ok boolean := false; begin
   ok := false;
   begin perform public.branch_policy_ack(gen_random_uuid(), gen_random_uuid()); exception when insufficient_privilege then ok := true; end;
   if not ok then raise exception 'anon can call branch_policy_ack'; end if;
+  ok := false;
+  begin perform public.branch_budget_spend('market_order', gen_random_uuid()); exception when insufficient_privilege then ok := true; end;
+  if not ok then raise exception 'anon can call branch_budget_spend'; end if;
 end $$;
 reset role;
 do $$ begin
-  if exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname = 'branch_policy_ack' and not coalesce(array_to_string(p.proconfig, ','), '') like '%search_path=""%') then
-    raise exception 'branch_policy_ack has no empty search_path';
+  if exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname in ('branch_policy_ack', 'branch_budget_spend', 'branch_rules_guard') and not coalesce(array_to_string(p.proconfig, ','), '') like '%search_path=""%') then
+    raise exception 'a branch_docs function has no empty search_path';
   end if;
 end $$;
 \echo BRANCH_DOCS_DB_TESTS_PASSED

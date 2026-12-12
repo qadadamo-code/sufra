@@ -151,8 +151,14 @@
       "requestMethod": "GET"
     },
     "partners-daily": {
-      "schedule": "17 1 * * *",
+      "schedule": "17 3 * * *",
+      "timezone": "Africa/Cairo",
       "path": "/api/partners-daily",
+      "requestMethod": "GET"
+    },
+    "loyalty-journeys": {
+      "schedule": "7 * * * *",
+      "path": "/api/journeys-run",
       "requestMethod": "GET"
     }
   }
