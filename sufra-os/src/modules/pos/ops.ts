@@ -3,9 +3,9 @@
  * kitchen display and other tablets see each change live. Totals are always recomputed with @finance/tax.
  */
 import { inChunks } from "@/lib/batch";
-import { channelFor, levelPrice } from "@/data/channels";
+import { channelFor, priced, channelPrice } from "@/data/channels";
 import type { Db } from "@/data/hooks";
-import { nextOrderNumber, recomputeCheck, setTableStatus } from "@/data/ops";
+import { nextOrderNumber, recomputeCheck, releaseOrderNumber, setTableStatus } from "@/data/ops";
 import { listSoon } from "@/data/quick";
 import type { Check, Discount, MenuCategory, MenuItem, Modifier, Order, OrderItem, OrderItemModifier, OrderMode, OrderSource } from "@/data/types";
 import { nowIso } from "@/lib/time";
@@ -16,7 +16,7 @@ import { comboMods } from "@/modules/menu/sold";
 import { listsOf } from "@/modules/cc/lib";
 import { thisDeviceName } from "@/modules/cc/devices/model";
 import { printOf } from "@/modules/cc/print/setup";
-import { kitchenTimeOf, orderMinutes } from "@/modules/kitchen/autoTime";
+import { kitchenTimeOf, orderMinutes, orderBase } from "@/modules/kitchen/autoTime";
 
 export interface TicketDraft {
   mode: OrderMode;
@@ -107,7 +107,7 @@ export async function addLine(db: Db, t: { orderId: string; checkId: string; ite
   const [order, settingsRows] = same ? [null, []] : await Promise.all([db.get("orders", t.orderId), listSoon(db, "settings")]);
   // قنوات البيع: the order's channel picks the item's first, second or third price
   const ch = order ? channelFor(settingsRows[0], order) : null;
-  const unitPrice = !order ? x.item.price : ch && ch.level !== 1 ? levelPrice(x.item, ch.level) : priceFor(x.item, channelOf(order.mode, order.source), order.branchId);
+  const unitPrice = !order ? x.item.price : ch && priced(ch) ? channelPrice(x.item, ch) : priceFor(x.item, channelOf(order.mode, order.source), order.branchId);
   if (same) row = await db.update("orderItems", same.id, { qty: same.qty + x.qty });
   else
     row = await db.insert("orderItems", {
@@ -174,8 +174,10 @@ export async function kitchenEstimate(db: Db, branchId: string, lines: Pick<Orde
     const cooking = cookingAll.filter((i) => !(i.reviewAt && !i.reviewResult));
     const otherIds = [...new Set(cooking.map((i) => i.orderId).filter((id) => !lines.some((l) => l.orderId === id)))];
     const others = otherIds.length ? (await db.list("orders", { where: { id: otherIds } })).filter((o) => o.branchId === branchId).length : 0;
-    const cats = new Set(menu.map((m) => m.categoryId ?? m.id)).size;
-    return { minutes: orderMinutes(others + 1, cats, kitchenTimeOf(setup.kitchenTime)), kitchenPrint: !!setup.kitchenPrint };
+    const catIds = [...new Set(menu.map((m) => m.categoryId ?? m.id))];
+    const t = kitchenTimeOf(setup.kitchenTime);
+    const base = setup.kitchenPrint ? orderBase(catIds, t, setup.catPrepMin) : t.baseMin;
+    return { minutes: orderMinutes(others + 1, catIds.length, t, base), kitchenPrint: !!setup.kitchenPrint };
   } catch {
     return null;
   }
@@ -359,31 +361,33 @@ export async function setTicketMeta(db: Db, t: Ticket, patch: { guests?: number;
  * the channel's price. What belongs to the old type goes (a table off a non dine-in order, the address off a non delivery
  * one, the app code off a non app one).
  */
-export async function changeChannel(db: Db, t: Ticket, ch: { id: string; kind: "dine_in" | "takeaway" | "delivery" | "aggregator"; level: 1 | 2 | 3 }, menu: MenuItem[]) {
+export async function changeChannel(db: Db, t: Ticket, ch: { id: string; kind: "dine_in" | "takeaway" | "delivery" | "aggregator"; level: 1 | 2 | 3; askCode?: boolean; markupPct?: number }, menu: MenuItem[]) {
   const mode: OrderMode = ch.kind === "aggregator" ? "takeaway" : ch.kind;
   const source: OrderSource | undefined = ch.kind === "aggregator" ? "aggregator" : undefined;
+  // كل الكتابات مع بعض (Saqr 2026-12-10: تحويل القناة كان بطيء)
+  const writes: Promise<unknown>[] = [];
   for (const o of t.orders) {
-    await db.update("orders", o.id, {
+    writes.push(db.update("orders", o.id, {
       mode, channelId: ch.id, pickupAt: null,
       ...(source ? { source } : o.source === "aggregator" ? { source: "pos" as OrderSource } : {}),
       ...(mode !== "dine_in" ? { tableIds: [] } : {}),
       ...(mode !== "delivery" ? { delivery: null, deliveryFee: 0, deliveryStatus: null, driverId: null } : { deliveryStatus: o.deliveryStatus ?? "pending" }),
-      ...(ch.kind !== "aggregator" ? { externalRef: null } : {}),
-    });
+      ...(ch.kind !== "aggregator" && !ch.askCode ? { externalRef: null } : {}),
+    }));
     const next = { ...o, mode, channelId: ch.id, source: source ?? (o.source === "aggregator" ? "pos" : o.source) } as Order;
     for (const i of t.items.filter((x) => x.orderId === o.id && x.status !== "void")) {
       const item = menu.find((m) => m.id === i.itemId);
       if (!item) continue;
-      const unitPrice = ch.level !== 1 ? levelPrice(item, ch.level) : priceFor(item, channelOf(next.mode, next.source), next.branchId);
-      if (unitPrice !== i.unitPrice) await db.update("orderItems", i.id, { unitPrice, discount: Math.min(i.discount, unitPrice * i.qty) });
+      const unitPrice = priced(ch) ? channelPrice(item, ch) : priceFor(item, channelOf(next.mode, next.source), next.branchId);
+      if (unitPrice !== i.unitPrice) writes.push(db.update("orderItems", i.id, { unitPrice, discount: Math.min(i.discount, unitPrice * i.qty) }));
     }
   }
   if (mode !== "dine_in" && t.check.tableIds.length) {
-    await db.update("checks", t.check.id, { tableIds: [] });
-    for (const tid of t.check.tableIds) await setTableStatus(db, tid, "free");
+    writes.push(db.update("checks", t.check.id, { tableIds: [] }));
+    for (const tid of t.check.tableIds) writes.push(setTableStatus(db, tid, "free"));
   }
-  await db.audit("check.channel", "checks", t.check.id, { channel: ch.id });
-  await recomputeCheck(db, t.check.id);
+  await Promise.all(writes);
+  await Promise.all([db.audit("check.channel", "checks", t.check.id, { channel: ch.id }), recomputeCheck(db, t.check.id)]);
 }
 
 /** Cancel an empty (or never-sent) check. */
@@ -418,6 +422,23 @@ export async function discardTicket(db: Db, t: Ticket, reason?: string) {
   const live = t.items.filter((x) => x.status === "new");
   if (reason?.trim() && live.length)
     void db.audit("check.discard", "checks", t.check.id, { reason: reason.trim(), items: live.map((i) => ({ name: i.name.ar || i.name.en, qty: i.qty })) }).catch((e) => console.error("discard audit", e));
+  // ما دخلتش المطبخ ولا اتدفع فيها حاجة: مش فاتورة أصلاً (Saqr 2026-12-10). Removed with its orders, so no void bill and no
+  // number in the orders list (the reason stays in the log); anything else keeps the old void record.
+  const never = !t.items.some((i) => i.status !== "new") && !t.check.paid;
+  if (never) {
+    try {
+      await Promise.all([
+        ...t.items.map((i) => db.remove("orderItems", i.id)),
+        ...t.check.tableIds.map((tid) => setTableStatus(db, tid, "free")),
+      ]);
+      await Promise.all(t.orders.map((o) => db.remove("orders", o.id)));
+      await db.remove("checks", t.check.id);
+      for (const o of t.orders) releaseOrderNumber(o.branchId, o.number);
+      return;
+    } catch (e) {
+      console.warn("discard: delete refused, keeping a void record", e);
+    }
+  }
   await Promise.all([
     ...t.items.filter((x) => x.status === "new").map((i) => db.remove("orderItems", i.id)), // voided lines stay as the record of what was cancelled
     ...t.orders.map((o) => db.update("orders", o.id, { status: "void", closedAt: at })),

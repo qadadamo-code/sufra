@@ -20,7 +20,7 @@ import { useKitchen } from "./useKitchen";
 import { useOnWorkingMenu } from "@/modules/cc/menu/menuBranch";
 import { useSession } from "@/auth/session";
 import { listsOf } from "@/modules/cc/lib";
-import { categoryRank, printOf } from "@/modules/cc/print/setup";
+import { categoryRank, printersFor, printOf } from "@/modules/cc/print/setup";
 import { KitchenPrintAlerts, useKitchenPrintIssues } from "@/modules/cc/print/issues";
 import { PrintStatusChip } from "@/modules/cc/print/status";
 import { inReview, reviewMinOf, stampChef } from "./review";
@@ -82,8 +82,17 @@ export function KitchenScreen({ kiosk = false }: { kiosk?: boolean }) {
     if (deviceView && (view === "review" || view === "86")) setViewState("line");
   }, [deviceView, view]);
   const printIssues = useKitchenPrintIssues();
-  const kMenu = useLive("menuItems", undefined, { enabled: byCat }).data;
+  const kMenu = useLive("menuItems", undefined, { enabled: byCat || view === "expo" }).data;
   const kCats = useLive("menuCategories", undefined, { enabled: byCat }).data;
+  /** الأقسام في «لسه بيتعمل» (Saqr 2026-12-10): a line's section = the kitchen printer its menu category prints on */
+  const sectionOf = useMemo(() => {
+    const cat = new Map(kMenu.map((m) => [m.id, m.categoryId]));
+    return (itemId: string): { key: string; name: string } | null => {
+      const pid = printersFor(kSetup, cat.get(itemId))[0];
+      const pr = pid ? kSetup.printers.find((x) => x.id === pid) : null;
+      return pr ? { key: pr.id, name: pr.name } : null;
+    };
+  }, [kMenu, kSetup]);
   const itemRank = useMemo(() => (byCat ? categoryRank(kMenu, kCats, kSetup.kitchenSort === "custom" ? kSetup.kitchenCatOrder : null) : null), [byCat, kMenu, kCats, kSetup.kitchenSort, kSetup.kitchenCatOrder]);
   // مراجعة: lines waiting for review leave the tickets, all-day and الباس
   const reviewOn = reviewMinOf(kSetup) > 0;
@@ -329,7 +338,7 @@ export function KitchenScreen({ kiosk = false }: { kiosk?: boolean }) {
       ) : view === "allday" ? (
         <AllDayView items={kItems} stationId={stationValid} stationById={data.stationById} prep={data.prep} now={now} settings={data.settings} />
       ) : view === "expo" ? (
-        <ExpoView tickets={expo} stationById={data.stationById} tableLabel={data.tableLabel} now={now} settings={data.settings} onServe={deviceView ? () => undefined : serve} onPing={deviceView ? () => undefined : ping} pingAll={hallStaff} />
+        <ExpoView tickets={expo} stationById={data.stationById} sectionOf={kSetup.printers.length ? sectionOf : undefined} tableLabel={data.tableLabel} now={now} settings={data.settings} onServe={deviceView ? () => undefined : serve} onPing={deviceView ? () => undefined : ping} pingAll={hallStaff} />
       ) : view === "review" ? (
         <ReviewView off={!reviewOn ? (kSetup.kitchenPrint ? "print" : "zero") : null} orders={data.orders} items={data.items} staffName={data.staffName} tableLabel={data.tableLabel} now={now} />
       ) : (

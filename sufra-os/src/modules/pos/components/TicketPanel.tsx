@@ -1,7 +1,7 @@
 /** The current check: lines by course, live totals (@finance/tax), and the actions that move it along. */
 import { modText } from "@/lib/modCount";
 import { useMemo, useState } from "react";
-import { AnimatePresence, motion } from "motion/react";
+import { AnimatePresence, motion, useMotionValue, useTransform } from "motion/react";
 import { ArrowLeftRight, BadgePercent, ChefHat, Flame, Minus, MoreHorizontal, PauseCircle, Plus, Printer, ReceiptText, Scissors, Send, ShoppingBag, Shuffle, Ticket, Trash2, Users, Wallet } from "lucide-react";
 import type { Check, Order, OrderItem, OrderItemStatus } from "@/data/types";
 import { useT } from "@/i18n/i18n";
@@ -36,6 +36,8 @@ export interface TicketActions {
   onResend?: () => void;
   /** lines whose kitchen ticket did not print */
   printFailed?: Set<string>;
+  /** lines missing required options: yellow until they are picked (Saqr 2026-12-10) */
+  incomplete?: Set<string>;
   onFire: (course: number) => void;
   onHold: () => void;
   onPay: () => void;
@@ -43,6 +45,8 @@ export interface TicketActions {
   payWith?: string | null;
   /** الوقت المتوقع لتجهيز الأوردر قبل الإرسال */
   eta?: number | null;
+  /** طلب توصيل: الوقت لحد ما يوصل للزبون (Saqr 2026-12-11) */
+  etaDelivery?: boolean;
   onDiscount: () => void;
   onSplit: () => void;
   onTransfer: () => void;
@@ -121,15 +125,10 @@ export function TicketPanel({ check, orders, items, header, busy, className, ...
                         exit={{ opacity: 0, height: 0, marginBottom: 0 }}
                         transition={spring.snappy}
                       >
-                        <motion.div
-                          drag={a.onSwipe && it.status !== "void" ? "x" : false}
-                          dragConstraints={{ left: 0, right: 0 }}
-                          dragElastic={0.6}
-                          dragSnapToOrigin
-                          onDragEnd={(_, info) => {
-                            if (Math.abs(info.offset.x) > 110) a.onSwipe?.(it);
-                          }}
-                          className={cn("group flex touch-pan-y items-start gap-2.5 rounded-2xl border border-transparent px-2 py-2 hover:border-line hover:bg-surface-2", !isNew && "bg-surface-2/40", added && "border-info/50 bg-info-soft hover:bg-info-soft")}
+                        <SwipeRow
+                          enabled={!!a.onSwipe && it.status !== "void"}
+                          onSwipe={() => a.onSwipe?.(it)}
+                          className={cn("group flex touch-pan-y items-start gap-2.5 rounded-2xl border border-transparent bg-surface px-2 py-2 hover:border-line hover:bg-surface-2", !isNew && "bg-surface-2", added && "border-info/50 bg-info-soft hover:bg-info-soft", a.incomplete?.has(it.id) && "border-warn bg-warn-soft hover:bg-warn-soft")}
                         >
                           <button type="button" onClick={() => a.onLine(it)} className="flex min-w-0 flex-1 items-start gap-2.5 text-start" aria-label={`${loc(it.name)} × ${it.qty}`}>
                             <span className={cn("num grid h-8 min-w-8 shrink-0 place-items-center rounded-xl px-1.5 text-[15px] font-bold", added ? "bg-info text-white" : isNew ? "bg-primary-soft text-primary" : "bg-surface-3 text-ink-2")}>{it.qty}</span>
@@ -152,6 +151,7 @@ export function TicketPanel({ check, orders, items, header, busy, className, ...
                                     {STATUS_LABEL[it.status][lang]}
                                   </Badge>
                                 ) : null}
+                                {a.incomplete?.has(it.id) ? <Badge tone="warn" size="sm">{L("اختار الخيارات الإجبارية", "Pick required options")}</Badge> : null}
                                 {a.printFailed?.has(it.id) && it.status !== "void" ? (
                                   <Badge tone="danger" size="sm" icon={<Printer className="size-3" />}>{L("ما اتطبعش في المطبخ", "Kitchen print failed")}</Badge>
                                 ) : null}
@@ -166,27 +166,30 @@ export function TicketPanel({ check, orders, items, header, busy, className, ...
                               {formatMoney(amount, { lang, bare: true })}
                             </span>
                           </button>
-                          {isNew ? (
-                            <span className="flex shrink-0 flex-col gap-1">
-                              <button type="button" className="grid size-8 place-items-center rounded-lg border border-line bg-surface hover:bg-surface-3" onClick={() => a.onQty(it, it.qty + 1)} aria-label={L("زوّد", "Add one")}>
-                                <Plus className="size-4" />
+                          {/* الأزرار جنب الصنف (Saqr 2026-12-10): + و − كبار وملونين فوق، الخصم و T.W تحتهم */}
+                          <span className="grid shrink-0 grid-cols-2 gap-1">
+                            {isNew ? (
+                              <>
+                                <button type="button" className="grid size-10 place-items-center rounded-xl bg-ok text-white shadow-sf-sm active:scale-95" onClick={() => a.onQty(it, it.qty + 1)} aria-label={L("زوّد", "Add one")}>
+                                  <Plus className="size-5" strokeWidth={2.6} />
+                                </button>
+                                <button type="button" className="grid size-10 place-items-center rounded-xl bg-danger text-white shadow-sf-sm active:scale-95" onClick={() => a.onQty(it, it.qty - 1)} aria-label={L("قلّل", "Remove one")}>
+                                  {it.qty === 1 ? <Trash2 className="size-5" /> : <Minus className="size-5" strokeWidth={2.6} />}
+                                </button>
+                              </>
+                            ) : null}
+                            {a.onLineDiscount && it.status !== "void" ? (
+                              <button type="button" className={cn("grid h-8 w-10 place-items-center rounded-lg border hover:bg-surface-3", it.discount ? "border-brass/50 bg-brass-soft text-brass-text" : "border-line bg-surface text-muted")} onClick={() => a.onLineDiscount?.(it)} aria-label={L("خصم على الصنف", "Item discount")}>
+                                <BadgePercent className="size-4" />
                               </button>
-                              <button type="button" className="grid size-8 place-items-center rounded-lg border border-line bg-surface hover:bg-surface-3" onClick={() => a.onQty(it, it.qty - 1)} aria-label={L("قلّل", "Remove one")}>
-                                {it.qty === 1 ? <Trash2 className="size-4 text-danger" /> : <Minus className="size-4" />}
+                            ) : null}
+                            {a.onToGo && orders[0]?.mode === "dine_in" && it.status !== "void" ? (
+                              <button type="button" className={cn("grid h-8 w-10 place-items-center rounded-lg border text-[11.5px] font-bold hover:bg-surface-3", it.toGo ? "border-info/50 bg-info-soft text-info" : "border-line bg-surface text-muted")} onClick={() => a.onToGo?.(it)} aria-pressed={!!it.toGo} aria-label={L("T.W", "T.W")} title={L("سفري: الصنف ده هيتلف للزبون", "To go: pack this line")}>
+                                {L("T.W", "T.W")}
                               </button>
-                            </span>
-                          ) : null}
-                          {a.onLineDiscount && it.status !== "void" ? (
-                            <button type="button" className={cn("grid size-8 shrink-0 place-items-center rounded-lg border hover:bg-surface-3", it.discount ? "border-brass/50 bg-brass-soft text-brass-text" : "border-line bg-surface text-muted")} onClick={() => a.onLineDiscount?.(it)} aria-label={L("خصم على الصنف", "Item discount")}>
-                              <BadgePercent className="size-4" />
-                            </button>
-                          ) : null}
-                          {a.onToGo && orders[0]?.mode === "dine_in" && it.status !== "void" ? (
-                            <button type="button" className={cn("grid h-8 shrink-0 place-items-center rounded-lg border px-1.5 text-[11.5px] font-bold hover:bg-surface-3", it.toGo ? "border-info/50 bg-info-soft text-info" : "border-line bg-surface text-muted")} onClick={() => a.onToGo?.(it)} aria-pressed={!!it.toGo} aria-label={L("T.W", "T.W")} title={L("سفري: الصنف ده هيتلف للزبون", "To go: pack this line")}>
-                              {L("T.W", "T.W")}
-                            </button>
-                          ) : null}
-                        </motion.div>
+                            ) : null}
+                          </span>
+                        </SwipeRow>
                       </motion.li>
                     );
                   })}
@@ -231,7 +234,7 @@ export function TicketPanel({ check, orders, items, header, busy, className, ...
             <div className="relative grid">
             {sendable && a.eta ? (
               <span className="pointer-events-none absolute -top-3 start-1/2 z-10 -translate-x-1/2 whitespace-nowrap rounded-full bg-warn px-2 py-0.5 text-[12px] font-bold text-white shadow rtl:translate-x-1/2" data-eta>
-                ⏱ {L(`حوالي ${a.eta} دقيقة`, `~${a.eta} min`)}
+                {a.etaDelivery ? "🛵" : "⏱"} {a.etaDelivery ? L(`يوصل في حوالي ${a.eta} دقيقة`, `Arrives in ~${a.eta} min`) : L(`حوالي ${a.eta} دقيقة`, `~${a.eta} min`)}
               </span>
             ) : null}
             <Button size="lg" variant={sendable ? "primary" : "secondary"} icon={sendable ? <Send className="size-5 flip-rtl" /> : <PauseCircle className="size-5" />} onClick={sendable ? a.onSend : a.onHold} disabled={busy || !check} className="px-3">
@@ -285,6 +288,36 @@ function Row({ label, value, lang, tone }: { label: string; value: number; lang:
       <dd className="num" dir="ltr">
         {formatMoney(value, { lang, bare: true })}
       </dd>
+    </div>
+  );
+}
+
+/** سحب الصنف يمين أو شمال يشيله، وتحته علامة سلة حمرا بتبان مع السحب (Saqr 2026-12-10) */
+function SwipeRow({ enabled, onSwipe, className, children }: { enabled: boolean; onSwipe: () => void; className?: string; children: React.ReactNode }) {
+  const x = useMotionValue(0);
+  const show = useTransform(x, [-110, -20, 0, 20, 110], [1, 0.25, 0, 0.25, 1]);
+  const scale = useTransform(x, [-110, 0, 110], [1.15, 0.7, 1.15]);
+  return (
+    <div className="relative overflow-hidden rounded-2xl">
+      {enabled ? (
+        <motion.div aria-hidden className="absolute inset-0 flex items-center justify-between rounded-2xl bg-danger px-4 text-white" style={{ opacity: show }}>
+          <motion.span style={{ scale }} className="flex items-center gap-1.5 text-[13px] font-bold"><Trash2 className="size-5" /> {"شيل"}</motion.span>
+          <motion.span style={{ scale }} className="flex items-center gap-1.5 text-[13px] font-bold">{"شيل"} <Trash2 className="size-5" /></motion.span>
+        </motion.div>
+      ) : null}
+      <motion.div
+        drag={enabled ? "x" : false}
+        style={{ x }}
+        dragConstraints={{ left: 0, right: 0 }}
+        dragElastic={0.6}
+        dragSnapToOrigin
+        onDragEnd={(_, info) => {
+          if (Math.abs(info.offset.x) > 110) onSwipe();
+        }}
+        className={cn("relative", className)}
+      >
+        {children}
+      </motion.div>
     </div>
   );
 }

@@ -7,9 +7,9 @@ import { modText } from "@/lib/modCount";
 import { useEffect, useMemo, useState } from "react";
 import { Bike, Headset, Minus, Phone, Plus, RotateCcw, Send, ShoppingBag, Store, Trash2, UserRound } from "lucide-react";
 import { useSession } from "@/auth/session";
-import { channelsOf, onInBranch, soldOn, levelPrice, type SalesChannelDef } from "@/data/channels";
+import { channelsOf, onInBranch, soldOn, type SalesChannelDef, priced, channelPrice } from "@/data/channels";
 import { useDb, useLive } from "@/data/hooks";
-import type { Customer, DeliveryInfo, MenuItem, Modifier, Order } from "@/data/types";
+import type { Customer, DeliveryInfo, MenuItem, Modifier, Order, OrderItem } from "@/data/types";
 import { formatMoney, type Units } from "@/lib/money";
 import { workDayStart } from "@/lib/workDay";
 import { Badge, Button, Card, EmptyState, IconButton, Segmented, Select, Textarea, useToast } from "@/ui";
@@ -21,6 +21,7 @@ import { useMenu, useSettings } from "@/modules/pos/usePos";
 import { activePayMethods, onChannel } from "../finance/payMethods";
 import { listsOf } from "../lib";
 import { modsAtLevel } from "../menu/sideOptions";
+import { missingGroups } from "@/modules/pos/requiredOptions";
 
 const egp = (u: number) => formatMoney(u as Units, { lang: "ar" });
 type Line = { key: number; item: MenuItem; modifiers: Modifier[]; qty: number; notes: string };
@@ -46,6 +47,8 @@ export default function CallCenterPage() {
   const [askCust, setAskCust] = useState(true);
   const [lines, setLines] = useState<Line[]>([]);
   const [sheet, setSheet] = useState<MenuItem | null>(null);
+  const [editKey, setEditKey] = useState<number | null>(null);
+  const editLine = editKey === null ? null : lines.find((l) => l.key === editKey) ?? null;
   const [notes, setNotes] = useState("");
   const [payId, setPayId] = useState("");
   const [chId, setChId] = useState("");
@@ -55,7 +58,7 @@ export default function CallCenterPage() {
   const chans = useMemo(() => channelsOf(settings).filter((c) => onInBranch(c, branchId) && (mode === "delivery" ? c.kind === "delivery" : c.kind === "takeaway")), [settings, branchId, mode]);
   const channel: SalesChannelDef | null = chans.find((c) => c.id === chId) ?? chans.find((c) => c.visible) ?? chans[0] ?? null;
   const lv = channel?.level ?? 1;
-  const items = useMemo(() => menu.items.filter((i) => soldOn(i, channel) && !(branchId && (i.offBranches ?? []).includes(branchId))).map((i) => (lv === 1 ? i : { ...i, price: levelPrice(i, lv), discount: 0 as Units })), [menu.items, channel, branchId, lv]);
+  const items = useMemo(() => menu.items.filter((i) => soldOn(i, channel) && !(branchId && (i.offBranches ?? []).includes(branchId))).map((i) => (!priced(channel) ? i : { ...i, price: channelPrice(i, channel), discount: 0 as Units })), [menu.items, channel, branchId, lv]);
   const mods = useMemo(() => modsAtLevel(listsOf(mfg), branchId, menu.mods, lv), [mfg, branchId, menu.mods, lv]);
   const pays = useMemo(() => activePayMethods(fin?.data, "sales").filter((m) => onChannel(m, channel?.id)), [fin, channel?.id]);
   const pay = pays.find((m) => m.id === payId) ?? pays[0] ?? null;
@@ -70,7 +73,7 @@ export default function CallCenterPage() {
   const pick = (item: MenuItem, { forceSheet }: { forceSheet: boolean }) => {
     if (!item.available) return toast({ tone: "warn", title: "الصنف ده خلصان النهارده" });
     const defaults = mods.filter((m) => item.modifierGroupIds.includes(m.groupId) && m.isDefault && m.available);
-    if (forceSheet || item.modifierGroupIds.length) return setSheet(item);
+    if (forceSheet || missingGroups(item, defaults, menu.groups, mods.filter((m) => m.available)).length) return setSheet(item);
     add(item, defaults);
   };
 
@@ -105,8 +108,13 @@ export default function CallCenterPage() {
     toast({ tone: missed ? "warn" : "success", title: "الطلب اتضاف", description: missed ? `${missed} صنف مش متاح دلوقتي` : undefined });
   };
 
+  /** lines still missing required options (Saqr 2026-12-10): yellow, and the order can't be sent until they're filled */
+  const incomplete = useMemo(() => new Set(lines.filter((l) => missingGroups(l.item, l.modifiers, menu.groups, mods.filter((m) => m.available)).length).map((l) => l.key)), [lines, menu.groups, mods]);
+  const editOf = (l: Line) => ({ id: String(l.key), modifiers: l.modifiers.map((m) => ({ groupId: m.groupId, modifierId: m.id })), qty: l.qty, notes: l.notes, seat: null, course: 1 }) as unknown as OrderItem;
   const send = async () => {
     if (!lines.length) return toast({ tone: "warn", title: "ضيف أصناف الأول" });
+    const bad = lines.find((l) => incomplete.has(l.key));
+    if (bad) { toast({ tone: "warn", title: "فيه صنف خياراته الإجبارية ناقصة", description: "اختار الخيارات الأول" }); setEditKey(bad.key); return setSheet(bad.item); }
     if (!cust?.customer) return setAskCust(true);
     if (mode === "delivery" && !cust.delivery?.address) return setAskCust(true);
     setBusy(true);
@@ -156,8 +164,9 @@ export default function CallCenterPage() {
         <div className="flex items-center justify-between"><span className="flex items-center gap-2 text-[16px] font-bold"><ShoppingBag className="size-5" /> الطلب</span>{lines.length ? <Button size="sm" variant="ghost" icon={<RotateCcw />} onClick={reset}>طلب جديد</Button> : null}</div>
         <div className="grid flex-1 content-start gap-2 overflow-y-auto">
           {lines.length ? lines.map((l) => (
-            <div key={l.key} className="grid gap-1 rounded-xl border border-line p-2 text-[14px]">
-              <div className="flex items-start justify-between gap-2"><b>{l.item.name.ar || l.item.name.en}</b><span className="num">{egp(lineTotal(l))}</span></div>
+            <div key={l.key} className={`grid gap-1 rounded-xl border p-2 text-[14px] ${incomplete.has(l.key) ? "border-warn bg-warn-soft" : "border-line"}`}>
+              <button type="button" className="flex items-start justify-between gap-2 text-start" onClick={() => { if (l.item.modifierGroupIds.length) { setEditKey(l.key); setSheet(l.item); } }}><b>{l.item.name.ar || l.item.name.en}</b><span className="num">{egp(lineTotal(l))}</span></button>
+              {incomplete.has(l.key) ? <Badge tone="warn">اختار الخيارات الإجبارية</Badge> : null}
               {l.modifiers.length ? <div className="text-[12.5px] text-muted">{modText(l.modifiers, l.qty, (m) => m.name.ar || m.name.en).join(" · ")}</div> : null}
               {l.notes ? <div className="text-[12.5px] text-warn">{l.notes}</div> : null}
               <div className="flex items-center gap-1">
@@ -185,8 +194,12 @@ export default function CallCenterPage() {
 
       <CustomerDialog open={askCust} onClose={() => setAskCust(false)} kind={mode} channelName={channel?.name ?? null}
         initial={{ customerId: cust?.customer?.id ?? null, delivery: cust?.delivery ?? null, deliveryFee: cust?.deliveryFee ?? 0, pickupAt: cust?.pickupAt ?? null }} onDone={onCustomer} />
-      <ModifierSheet item={sheet} groups={menu.groups} mods={mods} guests={1} seat={null} course={1} onClose={() => setSheet(null)}
-        onAdd={(c) => { if (sheet) add(sheet, c.modifiers, c.qty, c.notes); setSheet(null); }} />
+      <ModifierSheet item={sheet} groups={menu.groups} mods={mods} guests={1} seat={null} course={1} edit={editLine ? editOf(editLine) : null} onClose={() => { setSheet(null); setEditKey(null); }}
+        onAdd={(c) => {
+          if (sheet && editLine) setLines((ls) => ls.map((x) => (x.key === editLine.key ? { ...x, modifiers: c.modifiers, qty: c.qty, notes: c.notes } : x)));
+          else if (sheet) add(sheet, c.modifiers, c.qty, c.notes);
+          setSheet(null); setEditKey(null);
+        }} />
     </div>
   );
 }

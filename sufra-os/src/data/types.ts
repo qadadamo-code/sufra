@@ -1241,6 +1241,18 @@ export interface Collections {
   floorTemplates: import("./floorTypes").FloorTemplate;
   tableCombos: import("./floorTypes").TableCombo;
   busserTasks: import("./floorTypes").BusserTask;
+  /* السوق: B2B supplier marketplace (0109_market.sql, ./marketTypes.ts) */
+  marketSuppliers: import("./marketTypes").MarketSupplier;
+  marketSupplierUsers: import("./marketTypes").MarketSupplierUser;
+  marketProducts: import("./marketTypes").MarketProduct;
+  marketPriceLists: import("./marketTypes").MarketPriceList;
+  marketRfqs: import("./marketTypes").MarketRfq;
+  marketBids: import("./marketTypes").MarketBid;
+  marketOrders: import("./marketTypes").MarketOrder;
+  marketDisputes: import("./marketTypes").MarketDispute;
+  marketEvents: import("./marketTypes").MarketEvent;
+  marketSettings: import("./marketTypes").MarketSettings;
+  branchPurchaseRules: import("./marketTypes").BranchPurchaseRule;
 }
 export type CollectionName = keyof Collections;
 export type RowOf<C extends CollectionName> = Collections[C];
@@ -1367,6 +1379,17 @@ export const TABLE_NAMES: { [C in CollectionName]: string } = {
   floorTemplates: "floor_templates",
   tableCombos: "table_combos",
   busserTasks: "busser_tasks",
+  marketSuppliers: "market_suppliers",
+  marketSupplierUsers: "market_supplier_users",
+  marketProducts: "market_products",
+  marketPriceLists: "market_price_lists",
+  marketRfqs: "market_rfqs",
+  marketBids: "market_bids",
+  marketOrders: "market_orders",
+  marketDisputes: "market_disputes",
+  marketEvents: "market_events",
+  marketSettings: "market_settings",
+  branchPurchaseRules: "branch_purchase_rules",
 };
 export const COLLECTIONS = Object.keys(TABLE_NAMES) as CollectionName[];
 

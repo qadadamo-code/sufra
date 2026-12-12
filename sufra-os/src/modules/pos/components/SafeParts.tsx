@@ -21,7 +21,7 @@ import { MoneyKeypad } from "./bits";
 
 const CSS = `
 .sfs{background:#fff;color:#000;font-family:"IBM Plex Sans Arabic",system-ui,sans-serif;font-size:11px;line-height:1.35;width:80mm;padding:2mm 1.5mm;box-sizing:border-box}
-.sfs .n{font-family:"IBM Plex Mono",ui-monospace,monospace;direction:ltr;unicode-bidi:isolate;white-space:nowrap}
+.sfs .n{font-family:"Inter",ui-monospace,monospace;direction:ltr;unicode-bidi:isolate;white-space:nowrap}
 .sfs h1{font-size:14px;margin:0;text-align:center}
 .sfs .row{display:flex;justify-content:space-between;gap:2mm}
 .sfs .big{font-weight:700;font-size:15px}

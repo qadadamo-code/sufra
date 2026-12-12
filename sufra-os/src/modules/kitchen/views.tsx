@@ -91,7 +91,10 @@ export function ExpoView({
   onServe,
   onPing,
   pingAll,
+  sectionOf,
 }: {
+  /** a line's kitchen section (its category's kitchen printer); when given it replaces the old kitchen stations */
+  sectionOf?: (itemId: string) => { key: string; name: string } | null;
   tickets: Ticket[];
   stationById: Map<string, KitchenStation>;
   tableLabel: Map<string, string>;
@@ -166,12 +169,14 @@ export function ExpoView({
         <ul className="grid gap-2">
           {partial.map((t) => {
             const age = ageLevel(ageMinutes(t.firedAt, now), settings);
-            const per = new Map<string | null, { done: number; all: number }>();
+            const per = new Map<string | null, { done: number; all: number; name?: string }>();
             for (const i of t.items) {
-              const p = per.get(i.stationId) ?? { done: 0, all: 0 };
+              const sec = sectionOf ? sectionOf(i.itemId) : null;
+              const key = sectionOf ? sec?.key ?? null : i.stationId;
+              const p = per.get(key) ?? { done: 0, all: 0, name: sec?.name };
               p.all += i.qty;
               if (i.status === "ready") p.done += i.qty;
-              per.set(i.stationId, p);
+              per.set(key, p);
             }
             const readyN = t.items.filter((i) => i.status === "ready").length;
             return (
@@ -183,12 +188,13 @@ export function ExpoView({
                   <p className="truncate text-[14px] font-semibold">{where(t)}</p>
                   <div className="mt-1 flex flex-wrap gap-1.5">
                     {[...per.entries()].map(([sid, p]) => {
-                      const st = sid ? stationById.get(sid) : null;
+                      const st = sid && !sectionOf ? stationById.get(sid) : null;
+                      const label = p.name ?? (st ? loc(st.name) : sid && !sectionOf ? "قسم مش موجود" : "بدون قسم");
                       const done = p.done === p.all;
                       return (
                         <span key={sid ?? "x"} className={cn("inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[12px] font-semibold", done ? "border-ok/40 bg-ok-soft text-ok" : "border-line text-ink-2")}>
                           <span className="size-2 rounded-full" style={{ background: st?.color ?? "var(--sf-faint)" }} aria-hidden />
-                          {st ? loc(st.name) : "—"} <span className="font-mono">{p.done}/{p.all}</span>
+                          {label}: <span className="font-mono">{p.done}</span> من <span className="font-mono">{p.all}</span> جاهز
                         </span>
                       );
                     })}

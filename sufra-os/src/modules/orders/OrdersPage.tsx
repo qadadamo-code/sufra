@@ -545,11 +545,11 @@ function OrderDrawer({ orderId, onClose }: { orderId: string | null; onClose: ()
           returns={returns}
           payments={payments}
           shiftOpen={!!shift}
-          onRefund={async (picks, method, reason) => {
+          onRefund={async (picks, method, reason, delivery) => {
             const who = await approve({ kind: "refund" }, L(`مرتجع من ${sale.receiptNo}`, `Refund on ${sale.receiptNo}`));
             if (!who) return;
             try {
-              const r = await refundSale(db, sale, picks, method, { shift, device, approvedBy: who.id, reason });
+              const r = await refundSale(db, sale, picks, method, { shift, device, approvedBy: who.id, reason, delivery });
               setRefund(false);
               toast({ title: L(`اتعمل مرتجع ${r.receipt.receiptNo}`, `Refund ${r.receipt.receiptNo} issued`), description: formatMoney(r.receipt.bill.payable, { lang }), tone: "success" });
               if (builder) setView({ model: builder.fromReceipt(r.receipt, check, orders, payments, sale), title: r.receipt.receiptNo });
@@ -579,7 +579,7 @@ function RefundDialog({ open, onClose, sale, returns, payments, shiftOpen, onRef
   returns: Receipt[];
   payments: Payment[];
   shiftOpen: boolean;
-  onRefund: (picks: { lineId: string; qty: number }[], method: PaymentMethod, reason: string) => void;
+  onRefund: (picks: { lineId: string; qty: number }[], method: PaymentMethod, reason: string, delivery: boolean) => void;
 }) {
   const { L, lang, loc } = useT();
   const left = useMemo(() => returnable(sale, returns), [sale, returns]);
@@ -589,10 +589,12 @@ function RefundDialog({ open, onClose, sale, returns, payments, shiftOpen, onRef
   const chosen = Object.entries(picks)
     .filter(([, q]) => q > 0)
     .map(([lineId, qty]) => ({ lineId, qty }));
+  const feeLeft = sale.bill.deliveryFee > 0 && !returns.some((r) => r.bill.deliveryFee > 0);
+  const [fee, setFee] = useState(true);
   const estimate = chosen.reduce((a, p) => {
     const l = sale.bill.lines.find((x) => x.id === p.lineId)!;
     return a + Math.round((l.total * p.qty) / l.qty);
-  }, 0);
+  }, 0) + (feeLeft && fee && chosen.length ? sale.bill.deliveryFee + sale.bill.deliveryVat : 0);
   return (
     <Dialog
       open={open}
@@ -601,7 +603,7 @@ function RefundDialog({ open, onClose, sale, returns, payments, shiftOpen, onRef
       title={L("مرتجع", "Refund")}
       description={L(`من الإيصال ${sale.receiptNo} — بيطلع إيصال مرتجع إلكتروني مربوط بالأصل`, `Against ${sale.receiptNo} — issues a linked return e-receipt`)}
       footer={
-        <Button variant="danger" size="lg" disabled={!chosen.length || !reason.trim() || !shiftOpen} onClick={() => onRefund(chosen, method, reason.trim())} icon={<RotateCcw className="size-5" />}>
+        <Button variant="danger" size="lg" disabled={!chosen.length || !reason.trim() || !shiftOpen} onClick={() => onRefund(chosen, method, reason.trim(), feeLeft && fee)} icon={<RotateCcw className="size-5" />}>
           {L("رجّع", "Refund")} ≈ {formatMoney(estimate, { lang })}
         </Button>
       }
@@ -640,6 +642,12 @@ function RefundDialog({ open, onClose, sale, returns, payments, shiftOpen, onRef
             );
           })}
         </ul>
+        {feeLeft ? (
+          <label className="flex items-center justify-between gap-3 rounded-xl border border-line px-3 py-2.5">
+            <span className="font-semibold">{L("رجّع رسوم التوصيل كمان", "Refund the delivery fee too")} <span className="num text-muted">({formatMoney(sale.bill.deliveryFee + sale.bill.deliveryVat, { lang })})</span></span>
+            <input type="checkbox" className="size-5" checked={fee} onChange={(e) => setFee(e.target.checked)} />
+          </label>
+        ) : null}
         <div>
           <p className="mb-2 text-[13px] font-semibold text-ink-2">{L("طريقة الرد", "Refund to")}</p>
           <Segmented label={L("طريقة الرد", "Refund to")} value={method} onChange={setMethod} options={(["cash", "card", "wallet", "instapay"] as PaymentMethod[]).map((m) => ({ value: m, label: METHOD_LABEL[m][lang] }))} />

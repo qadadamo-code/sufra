@@ -87,6 +87,12 @@ export function nextOrderNumber(db: Db, branchId: string): Promise<number> {
   return run;
 }
 
+/** a bill deleted before the kitchen gives its number back when it was the last one this device gave out */
+export function releaseOrderNumber(branchId: string, number: number) {
+  const key = `${branchId}|${startOfDay().toISOString()}`;
+  if (reserved.get(key) === number) reserved.set(key, number - 1);
+}
+
 export const ACTIVE_ORDER: Order["status"][] = ["open", "sent", "ready", "served"];
 
 /**

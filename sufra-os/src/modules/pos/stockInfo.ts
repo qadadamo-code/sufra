@@ -40,7 +40,8 @@ export function qtyLabel(q: number, unit: StockItem["baseUnit"]): string {
 /** stock info for every menu item of the branch, worked out on demand */
 export function useBranchStock(branchId: string | null | undefined, menu: MenuItem[]) {
   const recipes = useLive("recipes").data;
-  const levels = useLive("stockLevels").data;
+  // رصيد فرع الكاشير بس (سرعة الكاشير 2026-12-12)
+  const levels = useLive("stockLevels", branchId ? { where: { branchId } } : undefined).data;
   const stockItems = useLive("stockItems").data;
   return useMemo(() => {
     const onHand = new Map<string, number>();

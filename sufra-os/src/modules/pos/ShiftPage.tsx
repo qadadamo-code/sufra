@@ -9,7 +9,8 @@ import { useDb, useLive } from "@/data/hooks";
 import type { CashMoveKind } from "@/data/types";
 import { useT } from "@/i18n/i18n";
 import { cn } from "@/lib/cn";
-import { formatMoney, type Units } from "@/lib/money";
+import { formatMoney, major, type Units } from "@/lib/money";
+import { methodCounts, methodExpects, withDefined, type MethodExpect } from "./methodCount";
 import { clock, ago } from "@/lib/time";
 import { printNode } from "@/lib/receipt";
 import { PageHeader } from "@/shell/PageHeader";
@@ -28,7 +29,8 @@ import { queueNodePrint, viaStation } from "@/modules/cc/print/station";
 import { openCashDrawer } from "./drawer";
 import { DEFAULT_DRAWER_REASONS } from "@/modules/cc/constants/OpsConstants";
 import { memberCan } from "@/modules/cc/perms";
-import { payMethodsOf, zMethodNames } from "@/modules/cc/finance/payMethods";
+import { activePayMethods, payMethodsOf, tenderOf, zMethodNames } from "@/modules/cc/finance/payMethods";
+import { onInBranch } from "@/data/channels";
 import { useShiftOwner } from "./shiftOwner";
 import { DayClosePanel } from "./components/DayCloseParts";
 import { zChannelOf, zDetail } from "./zDetail";
@@ -40,12 +42,15 @@ import { useDevices } from "@/modules/cc/devices/model";
 // فئات العملة من ثوابت النظام > الحسابات, biggest first
 
 /** عد الدرج لإقفال الوردية: نفس شاشة فتح الوردية، مبلغ واحد بلوحة الأرقام أو الكيبورد وزر «افتح الصندوق». Blind: the expected amount is not shown. */
-function CountDialog({ open, onClose, onDone, onKick }: { open: boolean; onClose: () => void; onDone: (u: Units) => void; onKick: () => void }) {
+function CountDialog({ open, onClose, onDone, onKick, methods }: { open: boolean; onClose: () => void; onDone: (u: Units, counts: Record<string, Units>) => void; onKick: () => void; methods: MethodExpect[] }) {
   const { L, lang } = useT();
   const [total, setTotal] = useState<Units>(0);
+  // إجمالي كل طريقة دفع تانية: فودافون، انستاباي…
+  const [txt, setTxt] = useState<Record<string, string>>({});
   useEffect(() => {
-    if (open) setTotal(0);
+    if (open) (setTotal(0), setTxt({}));
   }, [open]);
+  const counts = Object.fromEntries(methods.map((m) => [m.key, major(Number((txt[m.key] ?? "").replace(/[^\d.]/g, "")) || 0)])) as Record<string, Units>;
   return (
     <Dialog
       open={open}
@@ -54,7 +59,7 @@ function CountDialog({ open, onClose, onDone, onKick }: { open: boolean; onClose
       title={L("عِد الدرج", "Count the drawer")}
       description={L("عدّ الكاش اللي في الدرج واكتب المبلغ (عدّ أعمى)", "Count the cash in the drawer and type the amount (blind count)")}
       footer={
-        <Button size="lg" block variant="danger" icon={<Lock className="size-5" />} onClick={() => onDone(total)}>
+        <Button size="lg" block variant="danger" icon={<Lock className="size-5" />} onClick={() => onDone(total, counts)}>
           {L("اقفل الوردية", "Close shift")} · {formatMoney(total, { lang })}
         </Button>
       }
@@ -65,6 +70,17 @@ function CountDialog({ open, onClose, onDone, onKick }: { open: boolean; onClose
           <AnimatedMoney value={total} className="text-[32px] font-semibold" />
         </div>
         <MoneyKeypad value={total} onChange={setTotal} />
+        {methods.length ? (
+          <div className="grid gap-2 rounded-2xl bg-surface-2 p-3">
+            <div className="text-[12.5px] font-semibold text-muted">{L("إجمالي طرق الدفع التانية", "Other payment methods")}</div>
+            {methods.map((m) => (
+              <label key={m.key} className="flex items-center gap-2">
+                <span className="min-w-0 flex-1 truncate text-[14px] font-semibold">{m.label}</span>
+                <Input inputMode="decimal" value={txt[m.key] ?? ""} onChange={(e) => setTxt((t) => ({ ...t, [m.key]: e.target.value }))} placeholder="0" className="w-32 text-center num" />
+              </label>
+            ))}
+          </div>
+        ) : null}
         <Button variant="secondary" block icon={<Inbox className="size-5" />} onClick={onKick}>
           {L("افتح الصندوق", "Open the drawer")}
         </Button>
@@ -126,7 +142,7 @@ export default function ShiftPage() {
   const moves = useLive("cashMovements", { where: { shiftId: shift?.id ?? "-" }, orderBy: [{ field: "createdAt", dir: "desc" }] }, { enabled: !!shift }).data;
   // ورديات سابقة = ورديات يوم الشغل بس; the day starts 5 AM Cairo
   // بعد إقفال اليوم الورديات السابقة بتبقى ورديات اليوم الجديد بس: from the closes, live
-  const dayCloses = useDayCloses(sessionBranch ?? shift?.branchId ?? null);
+  const dayCloses = useDayCloses(sessionBranch ?? shift?.branchId ?? null, device);
   const dayFrom = openDayStart(dayCloses).fromAt;
   const history = useLive("shifts", { where: { device, status: "closed" }, gte: { closedAt: dayFrom }, orderBy: [{ field: "closedAt", dir: "desc" }], limit: 20 }).data;
   const [dlg, setDlg] = useState<null | "open" | "count" | "device" | CashMoveKind>(null);
@@ -179,6 +195,10 @@ export default function ShiftPage() {
     }
   }, [shift, receipts, moves, feeOrders, finSettings, rcOrders, posSettings, openPairs]);
   const xr = x && !("error" in x) ? x : null;
+  const payExpects = useMemo(() => {
+    const defs = activePayMethods((finSettings?.data ?? {}) as never, "sales").filter((m) => onInBranch(m, shift?.branchId ?? sessionBranch)).map((m) => ({ id: m.id, name: m.name, method: tenderOf(m) }));
+    return withDefined(methodExpects(receipts), defs);
+  }, [receipts, finSettings, shift?.branchId, sessionBranch]); // eslint-disable-line react-hooks/exhaustive-deps
   const shiftPays = useLive("payments", { where: { checkId: scIds.length ? scIds : ["-"] } }, { enabled: scIds.length > 0 }).data;
   const byPayMethod = useMemo(() => {
     const defs = payMethodsOf((finSettings?.data ?? {}) as never, "sales");
@@ -229,11 +249,23 @@ export default function ShiftPage() {
     setDlg(null);
     toast({ title: kind === "no_sale" ? L("الدرج اتفتح واتسجل", "Drawer opened (logged)") : L("اتسجلت", "Recorded"), tone: "success" });
   };
-  const close = async (counted: Units) => {
+  // تنبيه العجز قبل الإقفال: العجز بيترحّل على حساب الموظف صاحب الوردية بقيمته
+  // عدّ كل طرق الدفع: عند الإقفال صح أو غلط جنب كل طريقة، من غير قيمة العجز
+  const [short, setShort] = useState<null | { counted: Units; counts: Record<string, Units>; rows: { label: string; ok: boolean }[] }>(null);
+  const close = async (counted: Units, counts: Record<string, Units> = {}, sure = false) => {
     if (!shift) return;
+    const expected = xr?.cash.expected ?? null;
+    const mc = methodCounts(payExpects, counts);
+    const rows = [{ label: L("كاش", "Cash"), ok: expected == null || counted === expected }, ...mc.map((m) => ({ label: m.label, ok: m.difference === 0 }))];
+    if (!sure && rows.some((r) => !r.ok)) {
+      setDlg(null);
+      setShort({ counted, counts, rows });
+      return;
+    }
+    setShort(null);
     setDlg(null);
     try {
-      const r = await closeShift(db, shift, counted, closeMode === "carry" ? carried : undefined, openPairs);
+      const r = await closeShift(db, shift, counted, closeMode === "carry" ? carried : undefined, openPairs, mc);
       setReport({ z: r.z, kind: "Z", zNumber: r.zNumber, cashier: staff?.name ?? null });
     } catch (e) {
       toast({ title: String((e as Error).message), tone: "error" });
@@ -408,7 +440,19 @@ export default function ShiftPage() {
       {seeDayClose ? <DayClosePanel branchId={sessionBranch ?? shift?.branchId ?? null} categoryName={catName} /> : null}
 
       <OpenShiftDialog open={dlg === "open"} onClose={() => setDlg(null)} device={device} onOpened={() => setDlg(null)} />
-      <CountDialog open={dlg === "count"} onClose={() => setDlg(null)} onDone={(u) => void close(u)} onKick={() => void openCashDrawer(db, opsSetup, staff?.id ?? null).catch(() => undefined)} />
+      <Dialog open={!!short} onClose={() => setShort(null)} size="sm" title={L("فيه مشكلة في العد", "The count does not match")}
+        footer={<div className="flex justify-end gap-2"><Button variant="ghost" onClick={() => (setShort(null), setDlg("count"))}>{L("رجوع وعِد تاني", "Count again")}</Button><Button variant="danger" icon={<Lock className="size-4" />} onClick={() => short && void close(short.counted, short.counts, true)}>{L("اقفل الوردية", "Close shift")}</Button></div>}>
+        <div className="grid gap-2">
+          {short?.rows.map((r) => (
+            <div key={r.label} className={cn("flex items-center justify-between rounded-xl border px-3 py-2", r.ok ? "border-ok/40 bg-ok-soft" : "border-danger/40 bg-danger-soft")}>
+              <span className="text-[14px] font-semibold">{r.label}</span>
+              <b className={cn("text-[15px]", r.ok ? "text-ok" : "text-danger")}>{r.ok ? L("✓ صح", "✓ OK") : L("✗ غلط", "✗ Wrong")}</b>
+            </div>
+          ))}
+          <span className="text-[13px] text-muted">{L(`أي عجز هيترحّل على حساب الموظف صاحب الوردية: ${shift?.openedBy ? (names.get(shift.openedBy)?.name ?? "") : ""}، ويتخصم من مرتبه.`, "Any shortage is charged to the shift owner's employee account.")}</span>
+        </div>
+      </Dialog>
+      <CountDialog open={dlg === "count"} onClose={() => setDlg(null)} methods={payExpects} onDone={(u, c) => void close(u, c)} onKick={() => void openCashDrawer(db, opsSetup, staff?.id ?? null).catch(() => undefined)} />
       <SafeMoveDialog dir={safeDlg} max={safeDlg === "toSafe" && xr ? xr.cash.expected : null} onClose={() => setSafeDlg(null)} onDone={(a, n) => safeDlg && void doSafe(safeDlg, a, n)} />
       <MoveDialog setReasons={drawerReasons} kind={dlg === "in" || dlg === "out" || dlg === "no_sale" ? dlg : null} onClose={() => setDlg(null)} onDone={(a, r) => void doMove(dlg as CashMoveKind, a, r)} />
       <Dialog

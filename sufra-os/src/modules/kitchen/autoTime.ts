@@ -14,6 +14,15 @@ export const DEFAULT_KITCHEN_TIME: KitchenTime = { baseMin: 12, baseOrders: 3, p
 export const kitchenTimeOf = (t: Partial<KitchenTime> | null | undefined): KitchenTime => ({ ...DEFAULT_KITCHEN_TIME, ...(t ?? {}) });
 
 /** minutes for an order that is number `position` in the kitchen (1 = nothing else cooking) with `categories` distinct categories */
-export function orderMinutes(position: number, categories: number, t: KitchenTime = DEFAULT_KITCHEN_TIME): number {
-  return t.baseMin + Math.max(0, position - t.baseOrders) * t.perOrder + Math.max(0, categories) * t.perCategory;
+export function orderMinutes(position: number, categories: number, t: KitchenTime = DEFAULT_KITCHEN_TIME, base = t.baseMin): number {
+  return base + Math.max(0, position - t.baseOrders) * t.perOrder + Math.max(0, categories) * t.perCategory;
+}
+
+/**
+ * وقت التجهيز لكل فئة (Saqr 2026-12-10, نظام الطابعات): the order's normal time is the longest prep time among its
+ * categories; a category with no time of its own takes the normal order time.
+ */
+export function orderBase(catIds: (string | null | undefined)[], t: KitchenTime, catPrep: Record<string, number> | undefined): number {
+  if (!catPrep || !catIds.length) return t.baseMin;
+  return Math.max(...catIds.map((c) => (c && catPrep[c] != null && catPrep[c] > 0 ? catPrep[c] : t.baseMin)));
 }

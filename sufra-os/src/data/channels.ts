@@ -20,6 +20,12 @@ export interface SalesChannelDef {
   visible: boolean;
   /** الفروع (ids) اللي القناة مش شغالة فيها: كل فرع له إعداداته; empty = every branch */
   offBranches?: string[];
+  /** شركات التوصيل والتطبيقات (Saqr 2026-12-11): the company whose channel this is */
+  partnerId?: string;
+  /** يطلب كود طلب التطبيق في الكاشير (قناة توصيل لتطبيق «توريد طلبات بس») */
+  askCode?: boolean;
+  /** زيادة نسبة ٪ على سعر الصنف في القناة دي (أسعار التطبيق) */
+  markupPct?: number;
 }
 
 /** is this setting (channel, payment method) on in the branch: switched off only for the branches listed */
@@ -66,6 +72,17 @@ export function levelPrice(item: Pick<MenuItem, "price" | "price2" | "price3">, 
   if (level === 2 && item.price2 != null && item.price2 > 0) return item.price2;
   if (level === 3 && item.price3 != null && item.price3 > 0) return item.price3;
   return item.price;
+}
+
+/** does the channel change the item's price (second/third price or a markup) */
+export const priced = (ch: Pick<SalesChannelDef, "level" | "markupPct"> | null | undefined): boolean => !!ch && (ch.level !== 1 || !!ch.markupPct);
+/** the item's price on the channel: its level, then the channel's markup rounded up to a whole pound */
+export function channelPrice(item: Pick<MenuItem, "price" | "price2" | "price3">, ch: Pick<SalesChannelDef, "level" | "markupPct"> | null | undefined): Units {
+  const p = levelPrice(item, ch?.level);
+  const m = ch?.markupPct ?? 0;
+  if (!m) return p;
+  const step = 100_000;
+  return (Math.ceil((p * (1 + m / 100)) / step - 1e-9) * step) as Units;
 }
 
 /** the tax settings an order is priced with: its channel switches the tax and the service on or off */

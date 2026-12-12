@@ -5,10 +5,10 @@ import { useCentralBranch } from "@/shell/nav";
 import { useSession } from "@/auth/session";
 import { DeviceGate } from "../devices/DeviceGate";
 import { DayAutoClose } from "@/modules/pos/components/DayAutoClose";
-import { useWorkDaysSync } from "@/modules/pos/workDays";
+import { savedDeviceCode, useWorkDaysSync } from "@/modules/pos/workDays";
 
 function WorkDays({ branchId }: { branchId: string | null }) {
-  useWorkDaysSync(branchId);
+  useWorkDaysSync(branchId, savedDeviceCode());
   return null;
 }
 

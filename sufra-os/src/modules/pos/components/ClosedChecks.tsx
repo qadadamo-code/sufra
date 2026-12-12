@@ -42,7 +42,9 @@ export function ClosedChecksDialog({ open, onClose, onPick }: { open: boolean; o
   const types = [...new Set([...info.values()].map((x) => x.type).filter(Boolean))];
   const payNames = [...new Set([...info.values()].flatMap((x) => x.pays))];
   const n = q.trim().replace(/^#/, "");
-  const all = [...checks].sort((a, b) => (b.closedAt ?? "").localeCompare(a.closedAt ?? ""));
+  // بترتيب رقم الطلب، الأحدث فوق (Saqr 2026-12-12)
+  const numOf = (c: (typeof checks)[number]) => Number(info.get(c.id)?.o?.number ?? -1);
+  const all = [...checks].sort((a, b) => numOf(b) - numOf(a) || (b.closedAt ?? "").localeCompare(a.closedAt ?? ""));
   const rows = all.filter((c) => {
     const x = info.get(c.id)!;
     return (!n || String(x.o?.number ?? "").includes(n)) && (!type || x.type === type) && (!pay || x.pays.includes(pay));

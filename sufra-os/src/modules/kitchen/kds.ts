@@ -135,7 +135,11 @@ export interface Ticket {
   held: OrderItem[];
   /** voided after firing — shown struck through as CANCELLED */
   voided: OrderItem[];
+  /** the lateness clock (Saqr 2026-12-10): the oldest send time of the lines still cooking, so an item the customer
+   *  added later counts from its own send and the kitchen isn't shown late for it */
   firedAt: string;
+  /** the order's first send to the kitchen (for sorting) */
+  firstFiredAt: string;
   state: TicketState;
   /** items on this ticket still to cook */
   pending: number;
@@ -190,7 +194,9 @@ export function buildTickets(orders: Order[], items: OrderItem[], opts: TicketOp
     if (!pending && !opts.includeReady) continue;
     const held = mine.filter((i) => i.status === "new");
     const voided = mine.filter((i) => i.status === "void" && i.firedAt && now - Date.parse(i.updatedAt) < voidTtl);
-    const firedAt = active.reduce((m, i) => (i.firedAt && i.firedAt < m ? i.firedAt : m), active[0].firedAt ?? o.openedAt);
+    const oldest = (xs: OrderItem[]) => xs.reduce<string | null>((m, i) => (i.firedAt && (!m || i.firedAt < m) ? i.firedAt : m), null);
+    const firstFiredAt = oldest(active) ?? o.openedAt;
+    const firedAt = oldest(active.filter((i) => i.status !== "ready")) ?? firstFiredAt;
     const groupsMap = new Map<string | null, OrderItem[]>();
     const ir = opts.itemRank;
     const byRank = (a: OrderItem, b: OrderItem) => (ir ? (ir.get(a.itemId) ?? 9999) - (ir.get(b.itemId) ?? 9999) : 0);
@@ -208,6 +214,7 @@ export function buildTickets(orders: Order[], items: OrderItem[], opts: TicketOp
       held,
       voided,
       firedAt,
+      firstFiredAt,
       state,
       pending,
       stations: [...new Set(all.filter((i) => i.status !== "void").map((i) => i.stationId))],
@@ -221,7 +228,7 @@ const PRIORITY_RANK = { vip: 2, rush: 1, normal: 0 } as const;
 
 /** Rush/VIP first, then oldest first. */
 export function sortTickets(ts: Ticket[]): Ticket[] {
-  return [...ts].sort((a, b) => PRIORITY_RANK[b.order.priority ?? "normal"] - PRIORITY_RANK[a.order.priority ?? "normal"] || a.firedAt.localeCompare(b.firedAt) || a.order.number - b.order.number);
+  return [...ts].sort((a, b) => PRIORITY_RANK[b.order.priority ?? "normal"] - PRIORITY_RANK[a.order.priority ?? "normal"] || (a.firstFiredAt ?? a.firedAt).localeCompare(b.firstFiredAt ?? b.firedAt) || a.order.number - b.order.number);
 }
 
 /* ───────── all-day ───────── */

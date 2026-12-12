@@ -22,6 +22,7 @@ import { priceItems, toTaxProfile } from "@/data/pricing";
 import type { DeliveryMethod } from "@/data/financeTypes";
 import type { CashMoveKind, Check, LedgerEntry, Order, Payment, PaymentMethod, Receipt, ReceiptBill, Settings, Shift } from "@/data/types";
 import { methodsOf, takenAtTill } from "@/modules/cc/finance/delivery";
+import type { MethodCount } from "./methodCount";
 import { fromAmount, toAmount, type Units } from "@/lib/money";
 import { loadRaw, saveRaw } from "@/lib/storage";
 import { nowIso } from "@/lib/time";
@@ -269,7 +270,7 @@ export async function closeCheck(db: Db, checkId: string, opts: { shift: Shift |
  * Return (refund) some or all lines of a sale. Priced as its own bill at the original prices (each line keeps its share of
  * the original discount), issued as an RC receipt referencing the sale, posted with `postReturn`.
  */
-export function returnBill(sale: ReceiptBill, settings: Settings, picks: { lineId: string; qty: number }[]): Bill {
+export function returnBill(sale: ReceiptBill, settings: Settings, picks: { lineId: string; qty: number }[], opts: { order?: Pick<Order, "channelId" | "mode"> | null; delivery?: boolean } = {}): Bill {
   const lines = picks
     .map((p) => {
       const l = sale.lines.find((x) => x.id === p.lineId);
@@ -281,12 +282,25 @@ export function returnBill(sale: ReceiptBill, settings: Settings, picks: { lineI
     .filter((x): x is NonNullable<typeof x> => !!x);
   if (!lines.length) throw new Error("nothing to return");
   const all = sale.lines.every((l) => picks.find((p) => p.lineId === l.id && p.qty >= l.qty));
-  return priceBill({ mode: sale.mode, lines, ...(all && sale.deliveryFee ? { deliveryFee: toAmount(sale.deliveryFee) } : {}) }, toTaxProfile(settings.tax));
+  // المرتجع بنفس ضرايب ورسوم الفاتورة الأصلية (Saqr 2026-12-11 21:47): كان بيتحسب بضريبة الإعدادات العامة، فطلع
+  // ضريبة 14% على التوصيل (394.90 بدل 390) في قناة الضريبة فيها مقفولة. دلوقتي ضريبة القناة، والضريبة/الخدمة بتتحسب
+  // بس لو كانت في الفاتورة الأصلية
+  const base = taxFor(settings, opts.order ?? null);
+  const om = (sale.mode === "dine-in" ? "dine_in" : sale.mode) as Order["mode"];
+  const tax = { ...base, vatRegistered: base.vatRegistered && (sale.vat > 0 || sale.deliveryVat > 0), serviceModes: sale.service > 0 ? [om] : [], vatOnDelivery: sale.deliveryVat > 0 };
+  const withFee = opts.delivery ?? all;
+  const bill = priceBill({ mode: sale.mode, lines, ...(withFee && sale.deliveryFee ? { deliveryFee: toAmount(sale.deliveryFee) } : {}) }, toTaxProfile(tax));
+  // المرتجع بيرجع المبلغ بالظبط: من غير تقريب لأقرب جنيه/5/10 (كان بيزوّد على الزبون)، إلا لو الفاتورة كلها اترجعت بتقريبها
+  const exact = all && withFee && sale.rounding === 0 ? bill.total : all && withFee ? toAmount(sale.payable) : bill.total;
+  return { ...bill, payable: exact, rounding: exact - bill.total };
 }
 
-export async function refundSale(db: Db, sale: Receipt, picks: { lineId: string; qty: number }[], method: PaymentMethod, opts: { shift: Shift | null; device: string; approvedBy: string | null; reason: string; payMethodId?: string | null; label?: string | null }) {
+export async function refundSale(db: Db, sale: Receipt, picks: { lineId: string; qty: number }[], method: PaymentMethod, opts: { shift: Shift | null; device: string; approvedBy: string | null; reason: string; payMethodId?: string | null; label?: string | null; delivery?: boolean }) {
   const [settings] = await db.list("settings");
-  const bill = returnBill(sale.bill, settings, picks);
+  const [order] = await db.list("orders", { where: { checkId: sale.checkId }, limit: 1 }).catch(() => [] as Order[]);
+  // رسوم التوصيل بترجع مرة واحدة بس
+  const feeBack = (await db.list("receipts", { where: { checkId: sale.checkId } })).some((r) => r.kind === "RC" && r.bill.deliveryFee > 0);
+  const bill = returnBill(sale.bill, settings, picks, { order: order ?? null, delivery: feeBack ? false : opts.delivery });
   const lineMeta = sale.bill.lines.map((l) => ({ id: l.id, itemId: l.itemId, name: l.name, modifiers: l.modifiers.map((n) => ({ groupId: "", modifierId: "", name: n, price: 0 })), notes: l.notes }));
   const frozen = freezeBill(bill, lineMeta);
   const tenders = [{ method, amount: frozen.payable, tip: 0, ...(opts.payMethodId ? { payMethodId: opts.payMethodId, label: opts.label ?? null } : {}) }];
@@ -374,6 +388,8 @@ export interface ZReportU {
   driverFees?: Units;
   /** طرق الدفع بالمرتجع، تطبيقات التوصيل، رسوم التوصيل، الفواتير المفتوحة لكل نوع */
   detail?: ZDetail;
+  /** عدّ طرق الدفع التانية عند الإقفال (Saqr 2026-12-12) */
+  methodCounts?: MethodCount[];
 }
 
 /**
@@ -452,7 +468,7 @@ export async function loadZDetail(db: Db, receipts: Receipt[], open: { check: Ch
   }
 }
 
-export async function closeShift(db: Db, shift: Shift, counted: Units, carried?: ZReportU["carried"], open: { check: Check; order: Order | null }[] = []) {
+export async function closeShift(db: Db, shift: Shift, counted: Units, carried?: ZReportU["carried"], open: { check: Check; order: Order | null }[] = [], methodCounts: MethodCount[] = []) {
   const [own, loose] = await Promise.all([db.list("receipts", { where: { shiftId: shift.id } }), db.list("receipts", looseReceipts(shift))]);
   const receipts = [...own, ...loose];
   const moves = await db.list("cashMovements", { where: { shiftId: shift.id } });
@@ -462,7 +478,7 @@ export async function closeShift(db: Db, shift: Shift, counted: Units, carried?:
   const zNumber = (prev[0]?.zNumber ?? 0) + 1;
   const mineR = receipts.filter((r) => r.shiftId === shift.id || (!r.shiftId && r.issuedAt <= closedAt));
   const detail = await loadZDetail(db, mineR, open);
-  const zu: ZReportU = withDriverFees({ ...zToUnits(z), ...(carried?.count ? { carried } : {}), ...(detail ? { detail } : {}) }, await shiftDriverFees(db, receipts));
+  const zu: ZReportU = withDriverFees({ ...zToUnits(z), ...(carried?.count ? { carried } : {}), ...(detail ? { detail } : {}), ...(methodCounts.length ? { methodCounts } : {}) }, await shiftDriverFees(db, receipts));
   const row = await db.update("shifts", shift.id, {
     status: "closed", closedAt, closedBy: db.actorId, countedCash: toPiastre(counted), expectedCash: zu.cash.expected, difference: zu.cash.difference, zNumber, zReport: zu as unknown as Record<string, unknown>,
   });

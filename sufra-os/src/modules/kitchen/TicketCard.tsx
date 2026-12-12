@@ -133,7 +133,7 @@ export const TicketCard = memo(function TicketCard({ ticket, index, now, setting
               ) : null}
               <ul className="flex flex-col gap-1">
                 {g.items.map((i) => (
-                  <ItemRow key={i.id} item={i} added={ticket.added?.has(i.id)} lang={lang} onClick={() => !display && onItem(i)} />
+                  <ItemRow key={i.id} item={i} added={ticket.added?.has(i.id)} now={now} lang={lang} onClick={() => !display && onItem(i)} />
                 ))}
               </ul>
             </section>
@@ -223,7 +223,7 @@ function MenuBtn({ icon, label, onClick }: { icon: React.ReactNode; label: strin
   );
 }
 
-function ItemRow({ item: i, added, lang, onClick }: { item: OrderItem; added?: boolean; lang: "ar" | "en"; onClick: () => void }) {
+function ItemRow({ item: i, added, now, lang, onClick }: { item: OrderItem; added?: boolean; now: number; lang: "ar" | "en"; onClick: () => void }) {
   const k = useDict(kdict);
   const name = i.name[lang] || i.name.ar;
   const allergy = isAllergy(i.notes);
@@ -246,7 +246,7 @@ function ItemRow({ item: i, added, lang, onClick }: { item: OrderItem; added?: b
           {i.qty}
         </span>
         <span className="min-w-0 flex-1">
-          <span className={cn("block text-[17px] font-bold leading-snug", ready && "line-through decoration-2")}>{name}{added ? <span className="ms-2 inline-flex rounded-md bg-info px-1.5 py-0.5 align-middle text-[12.5px] font-bold text-white no-underline">ملحق</span> : null}</span>
+          <span className={cn("block text-[17px] font-bold leading-snug", ready && "line-through decoration-2")}>{name}{added ? <span className="ms-2 inline-flex rounded-md bg-info px-1.5 py-0.5 align-middle text-[12.5px] font-bold text-white no-underline">ملحق{i.firedAt && i.status !== "ready" ? <span className="ms-1 font-mono" dir="ltr">{fmtTimer(now - Date.parse(i.firedAt))}</span> : null}</span> : null}</span>
           {i.modifiers.length ? (
             <span className="mt-0.5 flex flex-wrap gap-1">
               {modText(i.modifiers, i.qty, (m) => m.name[lang] || m.name.ar).map((t) => (

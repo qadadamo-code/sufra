@@ -1,10 +1,11 @@
 /** Data every POS screen needs, live. */
+import { DRIVER } from "@/modules/cc/finance/delivery";
 import { listsOf } from "@/modules/cc/lib";
 import { channelFor, taxFor } from "@/data/channels";
-import { useMemo } from "react";
-import { useLive } from "@/data/hooks";
+import { useMemo, useRef } from "react";
+import { useDb, useLive } from "@/data/hooks";
 import { useBranch, useSession } from "@/auth/session";
-import type { Check, Membership, Order, Payment, Receipt, Settings } from "@/data/types";
+import type { Check, Customer, Membership, Order, Payment, Receipt, Settings } from "@/data/types";
 import { buildReceiptModel, freezeBill, type ReceiptModel, type ReceiptSource } from "@/lib/receipt";
 import { priceItems } from "@/data/pricing";
 import type { OrderItem } from "@/data/types";
@@ -54,20 +55,28 @@ export function useStaffNames() {
 }
 
 /** Everything a receipt shows, from a receipt row (reprint) or a live check (pre-bill). */
-export function useReceiptSourceBuilder() {
+/**
+ * known = the customers the screen already has (the cashier loads only the ones on its open orders);
+ * without it every customer is loaded. A closed order's customer is read on demand with need().
+ */
+export function useReceiptSourceBuilder(known?: Customer[]) {
+  const db = useDb();
+  const extra = useRef(new Map<string, Customer>());
   const settings = useSettings();
   const { restaurant } = useSession();
   const branch = useBranch();
   const staff = useStaffNames();
   const tables = useLive("tables").data;
-  const customers = useLive("customers").data;
+  const allCustomers = useLive("customers", undefined, { enabled: !known }).data;
+  const customers = known ?? allCustomers;
   const zatcaDocs = useLive("zatcaInvoices").data; // KSA only (empty elsewhere)
-  const drivers = useLive("finDocs").data; // الطيارين (المندوبين) live in finDocs
+  const drivers = useLive("finDocs", { where: { kind: DRIVER } }).data; // الطيارين (المندوبين) live in finDocs
   return useMemo(() => {
     if (!settings || !restaurant) return null;
     const base = (check: Check, orders: Order[]) => {
       const order = orders[0];
-      const cust = customers.find((c) => c.id === (check.customerId ?? order?.customerId));
+      const cid = check.customerId ?? order?.customerId;
+      const cust = customers.find((c) => c.id === cid) ?? (cid ? extra.current.get(cid) : undefined);
       return {
         tax: settings.tax,
         invoice: settings.invoice,
@@ -87,6 +96,12 @@ export function useReceiptSourceBuilder() {
       };
     };
     return {
+      /** read one customer that isn't on screen (a closed order) before building its receipt */
+      async need(id: string | null | undefined) {
+        if (!id || customers.some((c) => c.id === id) || extra.current.has(id)) return;
+        const c = await db.get("customers", id).catch(() => null);
+        if (c) extra.current.set(id, c);
+      },
       fromReceipt(r: Receipt, check: Check, orders: Order[], payments: Payment[], original?: Receipt | null, zatca?: ZatcaInvoiceRow | null): ReceiptModel {
         const cash = payments.filter((p) => p.method === "cash" && p.status === "captured");
         const src: ReceiptSource = {
@@ -127,5 +142,5 @@ export function useReceiptSourceBuilder() {
         });
       },
     };
-  }, [settings, restaurant, branch, staff, tables, customers, zatcaDocs, drivers]);
+  }, [settings, restaurant, branch, staff, tables, customers, zatcaDocs, drivers, db]);
 }

@@ -423,6 +423,10 @@ export interface PrintSetup {
   kitchenCatOrder?: string[];
   /** ترتيب فئات الكاشير: menu category ids in the order the cashier shows them; empty = the menu order */
   posCatOrder?: string[];
+  /** وقت التجهيز لكل فئة بالدقايق (نظام الطابعات): menu category id → minutes */
+  catPrepMin?: Record<string, number>;
+  /** لون الفئة في شاشة الكاشير: menu category id → css colour */
+  posCatColors?: Record<string, string>;
   /** قفل عهدة المندوبين عند تسليم الوردية: close_all = لازم كل الفواتير المفتوحة تتقفل الأول؛ carry = تترحل مفتوحة بإجماليها */
   deliveryClose?: "close_all" | "carry";
   /** إقفال اليوم: الساعة (0-23، توقيت القاهرة) اللي اليوم بيتقفل فيها تلقائي لو محدش قفله؛ null = من غير إقفال تلقائي */

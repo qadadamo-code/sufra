@@ -35,7 +35,8 @@ export function CustomerDialog({ open, onClose, kind, initial, onDone, channelNa
 }) {
   const { L, lang } = useT();
   const db = useDb();
-  const customers = useLive("customers").data;
+  // كل العملاء بيتحملوا لما الشاشة تتفتح بس (سرعة الكاشير)
+  const customers = useLive("customers", undefined, { enabled: open }).data;
   const [phone, setPhone] = useState("");
   const [name, setName] = useState("");
   const [picked, setPicked] = useState<Customer | null>(null);
@@ -60,7 +61,7 @@ export function CustomerDialog({ open, onClose, kind, initial, onDone, channelNa
   // the customer's saved addresses (each keeps its delivery service), or a new one; the driver the order goes on
   const [addrIdx, setAddrIdx] = useState(-1);
   const [driverId, setDriverId] = useState("");
-  const allDrivers = useLive("finDocs").data.filter((x) => x.kind === DRIVER && x.status === "active" && driverOf(x).role === "driver");
+  const allDrivers = useLive("finDocs", { where: { kind: DRIVER } }).data.filter((x) => x.kind === DRIVER && x.status === "active" && driverOf(x).role === "driver");
 
   useEffect(() => {
     if (!open) return;

@@ -15,7 +15,8 @@ import { printOf } from "@/modules/cc/print/setup";
 import { queueNodePrint, viaStation } from "@/modules/cc/print/station";
 import { closeDay, DayCloseError, openChecksOf } from "../dayClose";
 import { addDay, fixedRange } from "@/lib/workDay";
-import { dayCloseOf, openDayStart, useDayCloses, type DayCloseData } from "../workDays";
+import { dayCloseOf, isDeviceOf, openDayStart, useDayCloses, type DayCloseData } from "../workDays";
+import { deviceCode } from "../sale";
 import { useStaffNames } from "../usePos";
 import { ZReportView } from "./ZReportView";
 import { zMethodNames } from "@/modules/cc/finance/payMethods";
@@ -33,7 +34,7 @@ const dayLabel = (day: string) => day.split("-").reverse().join("/");
 export function DayReportView({ d, restaurant, names, hideCash, categoryName, methodNames }: { d: DayCloseData; methodNames?: { name: string; cash: boolean }[]; restaurant: { ar: string; en: string }; names: Map<string, { name: string }>; hideCash?: boolean; categoryName: (id: string) => string }) {
   const r = d.report;
   return (
-    <ZReportView z={r} kind="Z" zNumber={null} restaurant={restaurant} cashier={null} lang="ar" categoryName={categoryName} hideCash={hideCash} methodNames={methodNames} title={`تقرير إقفال اليوم ${dayLabel(d.day)}${d.auto ? " (تلقائي)" : ""}`}>
+    <ZReportView z={r} kind="Z" zNumber={null} restaurant={restaurant} cashier={null} lang="ar" categoryName={categoryName} hideCash={hideCash} methodNames={methodNames} title={`تقرير إقفال اليوم ${dayLabel(d.day)}${d.device ? ` · ${d.device}` : ""}${d.auto ? " (تلقائي)" : ""}`}>
       {r.shifts?.length ? (
         <>
           <h2>الورديات</h2>
@@ -80,10 +81,12 @@ function useDayCloseFlow(branchId: string | null, categoryName: (id: string) => 
   const can = memberCan(staff, lists, "pos.dayClose");
   const seeCash = memberCan(staff, lists, "pos.expected");
   const finSettings = useLive("finSettings").data[0];
-  const closes = useDayCloses(branchId);
+  // كل جهاز كاشير بيقفل يومه ووردياته لوحده 
+  const device = deviceCode();
+  const closes = useDayCloses(branchId, device);
   const openDay = openDayStart(closes);
-  const openShifts = useLive("shifts", { where: { status: "open", ...(branchId ? { branchId } : {}) } }, { enabled: !!branchId }).data;
-  const [ask, setAsk] = useState<null | { open: number; total: number }>(null);
+  const openShifts = useLive("shifts", { where: { status: "open", device, ...(branchId ? { branchId } : {}) } }, { enabled: !!branchId }).data;
+  const [ask, setAsk] = useState<null | { open: number; total: number; shorts: { name: string; amount: number; z: number | null }[]; companies?: { name: string; count: number; total: number; debt: number; max: number; level: "ok" | "near" | "over" }[] }>(null);
   const [busy, setBusy] = useState(false);
   const [view, setView] = useState<DayCloseData | null>(null);
   // يقدر يقفل باسم اليوم اللي قبله لو ما اتقفلش
@@ -94,7 +97,7 @@ function useDayCloseFlow(branchId: string | null, categoryName: (id: string) => 
   const safeFlow = useSafeMoveFlow();
   const [plans, setPlans] = useState<BoxPlan[]>([]);
   const loadPlans = async () => {
-    const mains = devices.filter((r) => r.status === "active" && r.branchId === branchId && boxOf(r)?.deviceKind === "main" && boxOf(r)?.code);
+    const mains = devices.filter((r) => r.status === "active" && r.branchId === branchId && boxOf(r)?.deviceKind === "main" && boxOf(r)?.code && isDeviceOf(boxOf(r)!.code, device));
     const out: BoxPlan[] = [];
     for (const r of mains) {
       const d = boxOf(r)!;
@@ -115,20 +118,25 @@ function useDayCloseFlow(branchId: string | null, categoryName: (id: string) => 
   const start = async () => {
     if (!branchId) return;
     if (!can && !(await approve({ kind: "shift.other" }, "إقفال اليوم"))) return;
-    if (openShifts.length) return toast({ tone: "error", title: `لازم تتقفل كل الورديات الأول`, description: `${openShifts.length} وردية مفتوحة: ${openShifts.map((s) => s.device).join("، ")}` });
-    const open = await openChecksOf(db, branchId);
+    if (openShifts.length) return toast({ tone: "error", title: "اقفل وردية الجهاز ده الأول", description: `${openShifts.length} وردية مفتوحة على ${device}` });
+    const open = await openChecksOf(db, branchId, device);
     if (setup.dayBlockOpen && open.length) return toast({ tone: "error", title: `فيه ${open.length} فاتورة مفتوحة`, description: "لازم تتقفل الأول (اعدادات التشغيل > الكاشير)." });
     setPick(null);
     await loadPlans().catch(() => setPlans([]));
-    setAsk({ open: open.length, total: open.reduce((a, c) => a + Math.max(0, c.total - c.paid), 0) });
+    // عجز ورديات اليوم على حساب صاحب كل وردية 
+    const done = (await db.list("shifts", { where: { device, status: "closed", branchId } })).filter((x) => (x.closedAt ?? "") >= openDay.fromAt && (x.difference ?? 0) < 0);
+    const shorts = done.map((x) => ({ name: x.openedBy ? (names.get(x.openedBy)?.name ?? "") : "", amount: -(x.difference ?? 0), z: x.zNumber }));
+    // delivery companies with collections still due are listed by the logistics module (not part of the till)
+    const companies: NonNullable<typeof ask>["companies"] = [];
+    setAsk({ open: open.length, total: open.reduce((a, c) => a + Math.max(0, c.total - c.paid), 0), shorts, companies });
   };
   const confirm = async () => {
     if (!branchId) return;
     setBusy(true);
     try {
-      const row = await closeDay(db, { branchId, closes, blockOpen: !!setup.dayBlockOpen, day: closeAs });
+      const row = await closeDay(db, { branchId, closes, blockOpen: !!setup.dayBlockOpen, day: closeAs, device });
       setAsk(null);
-      // الترحيل للخزينة بعد الإقفال، بموافقة واحدة لكل الأجهزة
+      // الترحيل للخزينة بعد الإقفال: صندوق الجهاز ده بس
       const moves = plans.map((p) => ({ p, kept: Math.min(p.counted, major(Number(p.kept) || 0)) })).map((x) => ({ ...x, amount: (x.p.counted - x.kept) as Units })).filter((x) => x.amount > 0);
       if (moves.length) {
         const who = await approve({ kind: "safe.move" }, `ترحيل إقفال يوم ${dayLabel(dayCloseOf(row).day)} للخزينة`);
@@ -137,7 +145,7 @@ function useDayCloseFlow(branchId: string | null, categoryName: (id: string) => 
         else toast({ tone: "warn", title: "الترحيل للخزينة ما اتسجلش", description: "تقدر تسجله من زرار «ترحيل للخزينة» في الوردية الجاية أو من شاشة حركة الصناديق." });
       }
       setView(dayCloseOf(row));
-      toast({ tone: "success", title: `اتقفل يوم ${dayLabel(dayCloseOf(row).day)}`, description: "اليوم الجديد بدأ من دلوقتي." });
+      toast({ tone: "success", title: `اتقفل يوم ${dayLabel(dayCloseOf(row).day)} للجهاز ${device}`, description: "يوم الجهاز الجديد بدأ من دلوقتي." });
     } catch (e) {
       toast({ tone: "error", title: e instanceof DayCloseError ? e.message : "تعذر إقفال اليوم", description: e instanceof DayCloseError ? undefined : String((e as Error).message ?? e) });
     } finally {
@@ -157,8 +165,8 @@ function useDayCloseFlow(branchId: string | null, categoryName: (id: string) => 
 
   const dialogs = (
     <>
-      <Dialog open={!!ask} onClose={() => (busy ? undefined : setAsk(null))} size="sm" title={`إقفال يوم ${dayLabel(closeAs)}؟`}
-        description={`كل الفواتير من ${formatStamp(closeFrom)} لحد دلوقتي بتتحسب على يوم ${dayLabel(closeAs)}، واليوم الجديد بيبدأ من لحظة الإقفال.`}
+      <Dialog open={!!ask} onClose={() => (busy ? undefined : setAsk(null))} size="sm" title={`إقفال يوم ${dayLabel(closeAs)} للجهاز ${device}؟`}
+        description={`فواتير الجهاز ${device} من ${formatStamp(closeFrom)} لحد دلوقتي بتتحسب على يوم ${dayLabel(closeAs)}، ويومه الجديد بيبدأ من لحظة الإقفال. الأجهزة التانية ليها إقفالها.`}
         footer={<div className="flex justify-end gap-2"><Button variant="ghost" disabled={busy} onClick={() => setAsk(null)}>رجوع</Button><Button variant="danger" loading={busy} icon={<CalendarCheck className="size-4" />} onClick={() => void confirm()}>اقفل اليوم</Button></div>}>
         {canPrev ? (
           <div className="mb-3">
@@ -187,9 +195,26 @@ function useDayCloseFlow(branchId: string | null, categoryName: (id: string) => 
             })}
           </div>
         ) : null}
+        {ask?.shorts.length ? (
+          <div className="mb-3 grid gap-1 rounded-xl border border-danger/40 bg-danger-soft p-3 text-[13px]">
+            <b className="text-danger">عجز في الصندوق بيترحّل على حساب الموظف صاحب الوردية:</b>
+            {ask.shorts.map((x, i) => <span key={i}>Z{x.z ?? ""} · {x.name || "صاحب الوردية"}: <b className="num">{formatMoney(x.amount as Units, { lang: "ar" })}</b></span>)}
+          </div>
+        ) : null}
+        {ask?.companies?.length ? (
+          <div className="mb-3 grid gap-1 rounded-xl border border-warn/40 bg-warn-soft p-3 text-[13px]">
+            <b className="text-warn">فلوس مع شركات التوصيل لسه ما اتحصّلتش:</b>
+            {ask.companies.map((x, i) => (
+              <span key={i} className={x.level === "over" ? "font-semibold text-danger" : ""}>
+                {x.name}: {x.count ? <>{x.count} فاتورة لسه ما اترحّلتش (<b className="num">{formatMoney(x.total as Units, { lang: "ar" })}</b>) · </> : null}الرصيد عليهم <b className="num">{formatMoney(x.debt as Units, { lang: "ar" })}</b>
+                {x.max ? <> من حد <span className="num">{formatMoney(x.max as Units, { lang: "ar" })}</span>{x.level === "over" ? " (عدّى الحد)" : x.level === "near" ? " (قرب من الحد)" : ""}</> : null}
+              </span>
+            ))}
+          </div>
+        ) : null}
         {ask?.open ? <p className="text-[14px]">فيه {ask.open} فاتورة مفتوحة ({formatMoney(ask.total, { lang: "ar" })}) هتترحل لليوم الجديد.</p> : <p className="text-[14px] text-muted">مفيش فواتير مفتوحة.</p>}
       </Dialog>
-      <Dialog open={!!view} onClose={() => setView(null)} size="md" title={view ? `تقرير إقفال يوم ${dayLabel(view.day)}` : ""}
+      <Dialog open={!!view} onClose={() => setView(null)} size="md" title={view ? `تقرير إقفال يوم ${dayLabel(view.day)}${view.device ? ` · ${view.device}` : ""}` : ""}
         footer={<Button size="lg" icon={<Printer className="size-5" />} onClick={() => view && print(view)}>اطبع</Button>}>
         <div className="rounded-2xl bg-surface-3 p-4">
           <div className="mx-auto w-fit shadow-sf-lg">{view && restaurant ? <DayReportView d={view} restaurant={restaurant.name} names={names} hideCash={!seeCash} categoryName={categoryName} methodNames={zMethodNames((finSettings?.data ?? {}) as never, branchId)} /> : null}</div>
@@ -197,7 +222,7 @@ function useDayCloseFlow(branchId: string | null, categoryName: (id: string) => 
       </Dialog>
     </>
   );
-  return { start, dialogs, closes, openDay, names, setView };
+  return { start, dialogs, closes, openDay, names, setView, device };
 }
 
 /** زرار إقفال اليوم على شكل قفل في شاشة الكاشير جنب الوردية */
@@ -206,7 +231,7 @@ export function DayCloseLock({ branchId, categoryName = (id) => id }: { branchId
   if (!branchId) return null;
   return (
     <>
-      <button type="button" title="إقفال اليوم" aria-label="إقفال اليوم" onClick={() => void f.start()} className="hidden size-9 place-items-center rounded-full border border-line bg-surface text-ink-2 hover:bg-surface-2 hover:text-danger sm:grid">
+      <button type="button" title="إقفال اليوم" aria-label="إقفال اليوم" onClick={() => void f.start()} className="hidden size-9 place-items-center rounded-full border border-danger/50 bg-danger-soft text-danger hover:bg-danger hover:text-white sm:grid">
         <Lock className="size-4" />
       </button>
       {f.dialogs}
@@ -215,14 +240,14 @@ export function DayCloseLock({ branchId, categoryName = (id) => id }: { branchId
 }
 
 export function DayClosePanel({ branchId, categoryName }: { branchId: string | null; categoryName: (id: string) => string }) {
-  const { start, dialogs, closes, openDay, names, setView } = useDayCloseFlow(branchId, categoryName);
+  const { start, dialogs, closes, openDay, names, setView, device } = useDayCloseFlow(branchId, categoryName);
   if (!branchId) return null;
   return (
     <>
       <Card>
         <CardHeader
-          title="إقفال اليوم"
-          subtitle={`يوم الشغل ${dayLabel(openDay.day)} مفتوح من ${formatStamp(openDay.fromAt)}`}
+          title={`إقفال اليوم · ${device}`}
+          subtitle={`يوم الشغل ${dayLabel(openDay.day)} للجهاز ده مفتوح من ${formatStamp(openDay.fromAt)}`}
           action={<Button variant="danger" icon={<CalendarCheck className="size-4" />} onClick={() => void start()}>إقفال اليوم</Button>}
         />
         {closes.length ? (
@@ -233,7 +258,7 @@ export function DayClosePanel({ branchId, categoryName }: { branchId: string | n
                 <li key={r.id} className="flex items-center gap-3 px-5 py-3">
                   <span className="grid size-10 place-items-center rounded-xl bg-surface-3"><CalendarCheck className="size-4" /></span>
                   <span className="min-w-0 flex-1">
-                    <span className="block font-semibold">{dayLabel(d.day)}{d.auto ? <Badge size="sm" className="ms-2">تلقائي</Badge> : null}</span>
+                    <span className="block font-semibold">{dayLabel(d.day)}{d.device ? <span className="ms-1 text-muted">· {d.device}</span> : null}{d.auto ? <Badge size="sm" className="ms-2">تلقائي</Badge> : null}</span>
                     <span className="block text-[12.5px] text-muted">{formatStamp(d.fromAt)} ← {formatStamp(d.toAt)}{r.createdBy ? ` · ${names.get(r.createdBy)?.name ?? ""}` : ""}</span>
                   </span>
                   <span className="num font-semibold">{formatMoney(d.report.sales.total, { lang: "ar" })}</span>

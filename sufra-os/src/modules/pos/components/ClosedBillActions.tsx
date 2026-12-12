@@ -105,9 +105,12 @@ export function RefundBillDialog({ open, onClose, sale, returns, payments, shift
   returns: Receipt[];
   payments: Payment[];
   shiftOpen: boolean;
-  onRefund: (picks: { lineId: string; qty: number }[], opt: MethodOpt, reason: string) => void;
+  onRefund: (picks: { lineId: string; qty: number }[], opt: MethodOpt, reason: string, delivery: boolean) => void;
 }) {
   const { L, lang, loc } = useT();
+  // رسوم التوصيل (Saqr 2026-12-11 21:47): بترجع مع الأصناف علشان الزبون ياخد فلوسه كلها، ومرة واحدة بس
+  const feeLeft = sale.bill.deliveryFee > 0 && !returns.some((r) => r.bill.deliveryFee > 0);
+  const [fee, setFee] = useState(true);
   const opts = useMethodOpts();
   const left = useMemo(() => returnable(sale, returns), [sale, returns]);
   const [picks, setPicks] = useState<Record<string, number>>({});
@@ -119,10 +122,10 @@ export function RefundBillDialog({ open, onClose, sale, returns, payments, shift
   const estimate = chosen.reduce((a, p) => {
     const l = sale.bill.lines.find((x) => x.id === p.lineId)!;
     return a + Math.round((l.total * p.qty) / l.qty);
-  }, 0);
+  }, 0) + (feeLeft && fee && chosen.length ? sale.bill.deliveryFee + sale.bill.deliveryVat : 0);
   return (
     <Dialog open={open} onClose={onClose} size="lg" title={`إرجاع · ${sale.receiptNo}`} description="بيطلع إيصال مرتجع مربوط بالفاتورة الأصلية، والفاتورة الأصلية بتفضل في السجل"
-      footer={<Button variant="danger" size="lg" disabled={!chosen.length || !reason.trim() || !shiftOpen || !opt} onClick={() => opt && onRefund(chosen, opt, reason.trim())} icon={<RotateCcw className="size-5" />}>رجّع ≈ {formatMoney(estimate, { lang })}</Button>}>
+      footer={<Button variant="danger" size="lg" disabled={!chosen.length || !reason.trim() || !shiftOpen || !opt} onClick={() => opt && onRefund(chosen, opt, reason.trim(), feeLeft && fee)} icon={<RotateCcw className="size-5" />}>رجّع ≈ {formatMoney(estimate, { lang })}</Button>}>
       <div className="grid gap-4">
         {!shiftOpen ? <p className="rounded-xl bg-warn-soft px-3 py-2 text-[13.5px] font-medium text-warn">لازم وردية مفتوحة على الجهاز ده عشان المرتجع يتسجل في الدرج.</p> : null}
         <div className="flex justify-end">
@@ -147,6 +150,12 @@ export function RefundBillDialog({ open, onClose, sale, returns, payments, shift
             );
           })}
         </ul>
+        {feeLeft ? (
+          <label className="flex items-center justify-between gap-3 rounded-xl border border-line px-3 py-2.5">
+            <span className="font-semibold">رجّع رسوم التوصيل كمان <span className="num text-muted">({formatMoney(sale.bill.deliveryFee + sale.bill.deliveryVat, { lang })})</span></span>
+            <input type="checkbox" className="size-5 accent-[var(--sf-primary)]" checked={fee} onChange={(e) => setFee(e.target.checked)} />
+          </label>
+        ) : null}
         <Select label="طريقة دفع المرتجع" value={opt?.id ?? ""} onChange={(e) => setOptId(e.target.value)} options={opts.map((o) => ({ value: o.id, label: o.label }))} />
         <input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="سبب المرتجع" aria-label="السبب" className="h-11 rounded-xl border border-line bg-surface px-3.5 outline-none focus:border-primary focus:shadow-[var(--sf-glow)]" />
       </div>

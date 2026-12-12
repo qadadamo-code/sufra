@@ -98,7 +98,6 @@ function RoleDialog({ cc, role, members, onClose }: { cc: Cc; role: MfgUserType 
   const has = (id: string) => ids.has(id);
   const set = (list: string[], on: boolean) => setIds((s) => { const n = new Set(s); for (const id of list) (on ? n.add(id) : n.delete(id)); return n; });
   const viewsScreen = (screen: string) => areas().some((a) => a.screen === screen && has(`acc:${a.id}:view`));
-  const financeOpen = viewsScreen("cc-finance");
   const usersOpen = viewsScreen("cc-users");
   // the range: whole numbers, no overlap with another role, and every user of the role stays inside it
   const f = Number(from), c = Number(count);
@@ -152,7 +151,7 @@ function RoleDialog({ cc, role, members, onClose }: { cc: Cc; role: MfgUserType 
           <Input label="عدد المستخدمين" inputMode="numeric" dir="ltr" value={count} onChange={(e) => setCount(e.target.value.replace(/\D/g, ""))} />
           {okNums ? <p className="text-[13px] text-muted sm:col-span-3">أكواد الموظفين في الدور ده من <b className="num text-ink">{f}</b> إلى <b className="num text-ink">{f + c - 1}</b></p> : null}
         </div>
-        <AccessMatrix has={has} set={set} />
+        <PermissionsEditor has={has} set={set} />
         <section className="grid gap-3 rounded-2xl border border-line p-3">
           <div>
             <h3 className="text-[15px] font-bold">طلب موافقة المدير من موبايله</h3>
@@ -163,6 +162,20 @@ function RoleDialog({ cc, role, members, onClose }: { cc: Cc; role: MfgUserType 
             <Segmented label="لو محدش رد في المدة دي" value={onTimeout} onChange={setOnTimeout} options={[{ value: "owner", label: "يتبعت للمالك" }, { value: "cancel", label: "يتلغي الطلب" }]} />
           </div>
         </section>
+      </div>
+    </Dialog>
+  );
+}
+
+/** صلاحيات الخانات + باقي الصلاحيات: the same editor on a role and on one user's card */
+export function PermissionsEditor({ has, set, base }: { has: (id: string) => boolean; set: (list: string[], on: boolean) => void; /** the role's own list: a user's changes from it are marked */ base?: Set<string> }) {
+  const groups = permGroups(FINANCE_ON);
+  const viewsScreen = (screen: string) => areas().some((a) => a.screen === screen && has(`acc:${a.id}:view`));
+  const financeOpen = viewsScreen("cc-finance");
+  const usersOpen = viewsScreen("cc-users");
+  return (
+    <div className="grid gap-4">
+      <AccessMatrix has={has} set={set} />
         {groups.map((g) => {
           const off = (g.id === "finance" && !financeOpen) || (g.id === "admin" && !usersOpen);
           const all = g.items.every((i) => has(i.id));
@@ -181,6 +194,7 @@ function RoleDialog({ cc, role, members, onClose }: { cc: Cc; role: MfgUserType 
                     <input type="checkbox" className={BOX} disabled={off} checked={has(i.id)} onChange={(e) => set([i.id], e.target.checked)} />
                     <span className="min-w-0">
                       <span className="block text-[14.5px] font-semibold">{i.label}</span>
+                      {base && base.has(i.id) !== has(i.id) ? <span className="block text-[12px] font-semibold text-primary">{has(i.id) ? "زيادة عن الدور" : "متشالة من الدور"}</span> : null}
                       {i.help ? <span className="block text-[12.5px] leading-relaxed text-muted">{i.help}</span> : null}
                     </span>
                   </label>
@@ -189,8 +203,7 @@ function RoleDialog({ cc, role, members, onClose }: { cc: Cc; role: MfgUserType 
             </section>
           );
         })}
-      </div>
-    </Dialog>
+    </div>
   );
 }
 

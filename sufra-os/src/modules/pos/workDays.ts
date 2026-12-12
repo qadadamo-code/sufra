@@ -5,6 +5,10 @@ import type { StaffRequest } from "@/data/types";
 import type { Units } from "@/lib/money";
 import { addDay, fixedDayOf, fixedRange, setWorkDays, type WorkDay } from "@/lib/workDay";
 import type { ZReportU } from "./sale";
+import { loadRaw } from "@/lib/storage";
+
+/** the cashier code saved on this browser, or null when it was never set up as a cashier (same key as sale.ts deviceCode) */
+export const savedDeviceCode = () => loadRaw("sufra-os.pos.device") || null;
 
 export interface DayReport extends ZReportU {
   /** الورديات اللي اتقفلت في اليوم، بزيادة / عجز كل وردية */
@@ -19,25 +23,43 @@ export interface DayCloseData {
   fromAt: string;
   toAt: string;
   auto: boolean;
+  /** جهاز الكاشير اللي اتقفل يومه (Saqr 2026-12-11: كل جهاز له وردياته وإقفاله). Missing on the older branch-wide closes. */
+  device?: string;
   report: DayReport;
   /** الإيميلات اللي التقرير اتبعتلها (لما الإرسال يشتغل) */
   mailed?: string[];
 }
 export const dayCloseOf = (r: StaffRequest) => r.data as unknown as DayCloseData;
 
-/** the day closes of a branch, newest first */
-export function useDayCloses(branchId: string | null) {
+const sameDevice = (a: string | null | undefined, b: string | null | undefined) => (a ?? "").trim().toUpperCase() === (b ?? "").trim().toUpperCase();
+/** the closes that count for one cashier device: its own, plus the older branch-wide ones (no device) */
+export const closesForDevice = (closes: StaffRequest[], device: string | null | undefined) =>
+  device ? closes.filter((r) => !dayCloseOf(r).device || sameDevice(dayCloseOf(r).device, device)) : closes;
+export const isDeviceOf = sameDevice;
+
+/** the day closes of a branch (of one device when given), newest first */
+export function useDayCloses(branchId: string | null, device?: string | null) {
   const rows = useLive("staffRequests", { where: { kind: "dayclose", ...(branchId ? { branchId } : {}) } }).data;
-  return useMemo(() => [...rows].sort((a, b) => (dayCloseOf(b).toAt > dayCloseOf(a).toAt ? 1 : -1)), [rows]);
+  return useMemo(() => closesForDevice([...rows], device).sort((a, b) => (dayCloseOf(b).toAt > dayCloseOf(a).toAt ? 1 : -1)), [rows, device]);
 }
 
-/** feeds the closed days of the branch in view to every screen that asks «يوم الشغل» */
-export function useWorkDaysSync(branchId: string | null) {
+/**
+ * feeds the closed days of the branch in view to every screen that asks «يوم الشغل»: a cashier device that closes
+ * its own days follows them; any other screen sees each day from its first start to its last close over all devices.
+ */
+export function useWorkDaysSync(branchId: string | null, device?: string | null) {
   const rows = useLive("staffRequests", { where: { kind: "dayclose" } }).data;
   useEffect(() => {
-    const mine = branchId ? rows.filter((r) => r.branchId === branchId) : rows;
-    setWorkDays(mine.map((r) => dayCloseOf(r)).map((d): WorkDay => ({ day: d.day, fromAt: d.fromAt, toAt: d.toAt })));
-  }, [rows, branchId]);
+    const branch = branchId ? rows.filter((r) => r.branchId === branchId) : rows;
+    const own = device && branch.some((r) => sameDevice(dayCloseOf(r).device, device));
+    const mine = own ? closesForDevice(branch, device) : branch;
+    const byDay = new Map<string, WorkDay>();
+    for (const d of mine.map(dayCloseOf)) {
+      const cur = byDay.get(d.day);
+      byDay.set(d.day, cur ? { day: d.day, fromAt: cur.fromAt < d.fromAt ? cur.fromAt : d.fromAt, toAt: cur.toAt > d.toAt ? cur.toAt : d.toAt } : { day: d.day, fromAt: d.fromAt, toAt: d.toAt });
+    }
+    setWorkDays([...byDay.values()]);
+  }, [rows, branchId, device]);
 }
 
 /** where the open day of the branch starts: the last close, else 5 AM Cairo of the current day */

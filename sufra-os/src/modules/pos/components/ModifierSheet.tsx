@@ -1,4 +1,5 @@
 /** Modifiers, notes and qty for one item before it goes on the ticket. */
+import { groupNeed } from "../requiredOptions";
 import { useEffect, useMemo, useState } from "react";
 import { motion } from "motion/react";
 import { Check, CircleAlert } from "lucide-react";
@@ -75,7 +76,7 @@ export function ModifierSheet({ item, groups, mods: modsIn, guests: _guests, sea
   }, [item?.id, edit?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const chosen = useMemo(() => Object.values(picked).flat().map((id) => mods.find((m) => m.id === id)).filter((m): m is Modifier => !!m), [picked, mods]);
-  const missing = itemGroups.filter((g) => (picked[g.id]?.length ?? 0) < g.min || mods.some((m) => { const n = (picked[g.id] ?? []).filter((x) => x === m.id).length; return m.groupId === g.id && n > 0 && n < (m.minQty ?? 0); }));
+  const missing = itemGroups.filter((g) => (picked[g.id]?.length ?? 0) < (mods.some((m) => m.groupId === g.id) ? groupNeed(g) : 0) || mods.some((m) => { const n = (picked[g.id] ?? []).filter((x) => x === m.id).length; return m.groupId === g.id && n > 0 && n < (m.minQty ?? 0); }));
   const unit = (item?.price ?? 0) + chosen.reduce((a, m) => a + m.price, 0);
 
   // how many times an option may be picked (المنيو، زي Bonbell): 1 = on/off, more = a counter, 0 = no limit

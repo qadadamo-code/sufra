@@ -21,7 +21,8 @@ export function Chip({ active, onClick, children, className, color, count }: { a
         active ? "border-transparent bg-ink text-bg shadow-sf" : "border-line bg-surface text-ink-2 hover:border-line-strong hover:text-ink",
         className,
       )}
-      style={active && color ? { background: color, color: "#fff" } : undefined}
+      // لون الفئة ظاهر كمان وهي مش مختارة (Saqr 2026-12-10)
+      style={active && color ? { background: color, color: "#fff" } : color ? { borderColor: color, background: `color-mix(in srgb, ${color} 13%, var(--sf-surface, transparent))` } : undefined}
     >
       {children}
       {count ? <span className={cn("grid min-w-5 place-items-center rounded-full px-1 text-[11.5px] font-bold leading-5", active ? "bg-white/25" : "bg-primary-soft text-primary")}>{count}</span> : null}

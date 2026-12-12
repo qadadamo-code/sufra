@@ -2,7 +2,8 @@ import { useEffect, useRef } from "react";
 import { useDb, useLive } from "@/data/hooks";
 import { listsOf } from "@/modules/cc/lib";
 import { printOf } from "@/modules/cc/print/setup";
-import { autoCloseDue, openDayStart, useDayCloses } from "../workDays";
+import { autoCloseDue, closesForDevice, openDayStart, useDayCloses } from "../workDays";
+import { deviceCode } from "../sale";
 
 /**
  * الإقفال التلقائي: any open cashier screen of the branch closes the day at the hour set in اعدادات التشغيل > الكاشير.
@@ -12,7 +13,9 @@ export function DayAutoClose({ branchId }: { branchId: string | null }) {
   const db = useDb();
   const mfgSettings = useLive("mfgSettings").data[0] ?? null;
   const hour = printOf(listsOf(mfgSettings), branchId).dayAutoHour ?? null;
-  const closes = useDayCloses(branchId);
+  // كل جهاز بيقفل يومه لوحده (Saqr 2026-12-11)
+  const device = deviceCode();
+  const closes = useDayCloses(branchId, device);
   const ref = useRef({ closes, hour });
   ref.current = { closes, hour };
   const running = useRef(false);
@@ -25,10 +28,10 @@ export function DayAutoClose({ branchId }: { branchId: string | null }) {
       try {
         // a moment of jitter so two devices rarely race; the loser fails on the unique index
         await new Promise((r) => setTimeout(r, Math.random() * 20_000));
-        const fresh = await db.list("staffRequests", { where: { kind: "dayclose", branchId } });
+        const fresh = closesForDevice(await db.list("staffRequests", { where: { kind: "dayclose", branchId } }), device);
         if (!autoCloseDue(h, openDayStart(fresh))) return;
         const { closeDay } = await import("../dayClose");
-        await closeDay(db, { branchId, closes: fresh, auto: true });
+        await closeDay(db, { branchId, closes: fresh, auto: true, device });
       } catch {
         /* another device closed it first, or offline: the next tick retries */
       } finally {
@@ -38,6 +41,6 @@ export function DayAutoClose({ branchId }: { branchId: string | null }) {
     void tick();
     const t = setInterval(() => void tick(), 60_000);
     return () => clearInterval(t);
-  }, [db, branchId, hour]);
+  }, [db, branchId, hour, device]);
   return null;
 }
