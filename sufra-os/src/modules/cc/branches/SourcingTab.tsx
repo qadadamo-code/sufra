@@ -115,7 +115,7 @@ export default function SourcingTab() {
           <Panel title={`ميزانيات الشراء ${month}`} subtitle={s.sourcing.budgetHardStop ? "تخطي الميزانية بيوقف الطلب" : "تخطي الميزانية تحذير بس"} icon={<Wallet />}>
             <ul className="grid gap-3">
               {state.budgets.filter((b) => b.data.month === month).map((b) => {
-                const c = budgetCheck(state.budgets.map((x) => x.data), b.data.branchId, month, b.data.category, 0, s);
+                const c = budgetCheck(state.budgets.map((x) => x.data), b.data.branchId, month, b.data.category, 0, s, state.spends.map((x) => x.data));
                 return (
                   <li key={b.id} className="grid gap-1">
                     <div className="flex justify-between text-[13.5px]"><span>{name(b.data.branchId)} · {b.data.category === "*" ? "كل الفئات" : b.data.category}</span><span className="num">{money(c.spent)} / {money(c.budget)}</span></div>
@@ -288,7 +288,7 @@ function NewTransferSheet({ onClose, onCreated }: { onClose: () => void; onCreat
   };
   const plan = planTransfer(
     { fromBranchId: from, toBranchId: to, reason, needBy: needBy || null, lines: lines.map((l) => ({ ...l, onHand: onHand(l.itemId) })) },
-    { existingNumbers: state.transfers.map((t) => t.data.number), chains: state.chains.map((c) => c.data), budgets: state.budgets.map((b) => b.data), month: today.slice(0, 7), by: staff?.id ?? "", at: new Date().toISOString() },
+    { existingNumbers: state.transfers.map((t) => t.data.number), chains: state.chains.map((c) => c.data), budgets: state.budgets.map((b) => b.data), spends: state.spends.map((x) => x.data), month: today.slice(0, 7), by: staff?.id ?? "", at: new Date().toISOString() },
     s,
   );
   const printCtx = usePrintCtx(plan.approvers, plan.needsHq);
@@ -296,7 +296,7 @@ function NewTransferSheet({ onClose, onCreated }: { onClose: () => void; onCreat
     if (plan.problems.length) return toast({ title: plan.problems[0].ar, tone: "warn" });
     setBusy(true);
     try {
-      const p = status === "requested" ? plan : planTransfer({ fromBranchId: from, toBranchId: to, reason, needBy: needBy || null, lines }, { existingNumbers: state.transfers.map((t) => t.data.number), chains: state.chains.map((c) => c.data), budgets: state.budgets.map((b) => b.data), month: today.slice(0, 7), by: staff?.id ?? "", at: new Date().toISOString(), status }, s);
+      const p = status === "requested" ? plan : planTransfer({ fromBranchId: from, toBranchId: to, reason, needBy: needBy || null, lines }, { existingNumbers: state.transfers.map((t) => t.data.number), chains: state.chains.map((c) => c.data), budgets: state.budgets.map((b) => b.data), spends: state.spends.map((x) => x.data), month: today.slice(0, 7), by: staff?.id ?? "", at: new Date().toISOString(), status }, s);
       const saved = await addDoc(db, { kind: "transfer", code: p.doc.number, name: p.doc.reason || `${name(from)} ← ${name(to)}`, branchId: to, status, amount: p.value, data: p.doc }, status === "requested" ? "branches.transfer.request" : "branches.transfer.draft");
       toast({ title: status === "requested" ? `اتبعت طلب التحويل ${p.doc.number}` : `اتحفظت مسودة ${p.doc.number}`, tone: "success" });
       onCreated(saved.id);

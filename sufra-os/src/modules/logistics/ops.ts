@@ -89,6 +89,19 @@ export interface ShipmentSourceInput {
   notes?: string;
 }
 
+type Rpc = { rpc(fn: string, args: Record<string, unknown>): PromiseLike<{ data: unknown; error: { message: string } | null }> };
+/** the Supabase client when the repo is the cloud one (null in local / demo mode) */
+function marketShipmentRpc(db: Db): Rpc | null {
+  const r = db.repo as unknown as { kind?: string; client?: Rpc };
+  return r.kind === "supabase" && r.client ? r.client : null;
+}
+/** an lgx_docs row as Postgres returns it (snake_case) → LgxDoc */
+function docFromDb(r: Record<string, unknown>): LgxDoc {
+  const o: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(r)) o[k.replace(/_([a-z0-9])/g, (_, c: string) => c.toUpperCase())] = v;
+  return o as unknown as LgxDoc;
+}
+
 /**
  * Creates (or returns, for the same source) a draft shipment. The supplier then picks the delivery mode and books.
  * Idempotent per (sourceType, sourceId).
@@ -96,11 +109,14 @@ export interface ShipmentSourceInput {
 export async function createShipmentFromSource(db: Db, input: ShipmentSourceInput): Promise<LgxDoc> {
   if (!input.items.length) throw new LgxError("no_items");
   if (Date.parse(input.window.to) <= Date.parse(input.window.from)) throw new LgxError("bad_window");
-  if (input.sourceId) {
+  // Supabase: a supplier cannot insert into the restaurant's tenant, so a market order goes through the server
+  // (lgx_create_market_shipment checks the supplier and the order's state; idempotent per order)
+  const rpc = input.sourceType === "market_order" && input.sourceId ? marketShipmentRpc(db) : null;
+  if (!rpc && input.sourceId) {
     const had = (await docs(db, "shipment")).find((d) => sdata(d).sourceType === input.sourceType && sdata(d).sourceId === input.sourceId && d.branchId === (input.branchId ?? null) && d.status !== "cancelled");
     if (had) return had;
   }
-  const code = await nextCode(db, "shipment");
+  const code = rpc ? "" : await nextCode(db, "shipment");
   const value = major(input.valueEgp);
   const supplier: PartyRef = { kind: "supplier", id: input.supplier?.id ?? `supplier:${input.pickup.name}`, name: input.supplier?.name ?? input.pickup.name };
   const restaurant: PartyRef = { kind: "restaurant", id: input.restaurant?.id ?? db.restaurantId, name: input.restaurant?.name ?? input.dropoff.name };
@@ -113,6 +129,11 @@ export async function createShipmentFromSource(db: Db, input: ShipmentSourceInpu
     otp: otpFor(`${code}:${input.sourceId ?? ""}:${Date.now()}`), eta: null, events: [{ at: nowIso(), status: "draft", by: "system", note: input.sourceType }],
     trail: [], temps: [], pickupCheck: null, pod: null, issues: [], pickedUpAt: null, deliveredAt: null, waits: { pickupMin: 0, dropoffMin: 0 }, notes: input.notes,
   };
+  if (rpc) {
+    const { data: row, error } = await rpc.rpc("lgx_create_market_shipment", { p_order: input.sourceId, p_data: data, p_name: `${supplier.name} → ${restaurant.name}` });
+    if (error || !row) throw new LgxError(/not this supplier|insufficient/i.test(error?.message ?? "") ? "not_your_order" : /dispatchable/i.test(error?.message ?? "") ? "order_not_ready" : "create_failed");
+    return docFromDb(row as Record<string, unknown>);
+  }
   return insertDoc(db, "shipment", { code, name: `${supplier.name} → ${restaurant.name}`, supplierId: supplier.id, buyerId: restaurant.id, branchId: data.dropoff.branchId ?? null, status: "draft", date: input.window.from.slice(0, 10), amount: value, data: data as unknown as Record<string, unknown> });
 }
 

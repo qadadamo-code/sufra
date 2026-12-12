@@ -15,7 +15,7 @@ import { partnerStanding, canQuote, registerPartnerHooks, driverAllowed, TIER_BO
 import { partnerKindOf } from "./partnersBridge";
 import { LGX_CARRIERS, LGX_BUYERS, LGX_SUPPLIERS, addLogisticsDemo } from "@/data/logisticsSeed";
 import type { SeedData } from "@/data/seed";
-import { suspendCarrier, reinstateCarrier } from "./ops";
+import { suspendCarrier, reinstateCarrier, createShipmentFromSource } from "./ops";
 import type { LgxDoc } from "@/data/logisticsTypes";
 
 const E = major;
@@ -357,5 +357,26 @@ describe("suspension through Partners", () => {
     registerPartnerHooks({ standing: () => null, reinstate: async () => "banned" });
     await expect(reinstateCarrier(fake().db, carrier, "ok", actor)).rejects.toThrow();
     registerPartnerHooks(null);
+  });
+});
+
+describe("market order shipment in Supabase mode", () => {
+  it("goes through lgx_create_market_shipment (no direct insert) and maps the row back", async () => {
+    const calls: { fn: string; args: Record<string, unknown> }[] = [];
+    let inserted = 0;
+    const client = { rpc: async (fn: string, args: Record<string, unknown>) => { calls.push({ fn, args }); return { data: { id: "s1", restaurant_id: "r1", kind: "shipment", supplier_id: "sup1", buyer_id: "r1", branch_id: null, status: "draft", amount: 100000, data: args.p_data, created_at: "x" }, error: null }; } };
+    const db = { restaurantId: "r1", actorId: null, repo: { kind: "supabase", client }, list: async () => [], insert: async () => { inserted++; return {}; } } as unknown as import("@/data/hooks").Db;
+    const input = { sourceType: "market_order" as const, sourceId: "o1", supplier: { id: "sup1", name: "Veg" }, restaurant: { id: "r1", name: "A" },
+      pickup: { lat: 30, lng: 31, address: "x", name: "Veg", phone: "" }, dropoff: { lat: 30.1, lng: 31.1, address: "y", name: "A", phone: "" },
+      window: { from: "2026-12-13T08:00:00Z", to: "2026-12-13T10:00:00Z" }, items: [{ name: "طماطم", qty: 1, unit: "kg" }], valueEgp: 1 };
+    const row = await createShipmentFromSource(db, input);
+    expect(calls).toHaveLength(1);
+    expect(calls[0].fn).toBe("lgx_create_market_shipment");
+    expect(calls[0].args.p_order).toBe("o1");
+    expect(inserted).toBe(0);
+    expect(row.restaurantId).toBe("r1");
+    expect(row.supplierId).toBe("sup1");
+    const refused = { ...client, rpc: async () => ({ data: null, error: { message: "lgx: not this supplier's order" } }) };
+    await expect(createShipmentFromSource({ ...db, repo: { kind: "supabase", client: refused } } as unknown as import("@/data/hooks").Db, input)).rejects.toThrow("not_your_order");
   });
 });

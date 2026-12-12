@@ -223,6 +223,71 @@ do $$ declare n int; begin
 end $$;
 reset role;
 
+-- ─── market orders → shipments through lgx_create_market_shipment (supplier users of 0111) ───
+insert into auth.users (id, email) values
+  ('1a000000-0000-4000-8000-0000000000a9', 'msupp1@lgx.test'), ('1a000000-0000-4000-8000-0000000000aa', 'msupp2@lgx.test');
+insert into market_suppliers (id, name, slug, status) values
+  ('1a000000-0000-4000-8000-0000000000f8', '{"ar":"مورد الخضار","en":"Veg supplier"}', 'lgx-veg', 'verified'),
+  ('1a000000-0000-4000-8000-0000000000f9', '{"ar":"مورد اللحوم","en":"Meat supplier"}', 'lgx-meat', 'verified');
+insert into market_supplier_users (supplier_id, name, email, role, user_id) values
+  ('1a000000-0000-4000-8000-0000000000f8', 'Veg', 'msupp1@lgx.test', 'warehouse', '1a000000-0000-4000-8000-0000000000a9'),
+  ('1a000000-0000-4000-8000-0000000000f9', 'Meat', 'msupp2@lgx.test', 'owner', '1a000000-0000-4000-8000-0000000000aa');
+insert into market_orders (id, restaurant_id, number, supplier_id, status, delivery_mode, totals) values
+  ('1a000000-0000-4000-8000-0000000000e8', '1a000000-0000-4000-8000-000000000001', 'MO-1', '1a000000-0000-4000-8000-0000000000f8', 'preparing', 'sufra', '{"total":42000000}'),
+  ('1a000000-0000-4000-8000-0000000000e9', '1a000000-0000-4000-8000-000000000001', 'MO-2', '1a000000-0000-4000-8000-0000000000f9', 'confirmed', 'sufra', '{"total":10000000}'),
+  ('1a000000-0000-4000-8000-0000000000ea', '1a000000-0000-4000-8000-000000000001', 'MO-3', '1a000000-0000-4000-8000-0000000000f8', 'placed', 'sufra', '{"total":5000000}');
+select pg_temp.act('1a000000-0000-4000-8000-0000000000a9') \g /dev/null
+set role authenticated;
+do $$ declare a jsonb; b jsonb; n int; begin
+  -- own, dispatchable order: a draft shipment for restaurant A; parties / value from the order, not the caller
+  a := public.lgx_create_market_shipment('1a000000-0000-4000-8000-0000000000e8',
+         '{"value":1,"supplier":{"id":"someone-else","name":"Veg"},"window":{"from":"2026-12-13T08:00:00Z","to":"2026-12-13T10:00:00Z"},"items":[{"name":"طماطم","qty":20,"unit":"kg"}]}');
+  assert a ->> 'kind' = 'shipment' and a ->> 'status' = 'draft', 'not a draft shipment';
+  assert a ->> 'restaurant_id' = '1a000000-0000-4000-8000-000000000001' and a ->> 'buyer_id' = '1a000000-0000-4000-8000-000000000001', 'wrong tenant';
+  assert a ->> 'supplier_id' = '1a000000-0000-4000-8000-0000000000f8' and a -> 'data' -> 'supplier' ->> 'id' = '1a000000-0000-4000-8000-0000000000f8', 'caller re-pointed the supplier';
+  assert (a ->> 'amount')::bigint = 42000000 and a -> 'data' ->> 'sourceId' = '1a000000-0000-4000-8000-0000000000e8', 'value / source not from the order';
+  assert a ->> 'date' = '2026-12-13', 'date from the window';
+  -- a repeat returns the same shipment
+  b := public.lgx_create_market_shipment('1a000000-0000-4000-8000-0000000000e8', '{}');
+  assert b ->> 'id' = a ->> 'id', 'duplicate shipment for one order';
+  select count(*) into n from lgx_docs where kind = 'shipment' and data ->> 'sourceId' = '1a000000-0000-4000-8000-0000000000e8';
+  assert n = 1, format('supplier sees %s shipments for its order', n);
+  -- and it can carry on with it (pick a mode / book)
+  update lgx_docs set data = data || '{"mode":"carrier"}' where id = (a ->> 'id')::uuid;
+  get diagnostics n = row_count; assert n = 1, 'supplier could not update its shipment';
+  -- another supplier's order: refused
+  begin
+    perform public.lgx_create_market_shipment('1a000000-0000-4000-8000-0000000000e9', '{}');
+    raise exception 'shipped another supplier''s order';
+  exception when insufficient_privilege then null; end;
+  -- its own order but not dispatchable yet (placed): refused
+  begin
+    perform public.lgx_create_market_shipment('1a000000-0000-4000-8000-0000000000ea', '{}');
+    raise exception 'shipped an unconfirmed order';
+  exception when check_violation then null; end;
+  -- still cannot insert into the restaurant's tenant directly
+  begin
+    insert into lgx_docs (restaurant_id, kind, supplier_id, buyer_id, status) values
+      ('1a000000-0000-4000-8000-000000000001', 'shipment', '1a000000-0000-4000-8000-0000000000f9', '1a000000-0000-4000-8000-000000000001', 'draft');
+    raise exception 'supplier inserted a shipment for another supplier';
+  exception when insufficient_privilege then null; end;
+end $$;
+reset role;
+select pg_temp.act('1a000000-0000-4000-8000-0000000000aa') \g /dev/null
+set role authenticated;
+do $$ declare n int; begin
+  select count(*) into n from lgx_docs where kind = 'shipment' and data ->> 'sourceType' = 'market_order';
+  assert n = 0, 'the meat supplier sees the veg supplier''s shipment';
+end $$;
+reset role;
+select pg_temp.act('1a000000-0000-4000-8000-0000000000a1') \g /dev/null
+set role authenticated;
+do $$ declare n int; begin
+  select count(*) into n from lgx_docs where kind = 'shipment' and data ->> 'sourceId' = '1a000000-0000-4000-8000-0000000000e8';
+  assert n = 1, 'restaurant A does not see the shipment of its market order';
+end $$;
+reset role;
+
 -- ─── anon: nothing; helpers not executable ───
 set role anon;
 do $$ begin
@@ -233,6 +298,10 @@ do $$ begin
   begin
     perform public.lgx_is_party('1a000000-0000-4000-8000-0000000000c1');
     raise exception 'anon executed lgx_is_party';
+  exception when insufficient_privilege then null; end;
+  begin
+    perform public.lgx_create_market_shipment('1a000000-0000-4000-8000-0000000000e8', '{}');
+    raise exception 'anon created a market shipment';
   exception when insufficient_privilege then null; end;
 end $$;
 reset role;

@@ -5,7 +5,7 @@
  */
 import type { Localized } from "@/data/types";
 import type {
-  ApprovalChain, ApprovalKind, BranchBudget, BranchesSettings, GeoPoint, SourceNode, SourcingRule, StockPos, TransferDoc, TransferLine, TransferStatus,
+  ApprovalChain, ApprovalKind, BranchBudget, BudgetSpend, BranchesSettings, GeoPoint, SourceNode, SourcingRule, StockPos, TransferDoc, TransferLine, TransferStatus,
 } from "@/data/branchTypes";
 import type { Units } from "@/lib/money";
 import { addDays, hm, localParts, roadKm } from "./geo";
@@ -180,7 +180,7 @@ export interface TransferPlan {
  * at least one line, positive quantities, no more than the sending branch holds when that is known), with its
  * approval chain and the receiving branch's budget this month. Duplicate lines of one item are merged.
  */
-export function planTransfer(d: TransferDraft, ctx: { existingNumbers: string[]; chains: ApprovalChain[]; budgets: BranchBudget[]; month: string; by: string; at: string; status?: "draft" | "requested" }, s: BranchesSettings): TransferPlan {
+export function planTransfer(d: TransferDraft, ctx: { existingNumbers: string[]; chains: ApprovalChain[]; budgets: BranchBudget[]; spends?: readonly BudgetSpend[]; month: string; by: string; at: string; status?: "draft" | "requested" }, s: BranchesSettings): TransferPlan {
   const merged = new Map<string, TransferDraft["lines"][number]>();
   for (const l of d.lines) {
     const cur = merged.get(l.itemId);
@@ -199,7 +199,7 @@ export function planTransfer(d: TransferDraft, ctx: { existingNumbers: string[];
   }
   const value = transferValue(lines);
   const category = src.length && src.every((l) => l.category && l.category === src[0].category) ? src[0].category! : "*";
-  const budget = budgetCheck(ctx.budgets, d.toBranchId, ctx.month, category, value, s);
+  const budget = budgetCheck(ctx.budgets, d.toBranchId, ctx.month, category, value, s, ctx.spends ?? []);
   if (budget.blocked) problems.push({ ar: "التحويل ده بيعدّي ميزانية الفرع المستلم الشهر ده", en: "Over the receiving branch's budget this month" });
   else if (budget.state === "over" || budget.state === "warn") warnings.push({ ar: `ميزانية الفرع المستلم هتوصل ${Math.round(budget.usedBp / 100)}%`, en: `Receiving budget reaches ${Math.round(budget.usedBp / 100)}%` });
   const status = ctx.status ?? "requested";
@@ -222,14 +222,25 @@ export interface BudgetCheck {
   state: "ok" | "warn" | "over" | "none";
   blocked: boolean;
 }
-/** spend `amount` from a branch budget this month (category budget first, then the branch's "*" budget) */
-export function budgetCheck(budgets: BranchBudget[], branchId: string, month: string, category: string, amount: Units, s: BranchesSettings): BudgetCheck {
+/**
+ * recorded purchases that count against a budget line: a category line counts its own category's spends, the branch's
+ * "*" line counts every spend of the branch that month; reversed spends never count
+ */
+export function spentFrom(spends: readonly BudgetSpend[], branchId: string, month: string, category: string): Units {
+  return spends.filter((x) => x.branchId === branchId && x.month === month && !x.reversedAt && (category === "*" || x.category === category)).reduce((a, x) => a + x.amount, 0);
+}
+/**
+ * spend `amount` from a branch budget this month (category budget first, then the branch's "*" budget). `spent` is the
+ * budget row's own figure (opening / manual) plus the purchases recorded with `recordSpend` (Market orders).
+ */
+export function budgetCheck(budgets: BranchBudget[], branchId: string, month: string, category: string, amount: Units, s: BranchesSettings, spends: readonly BudgetSpend[] = []): BudgetCheck {
   const b = budgets.find((x) => x.branchId === branchId && x.month === month && x.category === category) ?? budgets.find((x) => x.branchId === branchId && x.month === month && x.category === "*");
   if (!b || b.amount <= 0) return { budget: 0, spent: 0, after: amount, usedBp: 0, state: "none", blocked: false };
-  const after = b.spent + amount;
+  const spent = b.spent + spentFrom(spends, branchId, month, b.category);
+  const after = spent + amount;
   const usedBp = Math.round((after * 10_000) / b.amount);
   const state = usedBp > 10_000 ? "over" : usedBp >= s.sourcing.budgetWarnBp ? "warn" : "ok";
-  return { budget: b.amount, spent: b.spent, after, usedBp, state, blocked: state === "over" && s.sourcing.budgetHardStop };
+  return { budget: b.amount, spent, after, usedBp, state, blocked: state === "over" && s.sourcing.budgetHardStop };
 }
 
 /** who must approve an amount: every tier the amount is above, in order (the branch's chain, else the org's) */
@@ -296,4 +307,23 @@ export function transferIdeas(stock: StockPos[], geo: Record<string, GeoPoint | 
     }
   }
   return out.sort((a, b) => a.coverBefore - b.coverBefore || b.value - a.value);
+}
+
+/* ───────────── recorded spend (pure core of recordSpend / recordSpendReversal) ───────────── */
+
+export const spendCode = (source: BudgetSpend["source"]) => `spend:${source.type}:${source.id}`;
+/**
+ * what to write for a record / reversal given the row already stored for that source (null = none):
+ *   record, none        → insert spent
+ *   record, any         → nothing (idempotent per source id)
+ *   reverse, spent      → mark reversed
+ *   reverse, reversed   → nothing
+ *   reverse, none       → insert a reversed tombstone (a late record must not count it)
+ */
+export function spendStep(existing: { status: string; data: BudgetSpend } | null, op: "record" | "reverse", spend: BudgetSpend, at: string): { write: "insert" | "update" | null; status: "spent" | "reversed"; data: BudgetSpend } {
+  if (existing) {
+    if (op === "reverse" && existing.status === "spent") return { write: "update", status: "reversed", data: { ...existing.data, reversedAt: at } };
+    return { write: null, status: existing.status === "reversed" ? "reversed" : "spent", data: existing.data };
+  }
+  return op === "record" ? { write: "insert", status: "spent", data: { ...spend, reversedAt: null } } : { write: "insert", status: "reversed", data: { ...spend, reversedAt: at } };
 }

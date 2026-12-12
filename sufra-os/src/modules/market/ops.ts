@@ -27,6 +27,7 @@ import type { SupplierCart } from "./lib/cart";
 import { marketDeliveryProvider, marketOrderDeliveryRequest, marketPartner } from "./hooks";
 import { creditProblem, trustProblem } from "./lib/trust";
 import { pref } from "./settings";
+import { recordSpend, recordSpendReversal } from "@/modules/cc/branches/api";
 
 export class MarketError extends Error {}
 
@@ -137,6 +138,8 @@ export async function placeOrders(db: Db, v: CheckoutInput, actor: Actor): Promi
       if (held) await db.update("marketOrders", row.id, { escrow: { held, releasedAt: null } });
     }
     await log(db.repo, { restaurantId: db.restaurantId, supplierId: c.supplier.id, entity: "marketOrders", entityId: row.id, action: "order.place", side: "restaurant", actor: actor.name, data: { number: row.number, total: totals.total, approval: !!approval } });
+    // the branch budget's «spent» counts this order (Branches team; idempotent per order, reversed on cancel / decline)
+    await recordSpend(db, { branchId: v.branch.branchId, amount: totals.total, source: { type: "market_order", id: row.id }, category: budgetCategory(c.lines.map((l) => ({ category: l.product.category })), pref<string>(prefs, "branch.budgetScope", v.branch.branchId)) }).catch(() => undefined);
     out.push(row);
   }
   return out;
@@ -154,6 +157,7 @@ export async function decideApproval(db: Db, order: MarketOrder, role: string, d
   if (decision === "declined") patch.status = "cancelled";
   if (done && decision === "approved") patch.approvedBy = actor.name;
   await db.update("marketOrders", order.id, patch);
+  if (decision === "declined") await recordSpendReversal(db, { branchId: order.branchId, amount: order.totals.total, source: { type: "market_order", id: order.id } }).catch(() => undefined);
   await log(db.repo, { restaurantId: db.restaurantId, supplierId: order.supplierId, entity: "marketOrders", entityId: order.id, action: `order.${decision}`, side: "restaurant", actor: actor.name, data: { role } });
 }
 export const awaitingApproval = (o: Pick<MarketOrder, "approval" | "status">) => o.status === "placed" && !!o.approval?.needed && o.approval.steps.some((s) => s.decision === "pending");
@@ -163,6 +167,7 @@ export async function restaurantAct(db: Db, order: MarketOrder, action: OrderAct
   const status = nextStatus(order, action, "restaurant");
   await db.update("marketOrders", order.id, { status, events: [...order.events, ev("restaurant", actor.name, action, note)] });
   if (action === "cancel" && order.deliveryRef) await marketDeliveryProvider()?.cancel?.(order.deliveryRef);
+  if (status === "cancelled" || status === "rejected") await recordSpendReversal(db, { branchId: order.branchId, amount: order.totals.total, source: { type: "market_order", id: order.id } }).catch(() => undefined);
   await log(db.repo, { restaurantId: db.restaurantId, supplierId: order.supplierId, entity: "marketOrders", entityId: order.id, action: `order.${action}`, side: "restaurant", actor: actor.name, data: note ? { note } : {} });
 }
 

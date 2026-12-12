@@ -66,7 +66,10 @@ grant select on public.lgx_party_members to authenticated;
 -- does the caller act for this party (carrier or supplier)?
 create or replace function public.lgx_is_party(pid uuid) returns boolean
 language sql stable security definer set search_path = '' as $$
-  select pid is not null and exists (select 1 from public.lgx_party_members p where p.party_id = pid and p.user_id = auth.uid());
+  select pid is not null and (
+    exists (select 1 from public.lgx_party_members p where p.party_id = pid and p.user_id = auth.uid())
+    -- a marketplace supplier's active users act for that supplier (0111 market_supplier_users)
+    or exists (select 1 from public.market_supplier_users u where u.supplier_id = pid and u.user_id = auth.uid() and u.active));
 $$;
 -- the carrier's office (sees and runs everything of its carrier); drivers are narrower (below)
 create or replace function public.lgx_is_office(pid uuid) returns boolean
@@ -211,3 +214,54 @@ end $$;
 drop trigger if exists lgx_docs_guard on public.lgx_docs;
 create trigger lgx_docs_guard before update on public.lgx_docs for each row execute function public.lgx_docs_guard();
 revoke execute on function public.lgx_docs_guard() from public, anon;
+
+-- ─── a marketplace order → its shipment (the supplier's dispatch, Supabase mode) ───
+-- A supplier user cannot insert a row for the restaurant's tenant, so the dispatch goes through here: the caller must be
+-- an active user of the order's supplier (or Sufra staff), the order must be dispatchable, and there is at most one
+-- live shipment per order (a repeat returns the existing one). The parties, tenant, value and source come from the
+-- order, never from the caller; p_data carries the stops, window, items and notes the app built.
+create or replace function public.lgx_create_market_shipment(p_order uuid, p_data jsonb default '{}', p_name text default '')
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare
+  o public.market_orders%rowtype;
+  r public.lgx_docs%rowtype;
+  v_value bigint;
+  v_branch uuid;
+  v_code text;
+  v_data jsonb := coalesce(p_data, '{}');
+begin
+  if auth.uid() is null then raise exception 'lgx: sign in' using errcode = 'insufficient_privilege'; end if;
+  select * into o from public.market_orders m where m.id = p_order;
+  if not found then raise exception 'lgx: order not found' using errcode = 'no_data_found'; end if;
+  if not (public.market_supplier_member(o.supplier_id) or public.lgx_is_platform()) then
+    raise exception 'lgx: not this supplier''s order' using errcode = 'insufficient_privilege';
+  end if;
+  if o.status not in ('confirmed', 'partially_confirmed', 'preparing', 'dispatched') or o.delivery_mode = 'pickup' then
+    raise exception 'lgx: order % is not dispatchable', o.status using errcode = 'check_violation';
+  end if;
+  -- one live shipment per order, also under concurrent dispatches
+  perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('lgx_market_order:' || p_order::text, 0));
+  select * into r from public.lgx_docs d
+   where d.kind = 'shipment' and d.data ->> 'sourceType' = 'market_order' and d.data ->> 'sourceId' = p_order::text
+     and d.status <> 'cancelled'
+   order by d.created_at limit 1;
+  if found then return pg_catalog.to_jsonb(r); end if;
+
+  v_value := coalesce(nullif((o.totals ->> 'total')::bigint, 0), nullif((v_data ->> 'value')::bigint, 0), 0);
+  v_branch := case when o.branch_id ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then o.branch_id::uuid end;
+  select 'SH-' || pg_catalog.lpad((coalesce(max(nullif(pg_catalog.regexp_replace(d.code, '\D', '', 'g'), '')::bigint), 0) + 1)::text, 5, '0')
+    into v_code from public.lgx_docs d where d.kind = 'shipment' and d.restaurant_id = o.restaurant_id;
+  v_data := v_data || pg_catalog.jsonb_build_object(
+    'sourceType', 'market_order', 'sourceId', p_order::text,
+    'supplier', coalesce(v_data -> 'supplier', '{}') || pg_catalog.jsonb_build_object('kind', 'supplier', 'id', o.supplier_id::text),
+    'restaurant', coalesce(v_data -> 'restaurant', '{}') || pg_catalog.jsonb_build_object('kind', 'restaurant', 'id', o.restaurant_id::text),
+    'dropoff', coalesce(v_data -> 'dropoff', '{}') || pg_catalog.jsonb_build_object('branchId', v_branch),
+    'value', v_value, 'quote', null, 'driver', null, 'termsId', null, 'pod', null);
+  insert into public.lgx_docs (restaurant_id, kind, code, name, carrier_id, supplier_id, buyer_id, branch_id, status, date, amount, data, created_by)
+  values (o.restaurant_id, 'shipment', v_code, coalesce(nullif(p_name, ''), 'طلب السوق ' || o.number), null, o.supplier_id, o.restaurant_id,
+          v_branch, 'draft', coalesce(pg_catalog.left(v_data -> 'window' ->> 'from', 10)::date, current_date), v_value, v_data, auth.uid())
+  returning * into r;
+  return pg_catalog.to_jsonb(r);
+end $$;
+revoke execute on function public.lgx_create_market_shipment(uuid, jsonb, text) from public, anon;
+grant execute on function public.lgx_create_market_shipment(uuid, jsonb, text) to authenticated;

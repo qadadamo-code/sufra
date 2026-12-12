@@ -284,6 +284,20 @@ export interface BranchBudget {
   amount: Units;
   spent: Units;
 }
+/** a purchase counted against a branch budget (kind "budget", code "spend:<type>:<id>"); status "spent" | "reversed" */
+export type SpendSourceType = "market_order";
+export interface BudgetSpend {
+  branchId: string;
+  /** YYYY-MM (Cairo) */
+  month: string;
+  /** budget category it counts against ("*" = the branch's overall budget only) */
+  category: string;
+  amount: Units;
+  source: { type: SpendSourceType; id: string };
+  at: string;
+  /** set once the purchase was cancelled / declined / refunded: it no longer counts */
+  reversedAt: string | null;
+}
 export type ApprovalKind = "purchase" | "transfer" | "expense" | "loan";
 export interface ApprovalTier {
   /** amounts strictly above this need this approver */

@@ -35,7 +35,7 @@ export function purchaseApproval(state: BranchState | null | undefined, branchId
 /** this month's branch budget after spending `amount` (category budget first, then "*"); null without Branches data */
 export function purchaseBudget(state: BranchState | null | undefined, branchId: string, amount: Units, category = "*", at: Date | number = Date.now()): BudgetVerdict | null {
   if (!state) return null;
-  return budgetCheck(state.budgets.map((b) => b.data), branchId, monthOf(at), category, amount, state.settings);
+  return budgetCheck(state.budgets.map((b) => b.data), branchId, monthOf(at), category, amount, state.settings, state.spends?.map((x) => x.data) ?? []);
 }
 
 /** branch id → its location (Branches profiles) */

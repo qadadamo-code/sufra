@@ -4,12 +4,13 @@
  */
 import type { Db } from "@/data/hooks";
 import type {
-  ApprovalChain, Brand, BranchBudget, BranchDayStat, BranchDoc, BranchDocKind, BranchLive, BranchProfile, BranchesSettings, HeadcountTarget, PolicyPush,
+  ApprovalChain, Brand, BranchBudget, BudgetSpend, BranchDayStat, BranchDoc, BranchDocKind, BranchLive, BranchProfile, BranchesSettings, HeadcountTarget, PolicyPush,
   RuleLayer, SourceNode, SourcingRule, StaffAssignment, StockPos, StaffLoan, TableStateMark, TransferDoc, WaitlistEntry,
 } from "@/data/branchTypes";
 import { nowIso } from "@/lib/time";
 import { mergeSettings } from "./settings";
 import { isLiveLayer, type OverrideRequest } from "./governance";
+import { spendCode, spendStep } from "./sourcing";
 
 export interface Rowed<T> {
   id: string;
@@ -34,6 +35,8 @@ export interface BranchState {
   sourcing: Rowed<SourcingRule>[];
   transfers: Rowed<TransferDoc>[];
   budgets: Rowed<BranchBudget>[];
+  /** purchases recorded against the budgets (recordSpend), reversed ones included */
+  spends: Rowed<BudgetSpend>[];
   chains: Rowed<ApprovalChain>[];
   policies: Rowed<PolicyPush>[];
   dayStats: BranchDayStat[];
@@ -63,7 +66,8 @@ export function readState(docs: BranchDoc[]): BranchState {
     sources: k("source").map(of<SourceNode>),
     sourcing: k("sourcing").map(of<SourcingRule>),
     transfers: k("transfer").map(of<TransferDoc>).sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
-    budgets: k("budget").map(of<BranchBudget>),
+    budgets: k("budget").filter((d) => !d.code.startsWith("spend:")).map(of<BranchBudget>),
+    spends: k("budget").filter((d) => d.code.startsWith("spend:")).map(of<BudgetSpend>),
     chains: k("chain").map(of<ApprovalChain>),
     policies: k("policy").map(of<PolicyPush>).sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
     dayStats: k("day-stat").map((d) => d.data as unknown as BranchDayStat),
@@ -128,3 +132,42 @@ export async function ackPolicy(db: Db, docId: string, policy: PolicyPush, branc
   }
   await patchDoc(db, docId, { data: { ...policy, acks: { ...policy.acks, [branchId]: { at: nowIso(), by } } } }, "hq.policy.ack");
 }
+
+/* ───────────── budget spend from purchases (Market) ───────────── */
+
+export interface SpendInput {
+  branchId: string;
+  amount: number;
+  source: BudgetSpend["source"];
+  /** budget category it counts against (default "*": the branch's overall budget) */
+  category?: string;
+  /** YYYY-MM (Cairo); default this month */
+  month?: string;
+}
+async function spendOp(db: Db, x: SpendInput, op: "record" | "reverse"): Promise<{ status: "spent" | "reversed"; changed: boolean }> {
+  if (db.repo.kind === "supabase") {
+    // the server reads amount, branch and month from the order row itself and checks the caller works in that branch (0119)
+    const client = (db.repo as unknown as { client: RpcClient }).client;
+    const { data, error } = await client.rpc("branch_budget_spend", { p_type: x.source.type, p_source: x.source.id, p_reverse: op === "reverse", p_category: x.category ?? "*" });
+    if (error) throw new Error(error.message);
+    const st = (data as { status?: string } | null)?.status === "reversed" ? "reversed" : "spent";
+    return { status: st, changed: true };
+  }
+  const at = nowIso();
+  const code = spendCode(x.source);
+  const [row] = await db.list("branchDocs", { where: { kind: "budget", code } });
+  const spend: BudgetSpend = { branchId: x.branchId, month: x.month ?? localMonth(), category: x.category || "*", amount: Math.round(x.amount), source: x.source, at, reversedAt: null };
+  const step = spendStep(row ? { status: row.status, data: row.data as unknown as BudgetSpend } : null, op, spend, at);
+  if (step.write === "insert") {
+    const saved = await db.insert("branchDocs", { kind: "budget", code, name: x.source.type, branchId: x.branchId, status: step.status, date: `${step.data.month}-01`, amount: step.data.amount, data: step.data as unknown as Record<string, unknown>, createdBy: db.actorId ?? null });
+    await db.audit(op === "record" ? "branches.budget.spend" : "branches.budget.spend.reverse", "branchDocs", saved.id, { source: x.source, amount: step.data.amount });
+  } else if (step.write === "update" && row) {
+    await patchDoc(db, row.id, { status: step.status, data: step.data }, "branches.budget.spend.reverse");
+  }
+  return { status: step.status, changed: step.write !== null };
+}
+const localMonth = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Cairo", year: "numeric", month: "2-digit" }).format(new Date()).slice(0, 7);
+/** count a purchase against its branch's budget this month. Idempotent per source id (a second call is a no-op). */
+export const recordSpend = (db: Db, x: SpendInput) => spendOp(db, x, "record");
+/** take a purchase back out of the budget (cancelled / declined / refunded). Final: a later recordSpend will not re-count it. */
+export const recordSpendReversal = (db: Db, x: SpendInput) => spendOp(db, x, "reverse");
