@@ -122,6 +122,8 @@ export function seedSql(opts: SeedSqlOptions = {}): string {
   for (const c of ["mfgProducts", "mfgBatches", "mfgSettings"] as CollectionName[]) out += insert(TABLE_NAMES[c], rows(c), [], undefined, true);
   // shift checklists (0016_checklists.sql)
   for (const c of ["checklistTemplates", "checklistRuns"] as CollectionName[]) out += insert(TABLE_NAMES[c], rows(c), [], undefined, true);
+  // operating documents (0108_cc_docs.sql) and branches & hall documents (0114_branch_docs.sql)
+  for (const c of ["ccDocs", "branchDocs"] as CollectionName[]) out += insert(TABLE_NAMES[c], rows(c), [], undefined, true);
   // Sufra staff with platform-wide access (is_platform_admin())
   for (const s of STAFF.filter((x) => x.role === "platform_admin" && x.email)) out += `insert into public.platform_admins (user_id) values (${q(userId(s.key))}) on conflict do nothing;
 

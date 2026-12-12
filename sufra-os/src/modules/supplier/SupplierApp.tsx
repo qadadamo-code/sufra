@@ -5,7 +5,7 @@ import { BadgeCheck, CalendarDays, ClipboardList, FileQuestion, Gauge, Languages
 import { useLive, useRepo } from "@/data/hooks";
 import { useT } from "@/i18n/i18n";
 import { useTheme } from "@/theme/theme";
-import { Badge, Button, Card, Dialog, KpiStrip, Spinner, useToast } from "@/ui";
+import { Badge, Button, Dialog, KpiStrip, Spinner, useToast } from "@/ui";
 import { cn } from "@/lib/cn";
 import { Section } from "@/modules/marketing/ui";
 import { performance, OPEN_FOR_SUPPLIER } from "@/modules/market/lib/orders";
