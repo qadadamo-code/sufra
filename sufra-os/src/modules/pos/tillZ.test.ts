@@ -1,7 +1,12 @@
-import { describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it } from "vitest";
 import { withTill, type ZReportU } from "./sale";
 import { major } from "@/lib/money";
-
+import { LocalAdapter } from "@/data/local/LocalAdapter";
+import { makeDb } from "@/data/hooks";
+import { DEMO_BRANCH_ID, DEMO_RESTAURANT_ID, staffId } from "@/data/seed";
+import { addLine, loadTicket, openTicket } from "./ops";
+import { closeCheck, closeShift, openShift, takePayment } from "./sale";
+import { cashRound, fxTender } from "./tillRules";
 describe("Z: cash rounding and foreign currency in the drawer", () => {
   const z = { shiftId: "s1", device: "POS1", openedAt: "2026-01-01T08:00:00Z", closedAt: "2026-01-01T20:00:00Z", cash: { opening: 0, sales: major(900.45), refunds: 0, moveIn: 0, moveOut: 0, expected: major(900.45), counted: major(400.5), difference: 0 } } as unknown as ZReportU;
   const rc = (payments: object[], kind: "SC" | "RF" = "SC") => ({ kind, shiftId: "s1", device: "POS1", issuedAt: "2026-01-01T10:00:00Z", payments }) as never;
@@ -24,14 +29,6 @@ describe("Z: cash rounding and foreign currency in the drawer", () => {
     expect(withTill(z, [other])).toBe(z);
   });
 });
-
-import { afterAll } from "vitest";
-import { LocalAdapter } from "@/data/local/LocalAdapter";
-import { makeDb } from "@/data/hooks";
-import { DEMO_BRANCH_ID, DEMO_RESTAURANT_ID, staffId } from "@/data/seed";
-import { addLine, loadTicket, openTicket } from "./ops";
-import { closeCheck, closeShift, openShift, takePayment } from "./sale";
-import { cashRound, fxTender } from "./tillRules";
 
 const repo = new LocalAdapter({ name: "pos-till-test", memory: true, sessionKey: "pos-till-test.session" });
 afterAll(() => repo.close());
