@@ -225,7 +225,7 @@ end $$;
 
 create or replace function sufra_security.actor_role(p_rid uuid) returns text
 language sql stable security definer set search_path = '' as $$
-  select m.role from public.memberships m where m.id = sufra_security.actor_id(p_rid)
+  select m.role::text from public.memberships m where m.id = sufra_security.actor_id(p_rid)
 $$;
 
 -- the app asks "who am I on this device?" (also refreshes last_used_at)
@@ -372,7 +372,7 @@ begin
    where x.restaurant_id = p_rid and x.for_uid = auth.uid() and x.for_actor is not distinct from a
      and (x.device_id is null or x.device_id = public.req_device())
      and x.expires_at > now() and x.uses < x.max_uses
-     and (p_perm is null or sufra_security.role_can(p_rid, m.role, p_perm))
+     and (p_perm is null or sufra_security.role_can(p_rid, m.role::text, p_perm))
    order by x.created_at desc limit 1 for update of x;
   if g.id is null then return null; end if;
   update public.step_up_grants set uses = uses + 1 where id = g.id;
@@ -810,6 +810,32 @@ create policy checks_delete_unsent on public.checks for delete to authenticated
     and not exists (select 1 from public.receipts r where r.check_id = checks.id)
   );
 
+-- the older broad delete policies (0001: managers delete any order, owners/admins any check) judged the signed-in
+-- account; on a till signed in with the manager's account that let anyone delete sent or paid bills. Whatever the
+-- permissive policies say, a bill that reached the kitchen or took money is deleted only by an acting person (actor
+-- token) allowed to void.
+create or replace function public.actor_can(p_restaurant_id uuid, p_perm text) returns boolean
+language sql stable security definer set search_path = '' as $$
+  select coalesce(sufra_security.role_can(p_restaurant_id, sufra_security.actor_role(p_restaurant_id), p_perm), false)
+$$;
+drop policy if exists orders_delete_guard on public.orders;
+create policy orders_delete_guard on public.orders as restrictive for delete to authenticated
+  using (
+    public.actor_can(restaurant_id, 'orders.void')
+    or (status in ('open', 'void')
+        and not exists (select 1 from public.order_items i where i.order_id = orders.id and (i.status <> 'new' or i.fired_at is not null))
+        and not exists (select 1 from public.checks c where c.id = orders.check_id and c.paid <> 0)
+        and not exists (select 1 from public.payments p where p.check_id = orders.check_id))
+  );
+drop policy if exists checks_delete_guard on public.checks;
+create policy checks_delete_guard on public.checks as restrictive for delete to authenticated
+  using (
+    public.actor_can(restaurant_id, 'orders.void')
+    or (paid = 0 and status in ('open', 'void')
+        and not exists (select 1 from public.payments p where p.check_id = checks.id)
+        and not exists (select 1 from public.receipts r where r.check_id = checks.id))
+  );
+
 -- deleted orders are chained (checks are chained already: 0121 watches every delete of an audited table)
 create or replace function sufra_security.chain_order_delete() returns trigger
 language plpgsql security definer set search_path = '' as $$
@@ -829,7 +855,7 @@ insert into sufra_security.rpc_exposure (fn, anon, staff, note) values
   ('permission_matrix', false, true, 'members: the owner''s saved permission matrix'),
   ('current_actor', false, true, 'actor token'), ('actor_from_password', false, true, 'actor token'), ('actor_end', false, true, 'actor token'),
   ('sensitive_guard', false, true, 'called by the sensitive-write trigger'), ('jwt_session_id', false, true, 'helper'),
-  ('my_can', false, true, 'RLS helper'),
+  ('my_can', false, true, 'RLS helper'), ('actor_can', false, true, 'RLS helper'),
   ('security_flag_unverified', false, true, 'offline writes'), ('security_resolve_unverified', false, true, 'security'),
   ('security_unverified_list', false, true, 'security'), ('security_sessions', false, true, 'security'),
   ('security_revoke_session', false, true, 'security'), ('security_revoke_member_sessions', false, true, 'security'),
@@ -840,7 +866,7 @@ do $$
 declare f text;
 begin
   foreach f in array array['public.permission_matrix(uuid)', 'public.current_actor(uuid)', 'public.actor_from_password(uuid)', 'public.actor_end(uuid)',
-                           'public.sensitive_guard(text,text,jsonb,jsonb)', 'public.my_can(uuid,text)',
+                           'public.sensitive_guard(text,text,jsonb,jsonb)', 'public.my_can(uuid,text)', 'public.actor_can(uuid,text)',
                            'public.security_flag_unverified(uuid,text,text,uuid,jsonb,text,timestamptz)', 'public.security_resolve_unverified(uuid,bigint,boolean)',
                            'public.security_unverified_list(uuid)', 'public.security_sessions(uuid)', 'public.security_revoke_session(uuid,text)',
                            'public.security_revoke_member_sessions(uuid,uuid)', 'public.security_revoke_device(uuid,text,boolean)'] loop

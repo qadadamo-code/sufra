@@ -113,13 +113,17 @@ for (const width of WIDTHS) {
     await step(`${tag} orders`, async () => {
       await go(page, "market/orders");
       await shot(page, `06-orders-${tag}`);
-      const n = Math.min(await rows(page).count(), 12);
+      await page.getByRole("radio", { name: "الكل" }).or(page.getByRole("tab", { name: "الكل" })).or(page.getByRole("button", { name: "الكل", exact: true })).first().click().catch(() => {});
+      await page.waitForTimeout(400);
+      const n = Math.min(await rows(page).count(), 14);
+      let found = false;
       for (let i = 0; i < n; i++) {
         await rows(page).nth(i).click();
         await page.waitForTimeout(400);
-        if (await page.getByRole("dialog").getByRole("button", { name: "الإيصال" }).count()) break;
+        if (await page.getByRole("dialog").getByRole("button", { name: "الإيصال" }).count()) { found = true; break; }
         await closeDialogs(page);
       }
+      if (!found) await rows(page).first().click();
       await shot(page, `07-order-lifecycle-${tag}`);
       await step(`${tag} invoice`, async () => {
         await page.getByRole("dialog").getByRole("button", { name: "الفاتورة", exact: true }).click({ timeout: 3000 });
@@ -145,6 +149,8 @@ for (const width of WIDTHS) {
     });
     await step(`${tag} supplier inbox`, async () => {
       await page.goto(BASE + "supplier/rfq", { waitUntil: "networkidle" });
+      if (!(await rows(page).count())) await page.getByRole("radio", { name: "قدّمت عليه" }).or(page.getByRole("button", { name: "قدّمت عليه" })).first().click().catch(() => {});
+      await page.waitForTimeout(300);
       await shot(page, `11-supplier-inbox-${tag}`);
       await rows(page).first().click();
       await shot(page, `12-bid-composer-${tag}`);

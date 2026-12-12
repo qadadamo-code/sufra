@@ -11,6 +11,8 @@
 --                     appeal       a partner's appeal
 --                     policy       the platform policy (one row)                (platform only)
 --                     audit        who did what (document views included)       (platform only)
+--                     txn          a trust transaction (Market order, shipment, delivery) — buyer, seller, carrier
+--                     meta         the readable-code counter (one row)
 --                   org_id    = the partner organisation (application id until approval, then the partner id; for a
 --                               restaurant partner: the restaurant id). branch_id = a branch / hub when it applies.
 --   partner_users   which signed-in users act for which partner org (portal accounts)
@@ -22,7 +24,7 @@ create table if not exists public.partner_docs (
   id           uuid primary key default gen_random_uuid(),
   org_id       uuid not null,
   branch_id    uuid,
-  kind         text not null check (kind in ('application', 'partner', 'review', 'dispute', 'escrow', 'ledger', 'rating', 'flag', 'appeal', 'policy', 'audit')),
+  kind         text not null check (kind in ('application', 'partner', 'review', 'dispute', 'escrow', 'ledger', 'rating', 'flag', 'appeal', 'policy', 'audit', 'txn', 'meta')),
   partner_kind text check (partner_kind in ('supplier', 'shipping_company', 'delivery_company', 'driver', 'restaurant')),
   code         text not null default '',
   name         text not null default '',
@@ -75,9 +77,10 @@ drop policy if exists partner_docs_delete on public.partner_docs;
 -- escrows / ratings it is a party to (data->'parties' lists the org ids)
 create policy partner_docs_select on public.partner_docs for select to authenticated using (
   public.is_platform_admin()
+  or kind = 'meta'
   or (kind not in ('review', 'flag', 'policy', 'audit')
       and (public.partner_member(org_id)
-           or (kind in ('dispute', 'escrow', 'rating') and exists (
+           or (kind in ('dispute', 'escrow', 'rating', 'txn') and exists (
                  select 1 from jsonb_array_elements_text(coalesce(data -> 'parties', '[]'::jsonb)) p(org)
                  where p.org ~ '^[0-9a-f-]{36}$' and public.partner_member(p.org::uuid)))))
 );

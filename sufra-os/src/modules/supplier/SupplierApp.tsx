@@ -27,10 +27,12 @@ export default function SupplierApp() {
   const s = useSupplierSession();
   const rfqs = useLive("marketRfqs", { where: { status: "open" } }, { unscoped: true, enabled: s.status === "in" }).data;
   const orders = useLive("marketOrders", { where: { supplierId: s.supplier?.id ?? "-" } }, { unscoped: true, enabled: s.status === "in" }).data;
+  const myBids = useLive("marketBids", { where: { supplierId: s.supplier?.id ?? "-" } }, { unscoped: true, enabled: s.status === "in" }).data;
   if (s.status === "loading") return <div className="grid min-h-dvh place-items-center"><Spinner /></div>;
   if (s.status === "out" || !s.supplier || !s.actor) return <Navigate to="/supplier/login" replace />;
   const sup = s.supplier, actor = s.actor;
-  const newRfqs = rfqs.filter((r) => rfqMatches(r, sup) && Date.parse(r.deadline) > Date.now()).length;
+  // same rule as the inbox's «جديد» tab: open, matching, no bid yet in this round
+  const newRfqs = rfqs.filter((r) => rfqMatches(r, sup) && Date.parse(r.deadline) > Date.now() && !myBids.some((b) => b.rfqId === r.id && b.round === r.round)).length;
   const toAct = orders.filter((o) => o.status === "placed").length;
   const nav = [
     { to: "/supplier", end: true, label: L("الرئيسية", "Dashboard"), icon: <Gauge />, show: true },

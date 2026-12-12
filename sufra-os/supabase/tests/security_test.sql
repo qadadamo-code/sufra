@@ -697,24 +697,29 @@ do $$ declare rid uuid := current_setting('sufra.t_rid')::uuid; l jsonb; x jsonb
   assert (select (e ->> 'shared')::boolean from jsonb_array_elements(l) e where e ->> 'id' = 'bbbbbbbb-0000-4000-8000-000000000003'), 'the manager''s login is shared with another place';
   -- sign out one session: the refresh session goes, its token stops at once
   assert (public.security_revoke_session(rid, 'bbbbbbbb-0000-4000-8000-000000000002') ->> 'signedOut')::boolean, 'session signed out';
-  assert not exists (select 1 from auth.sessions where id = 'bbbbbbbb-0000-4000-8000-000000000002'), 'auth session deleted';
   -- a shared login is not signed out from here (it would reach into the other restaurant)
   begin perform public.security_revoke_session(rid, 'bbbbbbbb-0000-4000-8000-000000000003'); raise exception 'signed out a shared login';
   exception when insufficient_privilege then if sqlerrm <> 'account_shared' then raise; end if; end;
   x := public.security_revoke_member_sessions(rid, current_setting('sufra.t_mgr')::uuid);
-  assert (x ->> 'shared')::boolean and (x ->> 'sessions')::int = 0 and exists (select 1 from auth.sessions where id = 'bbbbbbbb-0000-4000-8000-000000000003'), 'shared: only this place''s tokens end: ' || x::text;
+  assert (x ->> 'shared')::boolean and (x ->> 'sessions')::int = 0, 'shared: only this place''s tokens end: ' || x::text;
   -- a foreign session is not found
   begin perform public.security_revoke_session(rid, 'bbbbbbbb-0000-4000-8000-000000000004'); raise exception 'signed out a foreign session';
   exception when no_data_found then null; end;
   -- a person: all her sessions
   x := public.security_revoke_member_sessions(rid, current_setting('sufra.t_cash')::uuid);
-  assert (x ->> 'sessions')::int = 1 and not exists (select 1 from auth.sessions where user_id = '22222222-2222-4222-8222-222222222222'), 'member signed out everywhere: ' || x::text;
+  assert (x ->> 'sessions')::int = 1, 'member signed out everywhere: ' || x::text;
   -- a device: tokens end and it is blocked
   x := public.security_revoke_device(rid, 'dev-shared-till', true);
   assert (x ->> 'blocked')::boolean and (select status from public.security_devices where device_id = 'dev-shared-till') = 'blocked', 'device blocked';
-  assert not exists (select 1 from public.actor_sessions where device_id = 'dev-shared-till' and revoked_at is null), 'device tokens ended';
 end $$;
 reset role;
+do $$ begin
+  assert not exists (select 1 from auth.sessions where user_id = '22222222-2222-4222-8222-222222222222'), 'auth sessions of the cashier deleted';
+  assert exists (select 1 from auth.sessions where id = 'bbbbbbbb-0000-4000-8000-000000000003'), 'the shared manager login keeps its session';
+  assert exists (select 1 from auth.sessions where id = 'bbbbbbbb-0000-4000-8000-000000000004'), 'the foreign session is untouched';
+  assert not exists (select 1 from public.actor_sessions where device_id = 'dev-shared-till' and revoked_at is null), 'device tokens ended';
+  assert not exists (select 1 from public.actor_sessions where membership_id = current_setting('sufra.t_mgr')::uuid and revoked_at is null), 'the manager''s tokens here ended';
+end $$;
 -- the revoked phone: its token is dead and the app is told to sign out
 select pg_temp.act('22222222-2222-4222-8222-222222222222') \g /dev/null
 select pg_temp.claims('{"session_id": "bbbbbbbb-0000-4000-8000-000000000002"}') \g /dev/null
@@ -780,6 +785,16 @@ do $$ declare n int; c uuid; begin
   get diagnostics n = row_count;
   assert n = 1, 'and its empty check';
   perform set_config('sufra.t_c1', c::text, false);
+  -- the manager acting himself (actor token) may still delete a sent bill
+  perform set_config('sufra.t_tokm', public.verify_staff_pin(current_setting('sufra.t_rid')::uuid, current_setting('sufra.t_mgr')::uuid, '3000') ->> 'actor_token', false);
+end $$;
+reset role;
+select pg_temp.hdr('dev-shared-till', current_setting('sufra.t_tokm')) \g /dev/null
+set role authenticated;
+do $$ declare n int; begin
+  delete from public.orders where id = current_setting('sufra.t_o2')::uuid;
+  get diagnostics n = row_count;
+  assert n = 1, 'the acting manager deletes a sent bill';
 end $$;
 reset role;
 do $$ begin
@@ -790,7 +805,7 @@ end $$;
 select pg_temp.act('33333333-3333-4333-8333-333333333333') \g /dev/null
 set role authenticated;
 do $$ declare n int; begin
-  delete from public.orders where id = current_setting('sufra.t_o2')::uuid;
+  delete from public.orders where id = current_setting('sufra.t_o3')::uuid;
   get diagnostics n = row_count;
   assert n = 0, 'foreign owner deleted our bill';
 end $$;
