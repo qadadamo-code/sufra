@@ -155,6 +155,62 @@ export function variances(doc: TransferDoc, s: BranchesSettings): Variance[] {
 /** a received transfer as the inventory team's StockTransfer lines (received quantities) */
 export const toStockLines = (doc: TransferDoc) => doc.lines.map((l) => ({ itemId: l.itemId, qty: l.receivedQty ?? l.sentQty ?? l.qty, unitCost: l.unitCost }));
 
+/* ───────────── a new transfer ───────────── */
+
+export interface TransferDraft {
+  fromBranchId: string;
+  toBranchId: string;
+  reason: string;
+  needBy: string | null;
+  lines: { itemId: string; name: string; unit: string; qty: number; cost: Units; category?: string; onHand?: number | null }[];
+}
+export interface TransferPlan {
+  doc: TransferDoc;
+  value: Units;
+  /** roles that approve, in order (the receiving branch's transfer chain, else the org's) */
+  approvers: string[];
+  /** above «حد موافقة التحويل»: HQ approves whatever the chain says */
+  needsHq: boolean;
+  budget: BudgetCheck;
+  problems: Localized[];
+  warnings: Localized[];
+}
+/**
+ * Build a transfer request from the form: priced at cost or cost+markup (settings), checked (two different branches,
+ * at least one line, positive quantities, no more than the sending branch holds when that is known), with its
+ * approval chain and the receiving branch's budget this month. Duplicate lines of one item are merged.
+ */
+export function planTransfer(d: TransferDraft, ctx: { existingNumbers: string[]; chains: ApprovalChain[]; budgets: BranchBudget[]; month: string; by: string; at: string; status?: "draft" | "requested" }, s: BranchesSettings): TransferPlan {
+  const merged = new Map<string, TransferDraft["lines"][number]>();
+  for (const l of d.lines) {
+    const cur = merged.get(l.itemId);
+    merged.set(l.itemId, cur ? { ...cur, qty: cur.qty + l.qty } : { ...l });
+  }
+  const src = [...merged.values()];
+  const lines: TransferLine[] = src.map((l) => ({ itemId: l.itemId, name: l.name, unit: l.unit, qty: l.qty, sentQty: null, receivedQty: null, unitCost: transferUnitPrice(l.cost, s) }));
+  const problems: Localized[] = [];
+  const warnings: Localized[] = [];
+  if (!d.fromBranchId || !d.toBranchId) problems.push({ ar: "اختار الفرع اللي هيبعت واللي هيستلم", en: "Pick both branches" });
+  else if (d.fromBranchId === d.toBranchId) problems.push({ ar: "مينفعش تحوّل لنفس الفرع", en: "From and to are the same branch" });
+  if (!lines.length) problems.push({ ar: "ضيف صنف واحد على الأقل", en: "Add at least one line" });
+  for (const l of src) {
+    if (!(l.qty > 0)) problems.push({ ar: `كمية ${l.name} لازم تكون أكبر من صفر`, en: `${l.name}: quantity must be above zero` });
+    else if (l.onHand != null && l.qty > l.onHand) warnings.push({ ar: `${l.name}: المطلوب ${l.qty} والموجود عند الفرع ${l.onHand}`, en: `${l.name}: asking ${l.qty}, the branch holds ${l.onHand}` });
+  }
+  const value = transferValue(lines);
+  const category = src.length && src.every((l) => l.category && l.category === src[0].category) ? src[0].category! : "*";
+  const budget = budgetCheck(ctx.budgets, d.toBranchId, ctx.month, category, value, s);
+  if (budget.blocked) problems.push({ ar: "التحويل ده بيعدّي ميزانية الفرع المستلم الشهر ده", en: "Over the receiving branch's budget this month" });
+  else if (budget.state === "over" || budget.state === "warn") warnings.push({ ar: `ميزانية الفرع المستلم هتوصل ${Math.round(budget.usedBp / 100)}%`, en: `Receiving budget reaches ${Math.round(budget.usedBp / 100)}%` });
+  const status = ctx.status ?? "requested";
+  const number = nextTransferNumber(ctx.existingNumbers);
+  const doc: TransferDoc = {
+    number, fromBranchId: d.fromBranchId, toBranchId: d.toBranchId, fromLocationId: null, toLocationId: null, lines, status, reason: d.reason.trim(), needBy: d.needBy || null,
+    history: status === "requested" ? [{ at: ctx.at, by: ctx.by, action: "requested", note: "" }] : [{ at: ctx.at, by: ctx.by, action: "edit", note: "مسودة" }],
+  };
+  return { doc, value, approvers: approversFor(ctx.chains, "transfer", d.toBranchId, value), needsHq: value > s.sourcing.transferApprovalAbove, budget, problems, warnings };
+}
+
 /* ───────────── budgets & approval chains ───────────── */
 
 export interface BudgetCheck {
