@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest";
 import type { BranchDoc, BudgetSpend } from "@/data/branchTypes";
 import { major } from "@/lib/money";
 import { financeDb } from "@/modules/cc/finance/testDb";
-import { budgetCheck, readState, recordSpend, recordSpendReversal, spentFrom } from "./api";
-import { spendCode, spendStep } from "./sourcing";
+import { budgetCheck, readState, recordSpend, recordSpendAdjust, recordSpendReversal, recordSpendReversalAsSupplier, spentFrom } from "./api";
+import { spendAdjustStep, spendCode, spendStep } from "./sourcing";
 import { DEFAULT_SETTINGS } from "./settings";
 
 const S = DEFAULT_SETTINGS;
@@ -54,5 +54,48 @@ describe("budget spend from purchases", () => {
     const y = { ...x, source: { type: "market_order" as const, id: "ord-2" } };
     expect(await recordSpendReversal(db, y)).toEqual({ status: "reversed", changed: true });
     expect(await recordSpend(db, y)).toEqual({ status: "reversed", changed: false });
+  });
+  it("an adjustment only lowers, once per id, never below zero, and leaves a reversed spend alone", () => {
+    const s = sp("o1", 1000);
+    const a = spendAdjustStep({ status: "spent", data: s }, "cn1", -300)!;
+    expect(a).toMatchObject({ amount: 700, adjustments: { cn1: -300 } });
+    expect(spendAdjustStep({ status: "spent", data: a }, "cn1", -300)).toBeNull();
+    const b = spendAdjustStep({ status: "spent", data: a }, "cn2", -5000)!;
+    expect(b).toMatchObject({ amount: 0, adjustments: { cn1: -300, cn2: -700 } });
+    expect(spendAdjustStep({ status: "spent", data: s }, "up", 50)).toBeNull();
+    expect(spendAdjustStep({ status: "spent", data: s }, "", -50)).toBeNull();
+    expect(spendAdjustStep({ status: "reversed", data: { ...s, reversedAt: "t" } }, "cn1", -50)).toBeNull();
+    expect(spentFrom([b], "b1", "2026-12", "*")).toBe(0);
+  });
+  it("recordSpendAdjust on the database: idempotent per id, clamped, counts a missing record first", async () => {
+    const db = await financeDb();
+    const x = { branchId: "b1", amount: major(1000), source: { type: "market_order" as const, id: "ord-a" }, month: "2026-12" };
+    await recordSpend(db, x);
+    expect(await recordSpendAdjust(db, { ...x, adjustId: "dispute:d1", delta: -major(250) })).toEqual({ amount: major(750), changed: true });
+    expect(await recordSpendAdjust(db, { ...x, adjustId: "dispute:d1", delta: -major(250) })).toEqual({ amount: major(750), changed: false });
+    expect(await recordSpendAdjust(db, { ...x, adjustId: "dispute:d2", delta: -major(5000) })).toEqual({ amount: 0, changed: true });
+    expect(await recordSpendAdjust(db, { ...x, adjustId: "dispute:d3", delta: major(10) })).toEqual({ amount: null, changed: false });
+    let rows = await db.list("branchDocs", { where: { kind: "budget" } });
+    const row = rows.find((r) => r.code === "spend:market_order:ord-a")!;
+    expect(row.amount).toBe(0);
+    expect((row.data as unknown as BudgetSpend).adjustments).toEqual({ "dispute:d1": -major(250), "dispute:d2": -major(750) });
+    // the original record never landed: it is counted, then lowered
+    const y = { ...x, source: { type: "market_order" as const, id: "ord-b" } };
+    expect(await recordSpendAdjust(db, { ...y, adjustId: "dispute:d9", delta: -major(100) })).toEqual({ amount: major(900), changed: true });
+    // a reversed spend stays out
+    const z = { ...x, source: { type: "market_order" as const, id: "ord-c" } };
+    await recordSpendReversal(db, z);
+    expect(await recordSpendAdjust(db, { ...z, adjustId: "dispute:d8", delta: -major(100) })).toEqual({ amount: null, changed: false });
+    rows = await db.list("branchDocs", { where: { kind: "budget" } });
+    expect(spentFrom(readState(rows).spends.map((s) => s.data), "b1", "2026-12", "*")).toBe(major(900));
+  });
+  it("the supplier reverses through its Repo, scoped to the order's restaurant", async () => {
+    const db = await financeDb();
+    const x = { branchId: "b1", amount: major(400), source: { type: "market_order" as const, id: "ord-s" }, month: "2026-12" };
+    await recordSpend(db, x);
+    expect(await recordSpendReversalAsSupplier(db.repo, { ...x, restaurantId: db.restaurantId })).toEqual({ status: "reversed", changed: true });
+    expect(await recordSpendReversalAsSupplier(db.repo, { ...x, restaurantId: db.restaurantId })).toEqual({ status: "reversed", changed: false });
+    const rows = await db.list("branchDocs", { where: { kind: "budget" } });
+    expect(rows.filter((r) => r.code === "spend:market_order:ord-s").map((r) => r.status)).toEqual(["reversed"]);
   });
 });

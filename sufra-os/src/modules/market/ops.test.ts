@@ -93,6 +93,18 @@ describe("market operations wired into stores & finance", async () => {
     expect((await db.list("finDocs")).find((x) => x.id === res.creditNote!.finDocId)?.kind).toBe("purchase-return");
   });
 
+  it("the credit note comes off the branch budget spend, once per dispute; a supplier rejection takes an order out", async () => {
+    const spendOf = async (id: string) => (await db.list("branchDocs", { where: { kind: "budget" } })).find((r) => r.code === `spend:market_order:${id}`);
+    const row = await spendOf(order.id);
+    expect(row?.amount).toBe(egp(1140) - egp(228));
+    expect(Object.values((row?.data as { adjustments?: Record<string, number> }).adjustments ?? {})).toEqual([-egp(228)]);
+    const [o2] = await placeOrders(db, { carts: splitCart([{ productId: product.id, packId: "kg", qty: 10 }], [product], [sup]), branch, window: { kind: "tomorrow", from: T0, to: T0 }, payment: "credit", deliveryMode: "supplier", note: "", stockOf: () => mayo.id }, boss);
+    expect((await spendOf(o2.id))?.status).toBe("spent");
+    const rej = await supplierAct(db.repo, o2, "reject", me, { note: "مش متاح" });
+    expect(rej.status).toBe("rejected");
+    expect((await spendOf(o2.id))?.status).toBe("reversed");
+  });
+
   it("rating updates the supplier's averages once", async () => {
     await rateOrder(db, order, { price: 5, speed: 5, quality: 3, packaging: 5, communication: 5, note: "" }, boss);
     const s = (await db.repo.get("marketSuppliers", sup.id))!;

@@ -27,7 +27,9 @@ import type { SupplierCart } from "./lib/cart";
 import { marketDeliveryProvider, marketOrderDeliveryRequest, marketPartner } from "./hooks";
 import { creditProblem, trustProblem } from "./lib/trust";
 import { pref } from "./settings";
-import { recordSpend, recordSpendReversal } from "@/modules/cc/branches/api";
+import { recordSpend, recordSpendAdjust, recordSpendReversal, recordSpendReversalAsSupplier } from "@/modules/cc/branches/api";
+/** budget bookkeeping never blocks a purchase; a failure is logged with the order id only (no PII) */
+const spendWarn = (orderId: string, what: string) => (e: unknown) => { console.warn(`branch budget ${what} failed for market order ${orderId}`, e instanceof Error ? e.message : ""); };
 
 export class MarketError extends Error {}
 
@@ -139,7 +141,7 @@ export async function placeOrders(db: Db, v: CheckoutInput, actor: Actor): Promi
     }
     await log(db.repo, { restaurantId: db.restaurantId, supplierId: c.supplier.id, entity: "marketOrders", entityId: row.id, action: "order.place", side: "restaurant", actor: actor.name, data: { number: row.number, total: totals.total, approval: !!approval } });
     // the branch budget's «spent» counts this order (Branches team; idempotent per order, reversed on cancel / decline)
-    await recordSpend(db, { branchId: v.branch.branchId, amount: totals.total, source: { type: "market_order", id: row.id }, category: budgetCategory(c.lines.map((l) => ({ category: l.product.category })), pref<string>(prefs, "branch.budgetScope", v.branch.branchId)) }).catch(() => undefined);
+    await recordSpend(db, { branchId: v.branch.branchId, amount: totals.total, source: { type: "market_order", id: row.id }, category: budgetCategory(c.lines.map((l) => ({ category: l.product.category })), pref<string>(prefs, "branch.budgetScope", v.branch.branchId)) }).catch(spendWarn(row.id, "spend"));
     out.push(row);
   }
   return out;
@@ -157,7 +159,7 @@ export async function decideApproval(db: Db, order: MarketOrder, role: string, d
   if (decision === "declined") patch.status = "cancelled";
   if (done && decision === "approved") patch.approvedBy = actor.name;
   await db.update("marketOrders", order.id, patch);
-  if (decision === "declined") await recordSpendReversal(db, { branchId: order.branchId, amount: order.totals.total, source: { type: "market_order", id: order.id } }).catch(() => undefined);
+  if (decision === "declined") await recordSpendReversal(db, { branchId: order.branchId, amount: order.totals.total, source: { type: "market_order", id: order.id } }).catch(spendWarn(order.id, "spend reversal"));
   await log(db.repo, { restaurantId: db.restaurantId, supplierId: order.supplierId, entity: "marketOrders", entityId: order.id, action: `order.${decision}`, side: "restaurant", actor: actor.name, data: { role } });
 }
 export const awaitingApproval = (o: Pick<MarketOrder, "approval" | "status">) => o.status === "placed" && !!o.approval?.needed && o.approval.steps.some((s) => s.decision === "pending");
@@ -167,7 +169,7 @@ export async function restaurantAct(db: Db, order: MarketOrder, action: OrderAct
   const status = nextStatus(order, action, "restaurant");
   await db.update("marketOrders", order.id, { status, events: [...order.events, ev("restaurant", actor.name, action, note)] });
   if (action === "cancel" && order.deliveryRef) await marketDeliveryProvider()?.cancel?.(order.deliveryRef);
-  if (status === "cancelled" || status === "rejected") await recordSpendReversal(db, { branchId: order.branchId, amount: order.totals.total, source: { type: "market_order", id: order.id } }).catch(() => undefined);
+  if (status === "cancelled" || status === "rejected") await recordSpendReversal(db, { branchId: order.branchId, amount: order.totals.total, source: { type: "market_order", id: order.id } }).catch(spendWarn(order.id, "spend reversal"));
   await log(db.repo, { restaurantId: db.restaurantId, supplierId: order.supplierId, entity: "marketOrders", entityId: order.id, action: `order.${action}`, side: "restaurant", actor: actor.name, data: note ? { note } : {} });
 }
 
@@ -436,6 +438,7 @@ export async function settleDispute(db: Db, d: MarketDispute, order: MarketOrder
   const no = `CN-${String(all.filter((x) => x.creditNote).length + 1).padStart(4, "0")}`;
   const row = await db.update("marketDisputes", d.id, { status: "resolved", creditNote: { no, at: now(), net, vat, total: net + vat, finDocId }, resolution: d.resolution || "إشعار دائن", events: [...d.events, ev("restaurant", actor.name, "resolve", no)] });
   await log(db.repo, { restaurantId: db.restaurantId, supplierId: d.supplierId, entity: "marketDisputes", entityId: d.id, action: "dispute.resolve", side: "restaurant", actor: actor.name, data: { creditNote: no, total: net + vat, returned: back.length } });
+  if (net + vat > 0) await recordSpendAdjust(db, { branchId: order.branchId, amount: order.totals.total, source: { type: "market_order", id: order.id }, adjustId: `dispute:${d.id}`, delta: -(net + vat) }).catch(spendWarn(order.id, "spend adjustment"));
   return row;
 }
 
@@ -515,6 +518,7 @@ export async function supplierAct(repo: Repo, order: MarketOrder, action: OrderA
   const totals = action === "partial" || action === "confirm" ? { ...orderTotals(lines), commission: sup ? commission(sup.plan, orderTotals(lines).net) : order.totals.commission } : order.totals;
   const updated = await repo.update("marketOrders", order.id, { status: finalStatus, lines, totals, deliveryMode, deliveryRef, events: [...order.events, ev("supplier", a.name, action === "dispatch" && finalStatus !== status ? "handover" : action, x.note)] });
   await log(repo, { restaurantId: order.restaurantId, supplierId: a.supplierId, entity: "marketOrders", entityId: order.id, action: `order.${action}`, side: "supplier", actor: a.name, data: { note: x.note ?? null, deliveryMode } });
+  if (finalStatus === "rejected" || finalStatus === "cancelled") await recordSpendReversalAsSupplier(repo, { restaurantId: order.restaurantId, branchId: order.branchId, amount: order.totals.total, source: { type: "market_order", id: order.id } }).catch(spendWarn(order.id, "spend reversal"));
   return updated;
 }
 

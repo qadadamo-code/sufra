@@ -297,6 +297,8 @@ export interface BudgetSpend {
   at: string;
   /** set once the purchase was cancelled / declined / refunded: it no longer counts */
   reversedAt: string | null;
+  /** partial refunds / dispute credit notes already taken off `amount`, by adjustment id → applied (negative) delta */
+  adjustments?: Record<string, Units>;
 }
 export type ApprovalKind = "purchase" | "transfer" | "expense" | "loan";
 export interface ApprovalTier {

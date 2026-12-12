@@ -327,3 +327,16 @@ export function spendStep(existing: { status: string; data: BudgetSpend } | null
   }
   return op === "record" ? { write: "insert", status: "spent", data: { ...spend, reversedAt: null } } : { write: "insert", status: "reversed", data: { ...spend, reversedAt: at } };
 }
+
+/**
+ * a partial refund / dispute settlement taken off a recorded spend (pure core of recordSpendAdjust):
+ *   only lowers (delta < 0), once per adjustment id, never below zero; a reversed spend is left alone.
+ * Returns null when nothing changes.
+ */
+export function spendAdjustStep(existing: { status: string; data: BudgetSpend }, adjustId: string, delta: number): BudgetSpend | null {
+  if (existing.status !== "spent" || !adjustId || !(delta < 0)) return null;
+  const done = existing.data.adjustments ?? {};
+  if (adjustId in done) return null;
+  const amount = Math.max(0, existing.data.amount + Math.round(delta));
+  return { ...existing.data, amount, adjustments: { ...done, [adjustId]: amount - existing.data.amount } };
+}

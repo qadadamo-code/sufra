@@ -157,6 +157,82 @@ do $$ declare ok boolean := false; begin
 end $$;
 reset role;
 
+-- ─── 0122: the order's supplier reverses its own rejected / cancelled order (only that); amount adjustments ───
+insert into auth.users (id, email) values ('cccccccc-0000-4000-8000-0000000000a5', 'sup1@br.test'), ('cccccccc-0000-4000-8000-0000000000a6', 'sup2@br.test');
+insert into public.market_suppliers (id) values ('cccccccc-0000-4000-8000-0000000000f2');
+insert into public.market_supplier_users (supplier_id, user_id, email, role) values
+  ('cccccccc-0000-4000-8000-0000000000f1', 'cccccccc-0000-4000-8000-0000000000a5', 'sup1@br.test', 'sales'),
+  ('cccccccc-0000-4000-8000-0000000000f2', 'cccccccc-0000-4000-8000-0000000000a6', 'sup2@br.test', 'owner');
+insert into public.market_orders (id, restaurant_id, supplier_id, branch_id, status, totals) values
+  ('cccccccc-0000-4000-8000-0000000000e3', 'cccccccc-0000-4000-8000-000000000001', 'cccccccc-0000-4000-8000-0000000000f1', 'cccccccc-0000-4000-8000-00000000000a', 'placed', '{"total":1000}'),
+  ('cccccccc-0000-4000-8000-0000000000e4', 'cccccccc-0000-4000-8000-000000000001', 'cccccccc-0000-4000-8000-0000000000f1', 'cccccccc-0000-4000-8000-00000000000a', 'placed', '{"total":2000}'),
+  ('cccccccc-0000-4000-8000-0000000000e5', 'cccccccc-0000-4000-8000-000000000001', 'cccccccc-0000-4000-8000-0000000000f1', 'cccccccc-0000-4000-8000-00000000000a', 'delivered', '{"total":3000}');
+select pg_temp.act('cccccccc-0000-4000-8000-0000000000a3') \g /dev/null
+set role authenticated;
+do $$ begin
+  perform public.branch_budget_spend('market_order', 'cccccccc-0000-4000-8000-0000000000e3');
+  perform public.branch_budget_spend('market_order', 'cccccccc-0000-4000-8000-0000000000e4');
+  perform public.branch_budget_spend('market_order', 'cccccccc-0000-4000-8000-0000000000e5');
+end $$;
+reset role;
+update public.market_orders set status = 'rejected' where id = 'cccccccc-0000-4000-8000-0000000000e4';
+-- the other supplier: not its order
+select pg_temp.act('cccccccc-0000-4000-8000-0000000000a6') \g /dev/null
+set role authenticated;
+do $$ declare ok boolean := false; begin
+  begin perform public.branch_budget_spend('market_order', 'cccccccc-0000-4000-8000-0000000000e4', true); exception when insufficient_privilege then ok := true; end;
+  if not ok then raise exception 'a supplier reversed another supplier''s order'; end if;
+end $$;
+reset role;
+select pg_temp.act('cccccccc-0000-4000-8000-0000000000a5') \g /dev/null
+set role authenticated;
+do $$ declare ok boolean := false; r jsonb; begin
+  begin perform public.branch_budget_spend('market_order', 'cccccccc-0000-4000-8000-0000000000e3', true); exception when insufficient_privilege then ok := true; end;
+  if not ok then raise exception 'the supplier reversed an order that is still live'; end if;
+  ok := false;
+  begin perform public.branch_budget_spend('market_order', 'cccccccc-0000-4000-8000-0000000000e4', false); exception when insufficient_privilege then ok := true; end;
+  if not ok then raise exception 'the supplier recorded a spend'; end if;
+  ok := false;
+  begin perform public.branch_budget_spend_adjust('market_order', 'cccccccc-0000-4000-8000-0000000000e5', 'x', -1); exception when insufficient_privilege then ok := true; end;
+  if not ok then raise exception 'the supplier adjusted a spend'; end if;
+  r := public.branch_budget_spend('market_order', 'cccccccc-0000-4000-8000-0000000000e4', true);
+  if r ->> 'status' <> 'reversed' then raise exception 'the supplier could not reverse its rejected order: %', r; end if;
+  r := public.branch_budget_spend('market_order', 'cccccccc-0000-4000-8000-0000000000e4', true);
+  if r ->> 'status' <> 'reversed' then raise exception 'a second supplier reversal changed the row'; end if;
+end $$;
+reset role;
+do $$ begin
+  if (select count(*) from public.audit_log where action = 'branches.budget.spend.reverse' and actor_id is null and data ->> 'by' = 'supplier'
+        and data ->> 'source' = 'cccccccc-0000-4000-8000-0000000000e4') <> 1 then raise exception 'supplier reversal not audited once'; end if;
+  if (select status from public.branch_docs where code = 'spend:market_order:cccccccc-0000-4000-8000-0000000000e3') <> 'spent' then raise exception 'live order lost its spend'; end if;
+end $$;
+-- adjustments: a member of the branch, negative only, once per id, never below zero, reversed rows untouched
+select pg_temp.act('cccccccc-0000-4000-8000-0000000000a3') \g /dev/null
+set role authenticated;
+do $$ declare ok boolean := false; r jsonb; begin
+  r := public.branch_budget_spend_adjust('market_order', 'cccccccc-0000-4000-8000-0000000000e5', 'dispute:1', -1200);
+  if (r ->> 'amount')::bigint <> 1800 or (r -> 'data' ->> 'amount')::bigint <> 1800 then raise exception 'adjustment not applied: %', r; end if;
+  r := public.branch_budget_spend_adjust('market_order', 'cccccccc-0000-4000-8000-0000000000e5', 'dispute:1', -1200);
+  if (r ->> 'amount')::bigint <> 1800 then raise exception 'adjustment applied twice'; end if;
+  r := public.branch_budget_spend_adjust('market_order', 'cccccccc-0000-4000-8000-0000000000e5', 'dispute:2', -99999);
+  if (r ->> 'amount')::bigint <> 0 or (r -> 'data' -> 'adjustments' ->> 'dispute:2')::bigint <> -1800 then raise exception 'adjustment went below zero: %', r; end if;
+  begin perform public.branch_budget_spend_adjust('market_order', 'cccccccc-0000-4000-8000-0000000000e3', 'up', 10); exception when invalid_parameter_value then ok := true; end;
+  if not ok then raise exception 'a positive adjustment was accepted'; end if;
+  r := public.branch_budget_spend_adjust('market_order', 'cccccccc-0000-4000-8000-0000000000e4', 'dispute:3', -100);
+  if r ->> 'status' <> 'reversed' or (r ->> 'amount')::bigint <> 2000 then raise exception 'a reversed spend was adjusted: %', r; end if;
+  ok := false;
+  begin perform public.branch_budget_spend_adjust('market_order', 'cccccccc-0000-4000-8000-0000000000e2', 'dispute:4', -1); exception when insufficient_privilege then ok := true; end;
+  if not ok then raise exception 'waiter of A adjusted a branch B spend'; end if;
+end $$;
+reset role;
+select pg_temp.act('cccccccc-0000-4000-8000-0000000000a4') \g /dev/null
+set role authenticated;
+do $$ declare ok boolean := false; begin
+  begin perform public.branch_budget_spend_adjust('market_order', 'cccccccc-0000-4000-8000-0000000000e5', 'dispute:5', -1); exception when insufficient_privilege then ok := true; end;
+  if not ok then raise exception 'another restaurant adjusted a spend'; end if;
+end $$;
+reset role;
+
 -- ─── another restaurant sees nothing ───
 select pg_temp.act('cccccccc-0000-4000-8000-0000000000a4') \g /dev/null
 set role authenticated;
@@ -176,10 +252,13 @@ do $$ declare ok boolean := false; begin
   ok := false;
   begin perform public.branch_budget_spend('market_order', gen_random_uuid()); exception when insufficient_privilege then ok := true; end;
   if not ok then raise exception 'anon can call branch_budget_spend'; end if;
+  ok := false;
+  begin perform public.branch_budget_spend_adjust('market_order', gen_random_uuid(), 'x', -1); exception when insufficient_privilege then ok := true; end;
+  if not ok then raise exception 'anon can call branch_budget_spend_adjust'; end if;
 end $$;
 reset role;
 do $$ begin
-  if exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname in ('branch_policy_ack', 'branch_budget_spend', 'branch_rules_guard') and not coalesce(array_to_string(p.proconfig, ','), '') like '%search_path=""%') then
+  if exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname in ('branch_policy_ack', 'branch_budget_spend', 'branch_budget_spend_adjust', 'branch_rules_guard') and not coalesce(array_to_string(p.proconfig, ','), '') like '%search_path=""%') then
     raise exception 'a branch_docs function has no empty search_path';
   end if;
 end $$;

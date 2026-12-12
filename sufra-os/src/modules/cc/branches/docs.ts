@@ -2,7 +2,8 @@
  * branchDocs ↔ typed state. `readState` turns the rows into the typed lists every screen uses; the write helpers keep
  * one row per key (profile per branch, rules per scope …), number the documents and write the audit log.
  */
-import type { Db } from "@/data/hooks";
+import { makeDb, type Db } from "@/data/hooks";
+import type { Repo } from "@/data/repo";
 import type {
   ApprovalChain, Brand, BranchBudget, BudgetSpend, BranchDayStat, BranchDoc, BranchDocKind, BranchLive, BranchProfile, BranchesSettings, HeadcountTarget, PolicyPush,
   RuleLayer, SourceNode, SourcingRule, StaffAssignment, StockPos, StaffLoan, TableStateMark, TransferDoc, WaitlistEntry,
@@ -10,7 +11,7 @@ import type {
 import { nowIso } from "@/lib/time";
 import { mergeSettings } from "./settings";
 import { isLiveLayer, type OverrideRequest } from "./governance";
-import { spendCode, spendStep } from "./sourcing";
+import { spendAdjustStep, spendCode, spendStep } from "./sourcing";
 
 export interface Rowed<T> {
   id: string;
@@ -171,3 +172,44 @@ const localMonth = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Ca
 export const recordSpend = (db: Db, x: SpendInput) => spendOp(db, x, "record");
 /** take a purchase back out of the budget (cancelled / declined / refunded). Final: a later recordSpend will not re-count it. */
 export const recordSpendReversal = (db: Db, x: SpendInput) => spendOp(db, x, "reverse");
+/**
+ * the order's supplier takes its own rejected / cancelled order back out of the restaurant's budget. Suppliers hold a
+ * Repo, not a restaurant Db: on Supabase `branch_budget_spend` (0122) lets the supplier member reverse only, only
+ * its own order, only once the order is rejected or cancelled; locally the same reversal is written directly.
+ */
+export const recordSpendReversalAsSupplier = (repo: Repo, x: SpendInput & { restaurantId: string }) =>
+  spendOp(makeDb(repo, x.restaurantId, x.branchId, null), x, "reverse");
+
+export interface SpendAdjustInput extends SpendInput {
+  /** one id per refund / credit note: a second call with the same id is a no-op */
+  adjustId: string;
+  /** negative: how much comes off the recorded spend (clamped at zero) */
+  delta: number;
+}
+/**
+ * a partial refund or dispute settlement lowers a recorded purchase. Idempotent per adjustment id, never below zero,
+ * a reversed spend is left alone. When the original record never landed it is counted first (unless reversed).
+ */
+export async function recordSpendAdjust(db: Db, x: SpendAdjustInput): Promise<{ amount: number | null; changed: boolean }> {
+  if (!(x.delta < 0) || !x.adjustId) return { amount: null, changed: false };
+  if (db.repo.kind === "supabase") {
+    const client = (db.repo as unknown as { client: RpcClient }).client;
+    const { data, error } = await client.rpc("branch_budget_spend_adjust", { p_type: x.source.type, p_source: x.source.id, p_adjust_id: x.adjustId, p_delta: Math.round(x.delta) });
+    if (error) throw new Error(error.message);
+    const amt = (data as { amount?: number } | null)?.amount;
+    return { amount: typeof amt === "number" ? amt : null, changed: true };
+  }
+  const code = spendCode(x.source);
+  let [row] = await db.list("branchDocs", { where: { kind: "budget", code } });
+  if (!row) {
+    await spendOp(db, x, "record");
+    [row] = await db.list("branchDocs", { where: { kind: "budget", code } });
+    if (!row) return { amount: null, changed: false };
+  }
+  const cur = row.data as unknown as BudgetSpend;
+  const next = spendAdjustStep({ status: row.status, data: cur }, x.adjustId, x.delta);
+  if (!next) return { amount: row.status === "spent" ? cur.amount : null, changed: false };
+  await db.update("branchDocs", row.id, { amount: next.amount, data: next as unknown as Record<string, unknown> });
+  await db.audit("branches.budget.spend.adjust", "branchDocs", row.id, { source: x.source, adjustment: x.adjustId, delta: Math.round(x.delta), amount: next.amount });
+  return { amount: next.amount, changed: true };
+}

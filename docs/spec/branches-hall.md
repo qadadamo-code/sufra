@@ -336,6 +336,21 @@ The «تصميم الصالة» view draws the zone plan. Managers pick tables o
 
 Each change writes `tables.x/y` and an audit row. The pure `align` and `distribute` functions are tested in `hall.test.ts`.
 
+### Budget spend from purchases (Market)
+
+A purchase counts against its branch budget as one `branch_docs` row (kind `budget`, code `spend:market_order:<order id>`,
+status `spent` or `reversed`). `budgetCheck` adds the recorded spends to each budget line's `spent` (a category line counts
+its own category, the `*` line counts everything for the branch; reversed rows never count).
+
+| Call | Who | What it does |
+|---|---|---|
+| `recordSpend(db, …)` | Market checkout (`placeOrders`) | Counts the order once. A second call for the same order does nothing. |
+| `recordSpendReversal(db, …)` | Restaurant decline / cancel (`decideApproval`, `restaurantAct`) | Takes the order out. This is final: a later record does not count it again. A reversal that arrives first leaves a tombstone. |
+| `recordSpendReversalAsSupplier(repo, …)` | Supplier reject (`supplierAct`) | The same reversal from the supplier side. On the server (0122) a supplier member may only reverse, only its own order, and only once the order is `rejected` or `cancelled`. The audit row has no actor and `by: "supplier"`. |
+| `recordSpendAdjust(db, …)` | Dispute credit note (`settleDispute`, adjustment id `dispute:<id>`) | Lowers the recorded amount by a negative delta. It applies once per adjustment id, never goes below zero, and leaves a reversed spend alone. If the original record never landed, the order is counted first. |
+
+On the server the amount, branch and month always come from the order row, never from the caller. These calls never block a purchase. A failure logs a console warning that names only the order id.
+
 ## Counts
 
 | Headline | Capabilities | Settings |
