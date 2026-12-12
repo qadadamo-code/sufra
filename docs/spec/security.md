@@ -48,7 +48,7 @@ Shared data added by this work:
 | 1.11 | ربط موبايل جديد / link a phone | staff | PA (`phone_key`) | — | per phone 5/24h, per IP 10/24h, global breaker 200/10 min; 24-byte one-time password | anon allowlisted | — | PA | — | — | — | **B** (`link_device`, §4) |
 | 1.12 | قفل عند عدم الاستخدام / idle lock | all | settings | ready → resting / locked | PIN: `autoLockMinutes`; email: `idleLockMin` (default 120), also checked after laptop sleep | — | — | — | — | PIN pad / lock screen | — | **B** (`idle.ts`, AppShell) |
 | 1.13 | خروج آمن / safe sign-out | all | caches | — | clears PIN session, biometric cache, SW token copy (`sw-auth`), API caches | — | — | — | — | — | — | **B** (`clearAuthCaches`, `sw.js`) |
-| 1.14 | سجل الجلسات + خروج عن بعد / session log & remote sign-out | owner | Supabase sessions + `security_devices` | active → revoked | block device = immediate PIN stop; full Supabase session revoke needs the service role | owner | — | CH | sessions per device | — | — | **P** (block device built; session list/revoke via Supabase dashboard **O**, in-app **N**) |
+| 1.14 | سجل الجلسات + خروج عن بعد / session log & remote sign-out | owner, admin | `auth.sessions` + `security_devices.last_session_id` + `actor_sessions` + `security_session_revocations` | active → revoked | list per session (device, IP, last activity, aal, acting tokens); sign out a session, a person everywhere, or a device; admin can't sign out the owner; login shared with another restaurant → `account_shared`; revoked devices sign out on the next 2-min poll | owner/admin + aal2 | device signs out | CH `security_session_revocations` | sessions per device | Settings → Security "Signed-in sessions" + device "Sign out" | — | **B** (0170 `security_sessions` / `security_revoke_*`, `SessionsCard.tsx`, §16 test) |
 
 **Settings (H1)**
 
@@ -57,7 +57,7 @@ Shared data added by this work:
 | security.deviceApproval | "off" \| "required" | off | restaurant | **B** |
 | security.mfaRequired | boolean | false | restaurant (owner/admin) | **B** |
 | security.idleLockMin | number (1–720) | 120 | restaurant | **B** |
-| security.maxSessionHours | number (1–720) | Supabase session timebox | restaurant | **P** (stored; enforced by Supabase **O**) |
+| security.maxSessionHours | number (1–720) | Supabase session timebox; actor-token lifetime (clamped 1–72, default 12) | restaurant | **B** for actor tokens (0170); login timebox enforced by Supabase **O** |
 | settings.autoLockMinutes | number | existing | restaurant/device | **B** (existing) |
 | pin.deviceThreshold / window / cap | int / interval / interval | 10 / 24h / 1h | platform (SQL) | **B** |
 | pin.memberThreshold / cap | int / interval | 5 / 5 min | platform (SQL) | **B** |
@@ -74,8 +74,8 @@ Shared data added by this work:
 
 | # | Capability | Who | Data | States | Rules | Perm | Notify | Audit | Reports | UI | Smart | Status |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
-| 2.1 | صلاحيات الأدوار / role matrix | all | `permissions.ts` MATRIX | — | 11 roles × 70 permission keys | each key | — | — | permissions per role | hidden buttons | — | **B** |
-| 2.2 | مصفوفة التنفيذ / enforcement matrix | dev, auditor | `enforcementMatrix.ts` | — | every sensitive permission/action → server markers or an explicit residual; test fails if a marker disappears | — | — | — | coverage | — | — | **B** (44 tests) |
+| 2.1 | صلاحيات الأدوار / role matrix | all | `permissions.ts` MATRIX | — | 11 roles × 70 permission keys | each key | — | — | permissions per role | hidden buttons | — | **B** (owner-edited `bo_docs` matrix applied as overrides in `can()` and `sufra_security.role_perms`: owner keeps settings/staff/audit, no platform keys, unknown keys ignored) |
+| 2.2 | مصفوفة التنفيذ / enforcement matrix | dev, auditor | `enforcementMatrix.ts` | — | every sensitive permission/action → server markers or an explicit residual; test fails if a marker disappears | — | — | — | coverage | — | — | **B** (enforcementMatrix.test.ts, incl. override guardrails and the server copy of the matrix) |
 | 2.3 | عزل المطاعم / tenant isolation | system | RLS `is_member`/`has_role` | — | every table has RLS (test §1); cross-restaurant read/write tests (§7) | — | — | — | — | — | — | **B** |
 | 2.4 | عزل الفروع / branch scope | manager, cashier | `in_branch()` | — | checks/orders/payments/service_calls/reservations limited to the member's branches | — | — | — | — | branch switcher | — | **B** (0001) |
 | 2.5 | موافقة المدير (خطوة إضافية) / server step-up | manager → cashier | `step_up_grants` | issued → used (×5) → expired | TTL `stepUpTtlMin`; grant bound to the caller login + device | approver is owner/admin/manager | approval toast | CH `step_up_grants` | grants/24h | PIN dialog | — | **B** (§5) |
@@ -84,7 +84,7 @@ Shared data added by this work:
 | 2.8 | حساب مشترك / shared-login reset guard | owner/admin | — | — | no password/email reset of a login active in a restaurant where the caller isn't owner/admin | RPC | — | — | — | error text | — | **B** (§7b) |
 | 2.9 | حماية الاسترجاع / undo guard | owner, admin | `change_log` | — | undo on people/settings/money tables needs owner/admin + aal2 | RPC | — | change_log | — | History page | — | **B** (§6) |
 | 2.10 | سياسات MFA / restrictive MFA policies | owner/admin | memberships, settings, restaurants | — | aal2 required when TOTP is on or required | RLS | — | — | — | "code needed" | — | **B** |
-| 2.11 | فاعل حقيقي على الأجهزة المشتركة / per-device least-privilege actor | all | hidden `pin-…@devices` logins | — | device account with the lowest role; server-minted actor JWT after a PIN | — | — | CH | — | — | — | **N** (audit F6) |
+| 2.11 | فاعل حقيقي على الأجهزة المشتركة / server-verified actor on shared devices | all | `actor_sessions` (hash only), `step_up_grants.for_actor`, `security_unverified` | PIN → token → expired / revoked / replaced | short-lived random token per PIN (or password < 10 min), bound to login + device + person, sent as `x-sufra-actor`; triggers refuse void / comp / price below floor / refund / cash move without a permitted actor or a grant bound to that actor; offline writes replay with their token, unverifiable ones wait for owner review | matrix with overrides | lock screen on `actor_required` | CH (actor in `audit_chain`) | review queue | Settings → Security "Waiting for your review" | — | **B** (0170, `src/auth/actor.ts`, `SupabaseAdapter` outbox, §11–15 tests) |
 
 **Settings (H2)**
 
@@ -109,7 +109,7 @@ Shared data added by this work:
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
 | 3.1 | تحقق الهوية / JWT + membership authn/z | system | — | — | JWT → `/auth/v1/user`, membership read with the caller's JWT (RLS applies) | role list per endpoint | — | logs | 401/403 rate | — | — | **B** (`ai-core.authorize`) |
 | 3.2 | مقارنة ثابتة الزمن / constant-time compares | system | — | — | `safeEqual` for API keys, cron, HMACs | — | — | — | — | — | — | **B** |
-| 3.3 | تحديد المعدل / rate limits | system | token buckets | — | per IP + per user; Vercel Firewall rules for production | — | — | — | 429 rate | — | — | **B** + **O** (firewall) |
+| 3.3 | تحديد المعدل / rate limits | system | token buckets | — | per IP + per user; optional shared counter `RATE_LIMIT_BACKEND=supabase` (`rate_hit`) for ai-waiter / ads-event, falls back per instance; PINs limited in the database (`pin_gate`); Vercel Firewall rules for production | — | — | — | 429 rate | — | — | **B** + **O** (firewall) |
 | 3.4 | حجم الطلب / body caps | system | — | — | `readJsonLimited` / `readBodyCapped`; 413 | — | — | — | — | — | — | **B** |
 | 3.5 | مهلة الطلبات الخارجية / outbound timeouts | system | — | — | `withTimeout` (8–15 s), `redirect: manual` | — | — | — | 504 rate | — | — | **B** |
 | 3.6 | حماية SSRF / SSRF guard | system | DNS lookup | — | every hop resolved; private/metadata refused; 20 MB stream cap | — | — | — | — | "bad link" | — | **B** |
@@ -147,7 +147,7 @@ Shared data added by this work:
 | 4.3 | search_path ثابت / fixed search_path | system | proconfig | — | every public + sufra_security function | — | — | — | — | — | — | **B** |
 | 4.4 | قائمة الدوال العامة / guest RPC allowlist | dev | `rpc_exposure` | — | each anon function has a note; review on add | — | — | — | — | — | — | **B** |
 | 4.5 | إخفاء الأسرار من السجل / secret stripping | system | `change_log` | — | known secret keys stripped; `_secret_changed` marker | — | — | — | — | — | — | **B** |
-| 4.6 | مراجعة جداول الفرق / team migration review | security | migrations 0112–0150 | — | 0125 guest, 0133 back office, 0150 loyalty: RLS on; `lg_public_sponsored` exposes bids (F18) | — | — | — | — | — | — | **B** (review) |
+| 4.6 | مراجعة جداول الفرق / team migration review | security | migrations 0112–0150 | — | 0125 guest, 0133 back office, 0150 loyalty: RLS on; `lg_public_sponsored` narrowed to public fields (F18 fixed); 0115 never-sent delete policies tightened + restrictive guards (F22) | — | — | — | — | — | — | **B** (review) |
 | 4.7 | تقليل البيانات الشخصية / PII minimisation | system | — | — | guests see only their own order; phones hashed for link throttling (`phone_key`) | — | — | — | — | — | — | **P** |
 | 4.8 | مدة الاحتفاظ / retention | system | `pin_attempts` | — | pruned after 90 days; change_log prune exists | — | — | — | — | — | — | **B** |
 | 4.9 | تشفير في التخزين / encryption at rest | Supabase | — | — | Supabase AES-256 at rest, TLS in transit | — | — | — | — | — | — | **O** (platform) |
