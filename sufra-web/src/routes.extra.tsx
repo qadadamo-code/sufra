@@ -26,6 +26,7 @@ export const extraRoutes: ExtraRoute[] = [
   { path: "/suppliers/portal", prefix: true, Component: lazy(() => import("@/pages/supplier/Portal")) },
   { path: "/suppliers/signup", Component: lazy(() => import("@/pages/supplier/Signup")) },
   { path: "/suppliers", Component: lazy(() => import("@/pages/supplier/Landing")) },
+  { path: "/join", Component: lazy(() => import("@/pages/partners/Landing")) }, // انضم كشريك: موردين، شحن، دليفري، سوّاقين، مطاعم (partners-trust team)
 ];
 
 export function matchExtraRoute(path: string): ExtraRoute | undefined {

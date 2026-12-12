@@ -14,7 +14,7 @@ import { ExportButton } from "../../ui";
 import { useArea } from "../../useAccess";
 import { readTable } from "../../xlsx";
 import { auditDiff, chainFor, diffMatrix, filterAudit, IMPORT_SCHEMAS, matrixGuards, resolveSetting, searchSettings, togglePerm, validateImport, validateSetting, type Matrix } from "../control";
-import { backOffice, loadOverrides, saveOverrides } from "../data";
+import { useBo } from "../live";
 import { APPROVAL_RULES, AUDIT, BACKUPS, ORG } from "../seed";
 import { SETTINGS } from "../settings";
 import { fmtEgp } from "../money";
@@ -161,7 +161,7 @@ function Approvals() {
 }
 
 function Backups() {
-  const d = backOffice();
+  const { d } = useBo();
   return (
     <Section icon={<DatabaseBackup />} title="النسخ الاحتياطي والإعداد">
       <Kv k="الحالة" v={<Badge tone={d.backup.state === "ok" ? "ok" : "warn"} size="sm">{{ ok: "سليم", stale: "متأخر", failing: "بيفشل", never: "لم يتم" }[d.backup.state]}</Badge>} />

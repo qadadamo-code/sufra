@@ -23,6 +23,7 @@ export const DEFAULT_VOICE: VoiceSettings = {
     confirmBy: "voice_or_tap",
     storeAudio: false,
     storeTranscripts: true,
+    guestTranscripts: false,
     transcriptRetentionDays: 30,
     silenceTimeoutMs: 1500,
     maxListenSec: 15,
@@ -44,6 +45,7 @@ export const DEFAULT_VOICE: VoiceSettings = {
     alertChime: true,
     notesEnabled: true,
     notesKeepAudio: false,
+    notesAudioRetentionDays: 14,
     notesMaxSec: 60,
     aliases: [],
   },
@@ -127,6 +129,7 @@ export function normalizeVoice(v: VoiceSettings): VoiceSettings {
       rushThreshold: clamp(Math.round(v.staff.rushThreshold), 2, 100),
       repeatMin: clamp(Math.round(v.staff.repeatMin), 1, 60),
       notesMaxSec: clamp(Math.round(v.staff.notesMaxSec), 10, 300),
+      notesAudioRetentionDays: clamp(Math.round(v.staff.notesAudioRetentionDays), 1, 90),
     },
   };
 }
@@ -155,4 +158,33 @@ export const suggestDialect = (country: string | null | undefined): Dialect => (
 /** the restaurant's voice defaults as a public guest page sees them (owner settings stay private): Gulf for riyal menus */
 export function guestVoiceDefaults(currency: string): VoiceSettings {
   return { ...DEFAULT_VOICE, dialect: currency === "SAR" ? "gulf" : "eg" };
+}
+
+/**
+ * What a public guest page may know, from guest_voice_settings(slug, table) (0113): dialect (branch override applied),
+ * speed, voice, menu reading and accessibility defaults, chat basics. Missing / older / failed → currency defaults.
+ */
+export function publicVoiceFrom(raw: unknown, currency: string): VoiceSettings {
+  const base = guestVoiceDefaults(currency);
+  if (!raw || typeof raw !== "object" || (raw as { configured?: unknown }).configured !== true) return base;
+  const r = raw as Record<string, unknown>;
+  const pick = (k: string) => (r[k] && typeof r[k] === "object" ? r[k] : undefined);
+  const merged = mergeShape(base, {
+    dialect: r.dialect,
+    rate: r.rate,
+    pitch: r.pitch,
+    voicePreference: r.voicePreference,
+    ttsProvider: r.ttsProvider,
+    serverVoiceId: r.serverVoiceId,
+    menu: pick("menu"),
+    a11y: pick("a11y"),
+    chat: pick("chat"),
+  });
+  const v = normalizeVoice(merged);
+  // guests never get staff-only behaviour, whatever the payload says
+  const ttsProvider = v.ttsProvider === "server" ? "server" : "browser";
+  const voicePreference = (["auto", "female", "male"] as const).includes(v.voicePreference) ? v.voicePreference : "auto";
+  const serverVoiceId = /^[A-Za-z0-9]{8,40}$/.test(v.serverVoiceId) ? v.serverVoiceId : "";
+  const mode = v.chat.mode === "hands_free" ? "hands_free" : "push_to_talk";
+  return { ...v, ttsProvider, voicePreference, serverVoiceId, dialectByBranch: {}, sttProvider: base.sttProvider, chat: { ...v.chat, mode, storeAudio: false, storeTranscripts: v.chat.guestTranscripts }, staff: base.staff };
 }

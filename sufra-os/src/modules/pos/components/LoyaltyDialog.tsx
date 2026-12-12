@@ -13,6 +13,13 @@ import { rewardValue, type EarnLine, type OrderChannel } from "@/modules/loyalty
 import { growthStore, useGrowth } from "@/modules/loyalty/store";
 import type { LoyaltyAttach } from "../loyaltyTill";
 
+const REWARD_WHY: Record<string, [string, string]> = {
+  insufficient: ["النقط مش كفاية", "Not enough points"],
+  reward_tier: ["لمستوى أعلى", "Higher tier only"],
+  reward_stock: ["خلصت", "Out of stock"],
+  reward_limit: ["استخدم الحد بتاعه", "Limit reached"],
+  reward_inactive: ["موقوفة", "Paused"],
+};
 const REASONS: Record<string, [string, string]> = {
   not_found: ["مفيش عضو بالرقم ده", "No member with this number"],
   bad_phone: ["رقم الموبايل مش صحيح", "Invalid phone number"],
@@ -104,6 +111,10 @@ export function LoyaltyDialog({ open, onClose, checkId, lines, due, channel, bra
   };
 
   const base = (m: PosMember): LoyaltyAttach => ({ checkId, customerId: m.member.id, name: m.member.name, burnPoints: 0, burnValue: 0 as Units, rewardId: null, rewardName: null, otpVerified: otp, at });
+  // the engine's next-best-offer is a reward id: show its name
+  const sRaw = member?.suggestion ?? null;
+  const sRew = sRaw ? state.rewards.find((r) => r.id === sRaw) : null;
+  const suggestion = sRew ? sRew.name[lang] || sRew.name.ar : sRaw;
   const needsOtp = (pts: number) => !!quote && pts > quote.otpRequiredAbove;
   const money = (u: number) => formatMoney(u as Units, { lang });
 
@@ -143,16 +154,16 @@ export function LoyaltyDialog({ open, onClose, checkId, lines, due, channel, bra
                 {member.network ? <div className="text-[12px] text-muted">{L(`شبكة سفرة: ${member.network.available}`, `Sufra network: ${member.network.available}`)}</div> : null}
               </div>
             </div>
-            {member.suggestion ? <p className="rounded-xl bg-brass-soft px-3 py-2 text-[13px] text-brass-text">{member.suggestion}</p> : null}
+            {suggestion ? <p className="rounded-xl bg-brass-soft px-3 py-2 text-[13px] text-brass-text">{L(`اقتراح: ${suggestion}`, `Suggest: ${suggestion}`)}</p> : null}
             {quote ? (
               <>
                 <p className="text-[13px] text-muted">{L(`الفاتورة دي هتكسبه ${quote.earn.restaurant} نقطة`, `This bill earns ${quote.earn.restaurant} points`)}{quote.earn.network ? L(` + ${quote.earn.network} شبكة`, ` + ${quote.earn.network} network`) : ""}.</p>
                 <div className="grid gap-2 sm:grid-cols-2">
                   <Button variant="ghost" onClick={() => onAttach(base(member))} disabled={member.blocked}>{L("اربط من غير استبدال", "Attach, earn only")}</Button>
-                  <Button variant="brass" disabled={member.blocked || quote.burn.maxPoints <= 0 || (needsOtp(quote.burn.maxPoints) && !otp)}
+                  {quote.burn.maxPoints > 0 ? <Button variant="brass" disabled={member.blocked || (needsOtp(quote.burn.maxPoints) && !otp)}
                     onClick={() => onAttach({ ...base(member), burnPoints: quote.burn.maxPoints, burnValue: quote.burn.maxValue })}>
                     {L(`استبدل ${quote.burn.maxPoints} نقطة = ${money(quote.burn.maxValue)}`, `Redeem ${quote.burn.maxPoints} pts = ${money(quote.burn.maxValue)}`)}
-                  </Button>
+                  </Button> : <p className="self-center text-[12.5px] text-muted">{L("مفيش نقط كفاية للاستبدال لسه", "Not enough points to redeem yet")}</p>}
                 </div>
                 {quote.rewards.length ? (
                   <div className="grid gap-1.5">
@@ -165,7 +176,7 @@ export function LoyaltyDialog({ open, onClose, checkId, lines, due, channel, bra
                           onClick={() => def && onAttach({ ...base(member), burnPoints: 0, burnValue: rewardValue(def, due), rewardId: r.id, rewardName: r.name[lang] || r.name.ar })}
                           className={cn("flex min-h-11 items-center justify-between gap-2 rounded-xl border px-3 text-start text-[13.5px]", r.ok ? "border-line hover:bg-surface-2" : "border-line/60 text-faint")}>
                           <span className="flex items-center gap-2"><Gift className="size-4" />{r.name[lang] || r.name.ar}</span>
-                          <span className="text-[12.5px] text-muted">{r.cost} {L("نقطة", "pts")}{v ? ` · ${money(v)}` : ""}{def?.kind === "free_item" ? L(" · أضف الصنف وخصمه من المنيو", " · add the item from the menu") : ""}{r.reason ? ` · ${r.reason}` : ""}</span>
+                          <span className="text-[12.5px] text-muted">{r.cost} {L("نقطة", "pts")}{v ? ` · ${money(v)}` : ""}{def?.kind === "free_item" ? L(" · أضف الصنف وخصمه من المنيو", " · add the item from the menu") : ""}{r.reason ? ` · ${REWARD_WHY[r.reason] ? L(...REWARD_WHY[r.reason]) : r.reason}` : ""}</span>
                         </button>
                       );
                     })}

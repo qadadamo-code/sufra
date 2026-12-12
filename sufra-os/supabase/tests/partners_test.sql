@@ -102,7 +102,7 @@ reset role;
 do $$ begin
   if exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
              where n.nspname = 'public' and p.proname like 'partner_%' and p.prosecdef
-               and not coalesce(p.proconfig::text like '%search_path=""%', false)) then
+               and not coalesce('search_path=""' = any(p.proconfig), false)) then
     raise exception 'a partners definer function has a search_path';
   end if;
 end $$;

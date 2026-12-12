@@ -1,12 +1,13 @@
 /** Sponsored slots on the marketplace — always labelled «مُموَّل» / Sponsored (spec §6). */
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Megaphone } from "lucide-react";
 import { RestaurantCard } from "@/components/sufra/bits";
 import { bySlug, places, type Restaurant } from "@/lib/data";
 import { useLang } from "@/lib/i18n";
 import { load, save } from "@/lib/storage";
-import { cairoDate, pickSponsored, recordSeen, SPONSORED_LABEL, type SponsoredPlacement } from "@/lib/sponsored";
+import { cairoDate, pickSponsored, recordSeen, SPONSORED_LABEL, type SponsoredAd, type SponsoredPlacement } from "@/lib/sponsored";
 import { SPONSORED_ADS } from "@/lib/sponsored-config";
+import { loadSponsoredFeed, reportAdEvent } from "@/lib/sponsored-remote";
 
 const KEY = "sufra.sponsored.seen";
 const KNOWN = new Set(places.map((p) => p.slug));
@@ -14,13 +15,23 @@ const KNOWN = new Set(places.map((p) => p.slug));
 function useSponsored(placement: SponsoredPlacement, city: string, now: Date, filters: { area?: string | null; cuisine?: string | null; exclude?: string[] } = {}) {
   const date = cairoDate(now);
   const key = `${placement}|${city}|${filters.area ?? ""}|${filters.cuisine ?? ""}|${(filters.exclude ?? []).join(",")}|${date}`;
+  // static list first (instant, works offline); swapped for lg_public_sponsored when configured and reachable
+  const [ads, setAds] = useState<SponsoredAd[]>(SPONSORED_ADS);
+  useEffect(() => {
+    let alive = true;
+    loadSponsoredFeed().then((list) => alive && setAds(list), () => undefined);
+    return () => {
+      alive = false;
+    };
+  }, []);
   const picked = useMemo(() => {
     const st = load<{ date: string; seen: Record<string, number> } | null>(KEY, null);
-    return pickSponsored(SPONSORED_ADS, { placement, city, area: filters.area, cuisine: filters.cuisine, date }, { known: KNOWN, seen: st && st.date === date ? st.seen : {}, exclude: new Set(filters.exclude ?? []) });
-  }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
+    return pickSponsored(ads, { placement, city, area: filters.area, cuisine: filters.cuisine, date }, { known: KNOWN, seen: st && st.date === date ? st.seen : {}, exclude: new Set(filters.exclude ?? []) });
+  }, [key, ads]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!picked.length) return;
     save(KEY, recordSeen(load(KEY, null), date, picked.map((a) => a.id)));
+    for (const a of picked) reportAdEvent("impression", a);
   }, [picked, date]);
   return picked.map((a) => ({ ad: a, r: bySlug[a.slug] as Restaurant })).filter((x) => x.r);
 }
@@ -39,7 +50,7 @@ export function SponsoredRow({ city, now, area, cuisine, exclude, layout = "grid
     <div className="mb-6" aria-label={L("أماكن مُموَّلة", "Sponsored places")} role="region">
       <div className={layout === "list" ? "grid gap-3 xl:grid-cols-2" : "grid grid-cols-1 gap-x-5 gap-y-8 sm:grid-cols-2 xl:grid-cols-3"}>
         {items.map(({ ad, r }) => (
-          <div key={ad.id} className="relative">
+          <div key={ad.id} className="relative" onClickCapture={() => reportAdEvent("click", ad)}>
             <RestaurantCard r={r} now={now} layout={layout} />
             <SponsoredTag className="absolute start-3 top-3 z-10 shadow-sm" />
           </div>
@@ -57,7 +68,7 @@ export function SponsoredBanner({ city, now }: { city: string; now: Date }) {
   const { ad, r } = item;
   return (
     <section className="wrap gutter mt-14 sm:mt-20" aria-label={L("إعلان مُموَّل", "Sponsored")}>
-      <a href={`#/r/${r.slug}`} className="group flex flex-wrap items-center gap-4 rounded-3xl border bg-card p-4 transition-shadow hover:shadow-sf sm:p-5">
+      <a href={`#/r/${r.slug}`} onClick={() => reportAdEvent("click", ad)} className="group flex flex-wrap items-center gap-4 rounded-3xl border bg-card p-4 transition-shadow hover:shadow-sf sm:p-5">
         {r.cover ? <img src={r.cover} alt="" loading="lazy" className="size-20 shrink-0 rounded-2xl object-cover sm:size-24" /> : null}
         <div className="min-w-0 flex-1">
           <SponsoredTag />
@@ -84,7 +95,11 @@ export function SponsoredRail({ city, now }: { city: string; now: Date }) {
         </div>
       </div>
       <div className="mt-5 grid grid-cols-1 gap-x-5 gap-y-8 sm:grid-cols-2 lg:grid-cols-3">
-        {items.map(({ ad, r }) => <RestaurantCard key={ad.id} r={r} now={now} />)}
+        {items.map(({ ad, r }) => (
+          <div key={ad.id} onClickCapture={() => reportAdEvent("click", ad)}>
+            <RestaurantCard r={r} now={now} />
+          </div>
+        ))}
       </div>
     </section>
   );

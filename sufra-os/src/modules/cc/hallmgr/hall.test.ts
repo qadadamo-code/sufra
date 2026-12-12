@@ -101,6 +101,22 @@ describe("seating suggestions", () => {
     expect(top.waiterId).toBe("idle");
     expect(seatSuggestions(4, [], tables, S, { waiterId: "w1" })[0].waiterId).toBe("w1");
   });
+  it("seatPreferSection: the asked-for waiter's section wins, and pairs stay in one section", () => {
+    const on = { ...S, hall: { ...S.hall, seatPreferSection: true } };
+    const off = { ...S, hall: { ...S.hall, seatPreferSection: false } };
+    // B (w2, 4 seats) fits 4 perfectly; C (w1, 6 seats) is the asked-for waiter's table
+    const ts = [t("B", { seats: 4, waiterId: "w2" }), t("C", { seats: 6, x: 400, waiterId: "w1" })];
+    expect(seatSuggestions(4, [], ts, on, { waiterId: "w1" })[0].labels).toEqual(["C"]);
+    expect(seatSuggestions(4, [], ts, off, { waiterId: "w1" })[0].labels).toEqual(["B"]);
+    // two neighbouring pairs for 8: one inside w1's section, one across sections
+    const pairs = [t("P", { seats: 4, x: 0, waiterId: "w1" }), t("Q", { seats: 4, x: 100, waiterId: "w1" }), t("R", { seats: 4, x: 200, waiterId: "w2" })];
+    const top = seatSuggestions(8, [], pairs, on)[0];
+    expect(top.labels.sort()).toEqual(["P", "Q"]);
+    expect(top.reasons.some((r) => r.en === "Both tables in one section")).toBe(true);
+    const across = seatSuggestions(8, [], pairs, on).find((o) => o.labels.includes("R"))!;
+    const acrossOff = seatSuggestions(8, [], pairs, off).find((o) => o.labels.includes("R"))!;
+    expect(across.score).toBeLessThan(acrossOff.score);
+  });
 });
 
 describe("waitlist", () => {

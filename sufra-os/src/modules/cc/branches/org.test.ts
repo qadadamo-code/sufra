@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Branch, DiningTable, Zone } from "@/data/types";
 import type { BranchProfile } from "@/data/branchTypes";
 import { major } from "@/lib/money";
-import { buildOrgTree, canTransition, capacitySummary, cloneProfile, defaultProfile, hoursFor, isOpenAt, nextBranchCode, openMinutes, priceBreakdown, receiptLines, tableSeats, validateProfile } from "./org";
+import { buildOrgTree, canTransition, capacitySummary, branchCodeFor, cloneProfile, defaultProfile, hoursFor, inRamadan, isOpenAt, isRamadanDay, nextBranchCode, openMinutes, priceBreakdown, ramadanRange, receiptLines, tableSeats, validateProfile } from "./org";
 import { DEFAULT_SETTINGS, mergeSettings, settingsCount } from "./settings";
 import { addDays, haversineKm, localParts, roadKm } from "./geo";
 
@@ -57,6 +57,12 @@ describe("profile", () => {
   it("numbers branches filling gaps", () => {
     expect(nextBranchCode(["BR-01", "BR-03"])).toBe("BR-02");
     expect(nextBranchCode([], "ALX")).toBe("ALX-01");
+    // the prefix from the settings names new branches; the store number is kept when it is free
+    expect(branchCodeFor({ code: 4 }, ["BR-01"], "br")).toBe("BR-04");
+    expect(branchCodeFor({ code: 1 }, ["ALX-01"], "ALX")).toBe("ALX-02");
+    expect(branchCodeFor({}, ["BR-01", "ALX-01"], "ALX")).toBe("ALX-02");
+    expect(defaultProfile({ ...br("b7"), code: 7 }, mergeSettings({ org: { ...S.org, branchCodePrefix: "CAI" } }), []).code).toBe("CAI-07");
+    expect(cloneProfile(defaultProfile({ ...br("b7"), code: 7 }, S), "b8").code).toBeUndefined();
   });
   it("lifecycle: owner opens/closes, manager pauses, closed is final", () => {
     expect(canTransition("draft", "active", "owner")).toBe(true);
@@ -90,6 +96,31 @@ describe("hours", () => {
     expect(isOpenAt(p, cairo("2026-12-15", "13:00")).opensAt).toEqual({ day: "2026-12-18", time: "12:00" });
     expect(isOpenAt(p, cairo("2027-02-10", "20:00"))).toMatchObject({ open: true, source: "ramadan" });
     expect(openMinutes([{ open: "12:00", close: "01:00" }])).toBe(13 * 60);
+  });
+});
+
+describe("Ramadan by the Hijri calendar (ramadanAuto)", () => {
+  const p = prof({ hours: { 0: [], 1: [], 2: [], 3: [], 4: [], 5: [], 6: [] }, ramadan: { enabled: true, from: "", to: "", intervals: [{ open: "19:00", close: "03:00" }] } });
+  it("knows Ramadan 1447 and 1448 (Umm al-Qura)", () => {
+    expect(isRamadanDay("2026-02-18")).toBe(true);
+    expect(isRamadanDay("2026-02-17")).toBe(false);
+    expect(ramadanRange("2026-12-12")).toEqual({ from: "2027-02-08", to: "2027-03-08" });
+    expect(ramadanRange("2026-03-01")?.from).toBe("2026-02-18");
+  });
+  it("switches the hours only when auto is on and no range is typed", () => {
+    expect(hoursFor(p, "2027-02-10").source).toBe("weekly");
+    expect(hoursFor(p, "2027-02-10", true)).toMatchObject({ source: "ramadan", intervals: [{ open: "19:00", close: "03:00" }] });
+    expect(hoursFor(p, "2027-03-15", true).source).toBe("weekly");
+    expect(isOpenAt(p, cairo("2027-02-10", "20:00"), "Africa/Cairo", true)).toMatchObject({ open: true, source: "ramadan" });
+    // a typed range wins over the calendar
+    const typed = prof({ ...p, ramadan: { ...p.ramadan, from: "2027-02-20", to: "2027-02-25" } });
+    expect(hoursFor(typed, "2027-02-10", true).source).toBe("weekly");
+    expect(inRamadan(typed.ramadan, "2027-02-21", true)).toBe(true);
+    // switched off on the branch: never Ramadan
+    expect(inRamadan({ ...p.ramadan, enabled: false }, "2027-02-10", true)).toBe(false);
+  });
+  it("new branches get Ramadan hours on when the setting is on", () => {
+    expect(defaultProfile({ id: "b9", address: "", phone: "", etaBranchCode: "" } as never, DEFAULT_SETTINGS).ramadan.enabled).toBe(DEFAULT_SETTINGS.org.ramadanAuto);
   });
 });
 

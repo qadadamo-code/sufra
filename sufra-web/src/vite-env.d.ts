@@ -22,6 +22,9 @@ interface ImportMetaEnv {
   readonly VITE_OS_URL?: string;
   /** Optional: marketplace places that run Sufra OS, "web-slug:os-slug,…" (src/lib/partners.ts) */
   readonly VITE_SUFRA_PARTNERS?: string;
+  /** Optional: Supabase project URL + public anon key → sponsored slots read lg_public_sponsored (src/lib/sponsored-remote.ts) */
+  readonly VITE_SUPABASE_URL?: string;
+  readonly VITE_SUPABASE_ANON_KEY?: string;
 }
 interface ImportMeta {
   readonly env: ImportMetaEnv;

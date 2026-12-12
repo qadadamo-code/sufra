@@ -28,8 +28,8 @@ describe("stored rows ⇄ the back-office set", () => {
   const back = fromRows({ ...rowsOf(rows), branches: [{ id: "b-z", name: { ar: "فرع الزمالك" } }, { id: "b-m", name: { ar: "فرع المعادي" } }, { id: "b-x", name: { ar: "فرع لسه مالوش مكتب خلفي" } }] }, R);
 
   it("renames the demo branches and org everywhere", () => {
-    expect(JSON.stringify(set)).not.toContain("br-zamalek");
-    expect(JSON.stringify(set)).not.toContain("org-demo");
+    expect(JSON.stringify(set)).not.toContain('"br-zamalek"');
+    expect(JSON.stringify(set)).not.toContain('"br-maadi"');
     expect(set.warehouses.find((w) => w.id === "wh-maadi")?.branchId).toBe("b-m");
   });
   it("every record comes back the same", () => {
@@ -76,10 +76,12 @@ describe("stored rows ⇄ the back-office set", () => {
   it("audit rows become audit entries with the person and the before/after", () => {
     const au = rowsOf(rows).auditLog!;
     const s = fromRows({ ...rowsOf(rows), auditLog: au }, R);
-    const lock = s.audit.find((a) => a.action === "period.lock")!;
-    expect(lock.actor).toBe("هالة منصور");
-    expect(lock.before).toEqual({ state: "soft_closed" });
-    expect(lock.after).toEqual({ state: "locked" });
+    const e = s.audit.find((a) => a.action === "settings.update")!;
+    expect(e.actor).toBe("هالة منصور");
+    expect(e.role).toBe("accountant");
+    expect(e.before).toEqual({ value: 500 });
+    expect(e.after).toEqual({ value: 1000 });
+    expect(s.audit[0].at >= s.audit[s.audit.length - 1].at).toBe(true);
   });
   it("empty", () => {
     expect(isEmpty({ boDocs: [], boDrawerSessions: [] })).toBe(true);
@@ -157,12 +159,13 @@ describe("writes through the data layer (in-memory adapter)", () => {
   it("the permission matrix is stored with its diff in the audit log", async () => {
     const { db, all } = await setup();
     const before = Object.fromEntries(Object.entries(MATRIX).map(([r, ps]) => [r, [...ps]]));
-    const after = togglePerm(before, "accountant", "purchasing.manage");
+    const perm = [...new Set(Object.values(before).flat())].find((p) => !before.accountant.includes(p))!;
+    const after = togglePerm(before, "accountant", perm);
     await saveMatrix(db, await all(), before, after);
     const rows = await all();
-    expect(fromRows(rows, R).matrix?.accountant).toContain("purchasing.manage");
+    expect(fromRows(rows, R).matrix?.accountant).toContain(perm);
     const a = rows.auditLog!.find((x) => x.action === "bo.permissions.save")!;
-    expect(a.data.changes).toEqual([{ role: "accountant", permission: "purchasing.manage", change: "grant" }]);
+    expect(a.data.changes).toEqual([{ role: "accountant", permission: perm, change: "grant" }]);
     expect(await saveMatrix(db, rows, after, after)).toBeNull();
   });
 

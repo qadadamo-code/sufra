@@ -23,7 +23,7 @@ const M = "sufra-os/supabase/migrations/";
 const CHAIN = (table: string): Marker => ({ file: M + "0121_audit_chain.sql", marker: `('${table}'`, what: `${table} changes are hash-chained (tamper-evident)` });
 
 /** permissions that move money, people, settings or data out of the restaurant */
-export const SENSITIVE: Permission[] = [
+export const SENSITIVE = [
   "orders.void",
   "orders.discount",
   "orders.comp",
@@ -41,7 +41,7 @@ export const SENSITIVE: Permission[] = [
   "restaurant.billing",
   "platform.admin",
   "ads.buy",
-];
+] as const satisfies readonly Permission[];
 
 export const PERMISSION_ENFORCEMENT: Record<(typeof SENSITIVE)[number], Enforcement> = {
   "orders.void": {

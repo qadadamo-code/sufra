@@ -7,28 +7,27 @@ import { Section } from "@/modules/marketing/ui";
 import type { Period } from "@/data/backOfficeTypes";
 import { ExportButton } from "../../ui";
 import { useArea } from "../../useAccess";
-import { accountByCode, EGYPT_RESTAURANT_COA } from "../chart";
-import { backOffice } from "../data";
-import { periodNext, PostingError, readyToLock } from "../finance";
-import { PERIODS } from "../seed";
+import { useBo } from "../live";
+import { PostingError, readyToLock } from "../finance";
+import { movePeriod } from "../ops";
 import { vatDueDate } from "../vat";
 import { Grid, Kv, Money, OkBadge, pctTxt, Table } from "../ui";
 
-const accName = (c: string) => accountByCode(c)?.name.ar ?? c;
-
 export default function FinanceTab() {
-  const d = backOffice();
+  const { d, rows, db } = useBo();
   const { role } = useSession();
   const area = useArea();
   const { toast } = useToast();
   const [view, setView] = useState<"pnl" | "bs" | "cf" | "tb" | "coa">("pnl");
-  const [periods, setPeriods] = useState<Period[]>(PERIODS);
+  const accName = (c: string) => d.chart.find((a) => a.code === c)?.name.ar ?? c;
+  // the stored months, plus this month (open) until it has a row
+  const thisMonth = d.today.slice(0, 7);
+  const periods: Period[] = d.set.periods.some((x) => x.month === thisMonth && x.branchId === "all") ? d.set.periods : [...d.set.periods, { month: thisMonth, branchId: "all", state: "open" }];
   const p = d.pnl;
-  const move = (pr: Period, action: "soft_close" | "lock" | "unlock" | "reopen") => {
+  const move = async (pr: Period, action: "soft_close" | "lock" | "unlock" | "reopen") => {
     try {
       if (action === "lock" && !readyToLock(d.close)) throw new PostingError("قائمة الإقفال فيها بنود لازم تتقفل الأول");
-      const next = periodNext(pr, action, role ?? "", new Date().toISOString());
-      setPeriods((ps) => ps.map((x) => (x.month === pr.month ? next : x)));
+      const next = await movePeriod(db, rows, pr, action, role ?? "");
       toast({ tone: "success", title: `الشهر ${pr.month}: ${next.state}` });
     } catch (e) {
       toast({ tone: "error", title: (e as Error).message });
@@ -100,7 +99,7 @@ export default function FinanceTab() {
           </>
         )}
         {view === "coa" && (
-          <Table rows={EGYPT_RESTAURANT_COA} rowKey={(a) => a.code} cols={[
+          <Table rows={d.chart} rowKey={(a) => a.code} cols={[
             { key: "c", head: "الكود", cell: (a) => <span className={a.postable ? "num" : "num font-bold"}>{a.code}</span> },
             { key: "n", head: "الحساب", cell: (a) => <span className={a.postable ? "" : "font-bold"} style={{ paddingInlineStart: (a.code.length - 1) * 8 }}>{a.name.ar}</span> },
             { key: "e", head: "English", cell: (a) => <span className="text-muted">{a.name.en}</span> },
@@ -113,7 +112,7 @@ export default function FinanceTab() {
       <Grid>
         <Section icon={<Scale />} title="الموازنة مقابل الفعلي" subtitle="الشهر الحالي — الأحمر تجاوز أكثر من 10%">
           <Table rows={d.budget} rowKey={(r) => `${r.branchId}-${r.account}`} cols={[
-            { key: "b", head: "الفرع", cell: (r) => (r.branchId === "br-zamalek" ? "الزمالك" : "المعادي") },
+            { key: "b", head: "الفرع", cell: (r) => d.bn(r.branchId) },
             { key: "a", head: "البند", cell: (r) => accName(r.account) },
             { key: "bu", head: "الموازنة", num: true, cell: (r) => <Money pt={r.budget} /> },
             { key: "ac", head: "الفعلي", num: true, cell: (r) => <Money pt={r.actual} /> },
@@ -163,8 +162,8 @@ export default function FinanceTab() {
           </ul>
           <div className="grid content-start gap-2">
             {periods.map((pr) => (
-              <div key={pr.month} className="flex flex-wrap items-center gap-2 rounded-2xl border border-line p-3">
-                <span className="num font-bold">{pr.month}</span>
+              <div key={`${pr.month}-${pr.branchId}`} className="flex flex-wrap items-center gap-2 rounded-2xl border border-line p-3">
+                <span className="num font-bold">{pr.month}</span>{pr.branchId !== "all" && <span className="text-[12.5px] text-muted">{d.bn(pr.branchId)}</span>}
                 <Badge tone={pr.state === "locked" ? "danger" : pr.state === "soft_closed" ? "warn" : "ok"} size="sm" icon={pr.state === "locked" ? <Lock className="size-3" /> : undefined}>{{ open: "مفتوح", soft_closed: "إقفال مبدئي", locked: "مقفول" }[pr.state]}</Badge>
                 <span className="flex-1" />
                 {area.edit && pr.state === "open" && <Button size="sm" variant="secondary" onClick={() => move(pr, "soft_close")}>إقفال مبدئي</Button>}

@@ -4,12 +4,12 @@ import { AlertTriangle, Banknote, BrainCircuit, HandCoins, Percent, ShieldCheck,
 import { Badge, Segmented, StatTile } from "@/ui";
 import { Section } from "@/modules/marketing/ui";
 import type { Severity } from "@/data/backOfficeTypes";
-import { backOffice } from "../data";
+import { useBo } from "../live";
 import { fmtEgp } from "../money";
 import { Grid, pctTxt, SEV_LABEL, SEV_TONE } from "../ui";
 
 export default function OverviewTab() {
-  const d = backOffice();
+  const { d } = useBo();
   const [sev, setSev] = useState<Severity | "all">("all");
   const shown = d.alerts.filter((a) => sev === "all" || a.severity === sev);
   const short = d.cashiers.reduce((a, c) => a + Math.min(0, c.totalDiff), 0);
@@ -49,7 +49,7 @@ export default function OverviewTab() {
         <Section title="الفروع (آخر 30 يوم)">
           {Object.entries(d.pnlByBranch).map(([b, p]) => (
             <div key={b} className="flex items-center justify-between border-b border-line/60 py-2 text-[13.5px] last:border-0">
-              <span className="font-semibold">{b === "br-zamalek" ? "الزمالك" : "المعادي"}</span>
+              <span className="font-semibold">{d.bn(b)}</span>
               <span className="num">{fmtEgp(p.netSales)}</span>
               <Badge tone={p.foodCostPct > 33 ? "warn" : "ok"} size="sm">{pctTxt(p.foodCostPct)} أكل</Badge>
               <span className="num text-muted">{pctTxt(p.netMarginPct)} ربح</span>

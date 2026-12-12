@@ -122,7 +122,7 @@ function Hall() {
 
   const totalSeats = tables.reduce((a, t) => a + t.seats, 0);
   const prof = profileOf(branchId)?.data;
-  const openHours = prof ? Math.max(1, openMinutes(hoursFor(prof, today).intervals) / 60) : 12;
+  const openHours = prof ? Math.max(1, openMinutes(hoursFor(prof, today, state.settings.org.ramadanAuto).intervals) / 60) : 12;
   const kpi = hallKpis(
     f.paidToday.filter((c) => c.closedAt).map((c) => ({ tableId: c.tableIds[0] ?? "", waiterId: byId.get(c.tableIds[0] ?? "")?.waiterId ?? null, seats: byId.get(c.tableIds[0] ?? "")?.seats ?? 0, party: c.guests, seatedAt: Date.parse(c.openedAt), leftAt: Date.parse(c.closedAt!), total: c.total })),
     totalSeats,
@@ -205,7 +205,7 @@ function Hall() {
         </>
       ) : null}
 
-      {view === "waitlist" ? <Waitlist tables={tables} branchId={branchId} canEdit={canEdit} onSeat={async (opt, entryId, entry) => {
+      {view === "waitlist" ? <Waitlist tables={tables} branchId={branchId} canEdit={canEdit} staff={waiters.map((m) => ({ id: m.id, name: m.name }))} onSeat={async (opt, entryId, entry) => {
         for (const id of opt.tableIds) await setState(byId.get(id)!, "seated", true);
         await patchDoc(db, entryId, { status: "seated", data: { ...entry, status: "seated", tableIds: opt.tableIds } }, "hall.waitlist.seat");
         toast({ title: `${entry.name} على ${opt.labels.join(" + ")}`, tone: "success" });
@@ -329,12 +329,12 @@ function TableSheet({ t, role, joined, picked, onPick, onClose, onState, onSplit
   );
 }
 
-function Waitlist({ tables, branchId, canEdit, onSeat }: { tables: HallTable[]; branchId: string; canEdit: boolean; onSeat: (o: SeatOption, entryId: string, e: WaitlistEntry) => Promise<void> }) {
+function Waitlist({ tables, branchId, canEdit, staff, onSeat }: { tables: HallTable[]; branchId: string; canEdit: boolean; staff: { id: string; name: string }[]; onSeat: (o: SeatOption, entryId: string, e: WaitlistEntry) => Promise<void> }) {
   const { state, db, loc, name } = useBranches();
   const { toast } = useToast();
   const s = state.settings;
   const now = Date.now();
-  const [draft, setDraft] = useState<{ name: string; phone: string; party: number; prefs: TableTag[] } | null>(null);
+  const [draft, setDraft] = useState<{ name: string; phone: string; party: number; prefs: TableTag[]; waiterId: string | null } | null>(null);
   const [seating, setSeating] = useState<string | null>(null);
   const rows = state.waitlist.filter((w) => w.branchId === branchId && (w.data.status === "waiting" || w.data.status === "notified"));
   const active = rows.map((r) => r.data);
@@ -355,7 +355,7 @@ function Waitlist({ tables, branchId, canEdit, onSeat }: { tables: HallTable[]; 
 
   return (
     <div className="grid gap-5 lg:grid-cols-[1fr_22rem]">
-      <Panel title="قائمة الانتظار" subtitle={`مهلة ${s.hall.waitlistHoldMin} دقايق بعد الإبلاغ`} icon={<ListOrdered />} action={canEdit ? <Button size="sm" icon={<UserPlus />} onClick={() => setDraft({ name: "", phone: "", party: 2, prefs: [] })}>ضيف جديد</Button> : null}>
+      <Panel title="قائمة الانتظار" subtitle={`مهلة ${s.hall.waitlistHoldMin} دقايق بعد الإبلاغ`} icon={<ListOrdered />} action={canEdit ? <Button size="sm" icon={<UserPlus />} onClick={() => setDraft({ name: "", phone: "", party: 2, prefs: [], waiterId: null })}>ضيف جديد</Button> : null}>
         {rows.length ? (
           <ol className="grid gap-2">
             {rows.map((r, i) => {
@@ -365,7 +365,7 @@ function Waitlist({ tables, branchId, canEdit, onSeat }: { tables: HallTable[]; 
               const msg = loc(readyMessage(e, name(branchId), s.hall.waitlistHoldMin));
               // auto-seat: the best table is offered for every waiting party without asking
               const auto = s.hall.autoSeat && e.status !== "seated" && seating !== r.id;
-              const opts = seating === r.id || auto ? seatSuggestions(e.party, e.prefs, tables, s, { limit: auto ? 1 : 5 }) : [];
+              const opts = seating === r.id || auto ? seatSuggestions(e.party, e.prefs, tables, s, { limit: auto ? 1 : 5, waiterId: e.waiterId ?? null }) : [];
               return (
                 <li key={r.id} className={`rounded-xl border p-3 ${late ? "border-danger" : "border-line"}`}>
                   <div className="flex flex-wrap items-center gap-2">
@@ -421,6 +421,7 @@ function Waitlist({ tables, branchId, canEdit, onSeat }: { tables: HallTable[]; 
             <Input label="الاسم" value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} />
             <Input label="الموبايل" dir="ltr" inputMode="tel" value={draft.phone} onChange={(e) => setDraft({ ...draft, phone: e.target.value })} />
             <Input label="عدد الأفراد" type="number" min={1} className="num" value={String(draft.party)} onChange={(e) => setDraft({ ...draft, party: Math.max(1, Number(e.target.value || 1)) })} />
+            {staff.length ? <Select label="ويتر معيّن" value={draft.waiterId ?? ""} hint={s.hall.seatPreferSection ? "القعاد بيفضّل قسمه" : "الويتر بيروح للترابيزة اللي تناسب"} onChange={(e) => setDraft({ ...draft, waiterId: e.target.value || null })} options={[{ value: "", label: "أي ويتر" }, ...staff.map((w) => ({ value: w.id, label: w.name }))]} /> : null}
             <fieldset className="grid gap-1">
               <legend className="text-[13px] font-semibold">طلبات الضيف</legend>
               {TAGS.map((t) => <Switch key={t.id} label={t.ar} checked={draft.prefs.includes(t.id)} onChange={(v) => setDraft({ ...draft, prefs: v ? [...draft.prefs, t.id] : draft.prefs.filter((x) => x !== t.id) })} />)}

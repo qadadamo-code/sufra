@@ -91,6 +91,8 @@ export type OrderType = "dineIn" | "takeaway" | "delivery";
 
 export interface BranchProfile {
   branchId: string;
+  /** internal branch code (settings.org.branchCodePrefix + number, e.g. BR-03) */
+  code?: string;
   brandId: string | null;
   status: BranchStatus;
   city: string;
@@ -413,6 +415,8 @@ export interface WaitlistEntry {
   channel: "sms" | "whatsapp" | "none";
   tableIds: string[];
   note: string;
+  /** the waiter the guest asked for (a regular's waiter): seating prefers his section when «seatPreferSection» is on */
+  waiterId?: string | null;
 }
 
 /* ───────────── settings (one doc per restaurant, kind "settings") ───────────── */

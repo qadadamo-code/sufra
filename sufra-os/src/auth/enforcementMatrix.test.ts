@@ -15,7 +15,7 @@ const found = (m: Marker) => (typeof m.marker === "string" ? read(m.file).includ
 
 describe("permission enforcement matrix", () => {
   it("lists every sensitive permission, and only real ones", () => {
-    for (const p of SENSITIVE) expect(PERMISSIONS).toContain(p);
+    for (const p of SENSITIVE) expect(PERMISSIONS as readonly string[]).toContain(p);
     expect(Object.keys(PERMISSION_ENFORCEMENT).sort()).toEqual([...SENSITIVE].sort());
   });
 

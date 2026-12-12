@@ -4,28 +4,30 @@ import { PackageCheck, Snowflake, Thermometer, TimerReset, TrendingUp, Warehouse
 import { Badge, Segmented } from "@/ui";
 import { Section } from "@/modules/marketing/ui";
 import { ExportButton } from "../../ui";
-import { backOffice } from "../data";
-import { BATCHES, ITEMS, PURCHASE_ORDERS, WAREHOUSES } from "../seed";
+import { useBo } from "../live";
 import { bestUnit, expiryState, fefoSort, receiveAgainstPo, TEMP_RANGE } from "../stores";
 import { Grid, Money, Table } from "../ui";
 
-const itemName = (id: string) => ITEMS.find((i) => i.id === id)?.name.ar ?? id;
-const whName = (id: string) => WAREHOUSES.find((w) => w.id === id)?.name ?? id;
 const NEED = { out: ["نفد", "danger"], below_rop: ["تحت حد الطلب", "warn"], below_par: ["أقل من الحد", "info"], ok: ["كويس", "ok"], over: ["زيادة", "neutral"] } as const;
 
 export default function StoresTab() {
-  const d = backOffice();
+  const { d } = useBo();
   const [method, setMethod] = useState<"wac" | "fifo">("wac");
-  const [wh, setWh] = useState("wh-zamalek");
+  const itemName = (id: string) => d.set.items.find((i) => i.id === id)?.name.ar ?? id;
+  const whName = d.wn;
+  const [pick, setWh] = useState<string | null>(null);
+  const wh = pick ?? d.home;
   const rows = d.stock.filter((s) => s.warehouseId === wh);
-  const po = PURCHASE_ORDERS[0];
-  const grn = receiveAgainstPo(po, [{ itemId: "it-chicken", qty: 19500, unitPrice: 16 }, { itemId: "it-tomato", qty: 15000, unitPrice: 2.1 }, { itemId: "it-onion", qty: 20000, unitPrice: 1.5 }], { qtyTolerancePct: 5, priceTolerancePct: 3 });
+  // the receiving check on the first open purchase order, with the store man's counted lines (first line a little short,
+  // the second short and dearer) so the screen shows what the check catches
+  const po = d.set.purchaseOrders.find((x) => x.state === "sent" || x.state === "partial") ?? null;
+  const grn = po ? receiveAgainstPo(po, po.lines.map((l, i) => (i === 0 ? { ...l, qty: Math.round(l.qty * 0.975) } : i === 1 ? { ...l, qty: Math.round(l.qty * 0.75), unitPrice: l.unitPrice * 1.05 } : l)), { qtyTolerancePct: d.S<number>("stk.poQtyTolerancePct"), priceTolerancePct: d.S<number>("stk.poPriceTolerancePct") }) : null;
   const total = rows.reduce((a, r) => a + r[method].value, 0);
   return (
     <div className="grid gap-5">
       <Section icon={<Warehouse />} title="رصيد وقيمة المخزون" subtitle={`طريقة التقييم إعداد على مستوى الشركة — الإجمالي ${(total / 100).toLocaleString("en-US")} ج`}
         action={<div className="flex flex-wrap gap-2">
-          <Segmented size="sm" label="المخزن" value={wh} onChange={setWh} options={[{ value: "wh-zamalek", label: "الزمالك" }, { value: "wh-maadi", label: "المعادي" }]} />
+          <Segmented size="sm" label="المخزن" value={wh} onChange={setWh} options={d.stores.map((id) => ({ value: id, label: d.wn(id) }))} />
           <Segmented size="sm" label="التقييم" value={method} onChange={setMethod} options={[{ value: "wac", label: "متوسط مرجح" }, { value: "fifo", label: "الوارد أولاً" }]} />
           <ExportButton size="sm" file={`مخزون-${wh}`} head={["الصنف", "الرصيد", "الوحدة", "القيمة", "الحالة"]} rows={() => rows.map((r) => { const u = bestUnit(r.item, r.qty); return [r.item.name.ar, u.qty, u.unit, r[method].value / 100, NEED[r.need.state][0]]; })} />
         </div>}>
@@ -40,14 +42,14 @@ export default function StoresTab() {
 
       <Grid>
         <Section icon={<TimerReset />} title="الدفعات والصلاحية (FEFO)" subtitle="الأقرب انتهاءً يتسحب الأول؛ المنتهي يروح للهالك">
-          <Table rows={fefoSort(BATCHES.filter((b) => b.qty > 0))} rowKey={(b) => b.id} cols={[
+          <Table rows={fefoSort(d.set.batches.filter((b) => b.qty > 0))} rowKey={(b) => b.id} cols={[
             { key: "i", head: "الصنف", cell: (b) => itemName(b.itemId) },
             { key: "w", head: "المخزن", cell: (b) => <span className="text-muted">{whName(b.warehouseId)}</span> },
             { key: "l", head: "الدفعة", cell: (b) => <span className="num">{b.lot}</span> },
-            { key: "e", head: "الصلاحية", cell: (b) => { const s = expiryState(b, d.today, 3); return <span className="flex items-center gap-1.5"><span className="num">{b.expiresAt ?? "—"}</span><Badge size="sm" tone={s === "expired" ? "danger" : s === "near" ? "warn" : "ok"}>{{ expired: "منتهي", near: "قريب", ok: "سليم", none: "—" }[s]}</Badge></span>; } },
+            { key: "e", head: "الصلاحية", cell: (b) => { const s = expiryState(b, d.today, d.S<number>("stk.nearExpiryDays")); return <span className="flex items-center gap-1.5"><span className="num">{b.expiresAt ?? "—"}</span><Badge size="sm" tone={s === "expired" ? "danger" : s === "near" ? "warn" : "ok"}>{{ expired: "منتهي", near: "قريب", ok: "سليم", none: "—" }[s]}</Badge></span>; } },
           ]} />
         </Section>
-        <Section icon={<PackageCheck />} title={`استلام على أمر الشراء ${po.id}`} subtitle="سماحية الكمية 5% والسعر 3% — الزيادة في السعر توقف الاستلام لحد موافقة المدير. نفس الفحص لاستلام سوق سُفرة (GRN).">
+        {po && grn ? <Section icon={<PackageCheck />} title={`استلام على أمر الشراء ${po.id}`} subtitle={`سماحية الكمية ${d.S<number>("stk.poQtyTolerancePct")}% والسعر ${d.S<number>("stk.poPriceTolerancePct")}% — الزيادة في السعر توقف الاستلام لحد موافقة المدير. نفس الفحص لاستلام سوق سُفرة (GRN).`}>
           <Table rows={grn.lines} rowKey={(l) => l.itemId} cols={[
             { key: "i", head: "الصنف", cell: (l) => itemName(l.itemId) },
             { key: "o", head: "المطلوب", num: true, cell: (l) => <span className="num">{l.ordered / 1000} كجم</span> },
@@ -56,7 +58,7 @@ export default function StoresTab() {
             { key: "p", head: "السعر", cell: (l) => <Badge size="sm" tone={l.priceStatus === "up" ? "danger" : "ok"}>{l.priceStatus === "ok" ? "مطابق" : `${l.priceDiffPct > 0 ? "+" : ""}${l.priceDiffPct.toFixed(1)}%`}</Badge> },
           ]} />
           <p className="mt-2 text-[13px]">حالة الأمر: <Badge size="sm" tone={grn.blocked ? "danger" : "ok"}>{grn.blocked ? "موقوف — محتاج موافقة" : grn.poState}</Badge></p>
-        </Section>
+        </Section> : <Section icon={<PackageCheck />} title="استلام على أمر شراء"><p className="text-[13px] text-muted">مفيش أوامر شراء مفتوحة</p></Section>}
       </Grid>
 
       <Grid>

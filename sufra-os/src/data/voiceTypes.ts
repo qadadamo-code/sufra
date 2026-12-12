@@ -35,6 +35,8 @@ export interface VoiceSettings {
     confirmBy: "voice_or_tap" | "tap_only";
     storeAudio: boolean;
     storeTranscripts: boolean;
+    /** guests' (anonymous) session transcripts — off unless the restaurant turns it on; counts are always logged */
+    guestTranscripts: boolean;
     transcriptRetentionDays: number;
     silenceTimeoutMs: number;
     maxListenSec: number;
@@ -56,6 +58,8 @@ export interface VoiceSettings {
     alertChime: boolean;
     notesEnabled: boolean;
     notesKeepAudio: boolean;
+    /** kept note audio is deleted after this many days (private bucket voice-notes) */
+    notesAudioRetentionDays: number;
     notesMaxSec: number;
     aliases: { say: string; itemId: string }[];
   };

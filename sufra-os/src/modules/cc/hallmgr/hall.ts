@@ -205,11 +205,20 @@ export function seatSuggestions(party: number, prefs: TableTag[], tables: HallTa
     const covers = waiterId ? (all.get(waiterId)?.covers ?? 0) : cap / 2;
     let load = Math.max(0, Math.round(20 * (1 - covers / cap)));
     if (waiterId && covers + party > cap) load = 0;
-    if (opts.waiterId && ts.every((t) => t.waiterId === opts.waiterId)) {
+    // «القعاد في قسم نفس الويتر»: the requested waiter's own tables win, and a joined pair stays inside one section;
+    // switched off, the requested waiter simply follows the guest to whatever table fits best
+    let section = 0;
+    const oneSection = ts.every((t) => t.waiterId === ts[0].waiterId);
+    if (s.hall.seatPreferSection && ts.length > 1) {
+      if (oneSection) reasons.push({ ar: "الترابيزتين في قسم واحد", en: "Both tables in one section" });
+      else section -= 12;
+    }
+    if (opts.waiterId && s.hall.seatPreferSection && ts.every((t) => t.waiterId === opts.waiterId)) {
       load = 20;
+      section += 25;
       reasons.push({ ar: "في قسم الويتر المطلوب", en: "In the requested waiter's section" });
     } else if (load >= 15) reasons.push({ ar: "الويتر عنده شغل أقل", en: "Waiter has a lighter load" });
-    out.push({ tableIds: ts.map((t) => t.id), labels: ts.map((t) => t.label), seats, waiterId, score: fit + pref + load + 10, reasons });
+    out.push({ tableIds: ts.map((t) => t.id), labels: ts.map((t) => t.label), seats, waiterId, score: fit + pref + load + section + 10, reasons });
   }
   return out.sort((a, b) => b.score - a.score || a.seats - b.seats).slice(0, opts.limit ?? 5);
 }

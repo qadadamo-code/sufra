@@ -92,10 +92,11 @@ const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
 export const validInterval = (iv: Interval) => HHMM.test(iv.open) && HHMM.test(iv.close) && iv.open !== iv.close;
 
 /** a fresh profile for a branch, from the organisation defaults */
-export function defaultProfile(b: Pick<Branch, "id" | "address" | "phone" | "etaBranchCode">, s: BranchesSettings): BranchProfile {
+export function defaultProfile(b: Pick<Branch, "id" | "address" | "phone" | "etaBranchCode"> & { code?: number | null }, s: BranchesSettings, existingCodes: string[] = []): BranchProfile {
   const day: Interval[] = [{ open: "12:00", close: "01:00" }];
   return {
     branchId: b.id,
+    code: branchCodeFor(b, existingCodes, s.org.branchCodePrefix),
     brandId: null,
     status: "draft",
     city: "",
@@ -116,7 +117,7 @@ export function defaultProfile(b: Pick<Branch, "id" | "address" | "phone" | "eta
     receiptFooter: [],
     hours: { 0: day, 1: day, 2: day, 3: day, 4: day, 5: day, 6: day },
     specialDays: [],
-    ramadan: { enabled: false, from: "", to: "", intervals: [{ open: "19:00", close: "03:00" }] },
+    ramadan: { enabled: s.org.ramadanAuto, from: "", to: "", intervals: [{ open: "19:00", close: "03:00" }] },
     seats: 0,
     managerId: null,
     openedOn: null,
@@ -125,9 +126,18 @@ export function defaultProfile(b: Pick<Branch, "id" | "address" | "phone" | "eta
 
 /** copy a branch's setup for a new branch: hours, money and receipt lines — never its identity (tax ids, geo, phone) */
 export function cloneProfile(src: BranchProfile, branchId: string): BranchProfile {
-  return { ...structuredClone(src), branchId, status: "draft", geo: null, phone: "", whatsapp: "", email: "", taxRegNo: "", commercialRegNo: "", etaBranchCode: "", managerId: null, openedOn: null, specialDays: [] };
+  return { ...structuredClone(src), branchId, code: undefined, status: "draft", geo: null, phone: "", whatsapp: "", email: "", taxRegNo: "", commercialRegNo: "", etaBranchCode: "", managerId: null, openedOn: null, specialDays: [] };
 }
 
+/** the code of a new branch: its store number under the prefix when it has one and that code is free, else the next free code */
+export function branchCodeFor(b: { code?: number | null }, existing: string[], prefix = "BR"): string {
+  const p = (prefix || "BR").trim().toUpperCase();
+  if (b.code != null && b.code > 0) {
+    const c = `${p}-${String(b.code).padStart(2, "0")}`;
+    if (!existing.includes(c)) return c;
+  }
+  return nextBranchCode(existing.filter((c) => c.startsWith(`${p}-`)), p);
+}
 /** next free branch code: BR-01, BR-02 … (fills the first gap) */
 export function nextBranchCode(existing: string[], prefix = "BR"): string {
   const used = new Set(existing.map((c) => Number(/(\d+)$/.exec(c)?.[1] ?? 0)));
@@ -150,11 +160,44 @@ export const nextStatuses = (from: BranchStatus) => FLOW[from];
 /* ───────────── hours ───────────── */
 
 export type HoursSource = "special" | "ramadan" | "weekly";
+
+let hijriFmt: Intl.DateTimeFormat | null | undefined;
+/** the Umm al-Qura Hijri month (1–12) of a calendar day, or null when the runtime has no Islamic calendar */
+export function hijriMonth(day: string): number | null {
+  try {
+    hijriFmt ??= new Intl.DateTimeFormat("en-u-ca-islamic-umalqura", { timeZone: "UTC", month: "numeric" });
+    const m = Number(hijriFmt.formatToParts(new Date(`${day}T12:00:00Z`)).find((x) => x.type === "month")?.value);
+    return Number.isFinite(m) && m >= 1 && m <= 12 ? m : null;
+  } catch {
+    hijriFmt = null;
+    return null;
+  }
+}
+/** is this calendar day in Ramadan (Hijri month 9, Umm al-Qura)? */
+export const isRamadanDay = (day: string) => hijriMonth(day) === 9;
+/** the Ramadan that contains `day`, or the next one (within ~13 months): first and last calendar day */
+export function ramadanRange(day: string): { from: string; to: string } | null {
+  let d = day;
+  if (hijriMonth(d) === null) return null;
+  for (let i = 0; i < 400 && !isRamadanDay(d); i++) d = addDays(d, 1);
+  if (!isRamadanDay(d)) return null;
+  let from = d;
+  while (isRamadanDay(addDays(from, -1))) from = addDays(from, -1);
+  let to = d;
+  while (isRamadanDay(addDays(to, 1))) to = addDays(to, 1);
+  return { from, to };
+}
+/** is this day inside the branch's Ramadan hours? the typed range, or (with «مواعيد رمضان تلقائي» and no range) the Hijri calendar */
+export function inRamadan(r: BranchProfile["ramadan"], day: string, auto = false): boolean {
+  if (!r.enabled) return false;
+  if (r.from && r.to) return day >= r.from && day <= r.to;
+  return auto && isRamadanDay(day);
+}
 /** the windows of a calendar day: a special day wins, then Ramadan, then the weekday */
-export function hoursFor(p: Pick<BranchProfile, "hours" | "specialDays" | "ramadan">, day: string): { intervals: Interval[]; source: HoursSource; label: string } {
+export function hoursFor(p: Pick<BranchProfile, "hours" | "specialDays" | "ramadan">, day: string, ramadanAuto = false): { intervals: Interval[]; source: HoursSource; label: string } {
   const sp = p.specialDays.find((d) => d.date === day);
   if (sp) return { intervals: sp.closed ? [] : sp.intervals, source: "special", label: sp.label };
-  if (p.ramadan.enabled && p.ramadan.from && day >= p.ramadan.from && day <= p.ramadan.to) return { intervals: p.ramadan.intervals, source: "ramadan", label: "رمضان" };
+  if (inRamadan(p.ramadan, day, ramadanAuto)) return { intervals: p.ramadan.intervals, source: "ramadan", label: "رمضان" };
   const wd = new Date(`${day}T12:00:00Z`).getUTCDay();
   return { intervals: p.hours[wd] ?? [], source: "weekly", label: "" };
 }
@@ -171,15 +214,15 @@ export interface OpenState {
  * Is the branch open at this instant (Africa/Cairo)? A window that closes after midnight belongs to the day it opened,
  * so 01:30 on Saturday is inside Friday's 12:00–02:00.
  */
-export function isOpenAt(p: Pick<BranchProfile, "hours" | "specialDays" | "ramadan">, at: Date | number, tz = "Africa/Cairo"): OpenState {
+export function isOpenAt(p: Pick<BranchProfile, "hours" | "specialDays" | "ramadan">, at: Date | number, tz = "Africa/Cairo", ramadanAuto = false): OpenState {
   const { day, minutes } = localParts(at, tz);
-  const today = hoursFor(p, day);
+  const today = hoursFor(p, day, ramadanAuto);
   for (const iv of today.intervals) {
     const o = hm(iv.open);
     const c = hm(iv.close);
     if (c > o ? minutes >= o && minutes < c : minutes >= o) return { open: true, closesAt: iv.close, opensAt: null, source: today.source };
   }
-  const y = hoursFor(p, addDays(day, -1));
+  const y = hoursFor(p, addDays(day, -1), ramadanAuto);
   for (const iv of y.intervals) {
     const o = hm(iv.open);
     const c = hm(iv.close);
@@ -187,7 +230,7 @@ export function isOpenAt(p: Pick<BranchProfile, "hours" | "specialDays" | "ramad
   }
   for (let i = 0; i < 8; i++) {
     const d = addDays(day, i);
-    const h = hoursFor(p, d);
+    const h = hoursFor(p, d, ramadanAuto);
     const next = h.intervals.map((iv) => hm(iv.open)).filter((o) => i > 0 || o > minutes).sort((a, b) => a - b)[0];
     if (next !== undefined) return { open: false, closesAt: null, opensAt: { day: d, time: fmtHm(next) }, source: today.source };
   }

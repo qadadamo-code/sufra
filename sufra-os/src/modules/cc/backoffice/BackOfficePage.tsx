@@ -8,7 +8,7 @@ import { PageHeader } from "@/shell/PageHeader";
 import { RouteTabs } from "@/modules/marketing/ui";
 import { Card, Spinner } from "@/ui";
 import { AreaGate, useTabs } from "../useAccess";
-import { backOffice } from "./data";
+import { BoProvider, useBo } from "./live";
 
 const Overview = lazy(() => import("./tabs/OverviewTab"));
 const Finance = lazy(() => import("./tabs/FinanceTab"));
@@ -31,13 +31,22 @@ const TABS: { to: string; path: string; label: string; icon: ReactNode; area: st
 ];
 
 export default function BackOfficePage() {
-  const { can } = useSession();
-  const { tabs, first } = useTabs(TABS.filter((t) => can(t.perm)));
-  const alerts = backOffice().alerts;
-  const crit = alerts.filter((a) => a.severity === "critical").length;
   return (
     <div className="grid gap-5">
       <PageHeader icon={<Building2 />} title="المكتب الخلفي" subtitle="كل اللي ورا الكاونتر: المالية، الصندوق، العهدة، المخازن، معادلات التكلفة، الطباعة ولوحة التحكم" />
+      <BoProvider>
+        <Screens />
+      </BoProvider>
+    </div>
+  );
+}
+
+function Screens() {
+  const { can } = useSession();
+  const { tabs, first } = useTabs(TABS.filter((t) => can(t.perm)));
+  const crit = useBo().d.alerts.filter((a) => a.severity === "critical").length;
+  return (
+    <>
       <RouteTabs label="المكتب الخلفي" items={tabs.map((t) => ({ to: t.to, label: t.label, icon: t.icon, end: t.end, count: t.area === "bo.overview" ? crit || null : null }))} />
       <Suspense fallback={<Card className="grid place-items-center p-10"><Spinner /></Card>}>
         <Routes>
@@ -47,6 +56,6 @@ export default function BackOfficePage() {
           <Route path="*" element={<Navigate to={first ?? "/backoffice"} replace />} />
         </Routes>
       </Suspense>
-    </div>
+    </>
   );
 }

@@ -1,30 +1,51 @@
 /** الصندوق والنقدية: the blind count by denominations, over/short per cashier, drawers, safe, deposits and petty cash. */
 import { useMemo, useState } from "react";
 import { Banknote, Calculator, Landmark, PiggyBank, UserRound, Vault } from "lucide-react";
-import { Badge, Button, Input } from "@/ui";
+import { Badge, Button, EmptyState, Input, useToast } from "@/ui";
 import { Section } from "@/modules/marketing/ui";
 import type { DenomCount, Denomination } from "@/data/backOfficeTypes";
 import { ExportButton } from "../../ui";
 import { blindView, breakdown, closeCount, countTotal, DENOM_LABEL, DENOMINATIONS, dropDue, xz } from "../cash";
-import { backOffice } from "../data";
-import { CASHIER_NAMES, DEPOSITS, DRAWERS, PETTY } from "../seed";
+import { useBo } from "../live";
+import { submitCount } from "../ops";
 import { Grid, Kv, Money, Table } from "../ui";
 
 export default function CashTab() {
-  const d = backOffice();
-  const open = DRAWERS.find((s) => s.state === "open")!;
+  const { d, rows, db } = useBo();
+  const { toast } = useToast();
+  const { drawers: DRAWERS, cashierNames: CASHIER_NAMES, deposits: DEPOSITS, petty: PETTY } = d.set;
+  // the open drawer being counted (the one counted on this screen stays shown until «جديد»)
+  const [doneId, setDoneId] = useState<string | null>(null);
+  const open = DRAWERS.find((s) => s.id === doneId) ?? DRAWERS.find((s) => s.state === "open" || s.state === "counting") ?? null;
   const [count, setCount] = useState<DenomCount>({});
-  const [submitted, setSubmitted] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [recounted, setRecounted] = useState(false);
-  const view = blindView({ ...open, counted: submitted ? count : undefined }, true);
-  const result = submitted ? closeCount({ ...open, counted: count }, { tolerance: 1000, recountAbove: 5000, recounted }) : null;
-  const float = breakdown(100_000);
-  const recent = useMemo(() => [...DRAWERS].filter((s) => s.counted).sort((a, b) => b.openedAt.localeCompare(a.openedAt)).slice(0, 12), []);
+  const submitted = !!open && !!doneId && open.id === doneId;
+  const tol = { tolerance: d.S<number>("cash.tolerance"), recountAbove: d.S<number>("cash.recountAbove"), recounted };
+  const view = open ? blindView({ ...open, counted: submitted ? count : undefined }, d.S<boolean>("cash.blindCount")) : null;
+  const result = open && submitted ? closeCount({ ...open, counted: count }, tol) : null;
+  const float = breakdown(d.S<number>("cash.floatAmount"));
+  const recent = useMemo(() => [...DRAWERS].filter((s) => s.counted).sort((a, b) => b.openedAt.localeCompare(a.openedAt)).slice(0, 12), [DRAWERS]);
+  const submit = async () => {
+    const row = open && rows.boDrawerSessions.find((r) => r.id === open.id);
+    if (!row) return;
+    setSaving(true);
+    try {
+      const r = await submitCount(db, row, rows.boCashMoves.filter((m) => m.sessionId === row.id), count);
+      setDoneId(row.id);
+      toast({ tone: r.diff === 0 ? "success" : "info", title: "اتسجل العدّ في سجل المراجعة" });
+    } catch (e) {
+      toast({ tone: "error", title: (e as Error).message === "already_counted" ? "الدرج ده اتعد قبل كده" : (e as Error).message });
+    } finally {
+      setSaving(false);
+    }
+  };
 
   return (
     <div className="grid gap-5">
       <Grid>
-        <Section icon={<Calculator />} title="جرد الدرج الأعمى" subtitle={`${CASHIER_NAMES[open.cashierId]} — ${open.deviceId}. الكاشير يعد الفئات من غير ما يشوف المتوقع.`}>
+        {!open || !view ? <Section icon={<Calculator />} title="جرد الدرج الأعمى"><EmptyState compact icon={<Calculator />} title="مفيش درج مفتوح" body="الأدراج بتتفتح من نقطة البيع مع بداية الوردية" /></Section> : <>
+        <Section icon={<Calculator />} title="جرد الدرج الأعمى" subtitle={`${CASHIER_NAMES[open.cashierId] ?? open.cashierId} — ${open.deviceId}. الكاشير يعد الفئات من غير ما يشوف المتوقع.`}>
           <div className="grid grid-cols-3 gap-2 sm:grid-cols-5">
             {DENOMINATIONS.map((den) => (
               <Input key={den} inputMode="numeric" label={`${DENOM_LABEL[den]} ج`} value={String(count[den] ?? "")} disabled={submitted && !result?.needsRecount}
@@ -35,9 +56,9 @@ export default function CashTab() {
             <span className="text-[14px]">العدّ: <Money pt={countTotal(count)} className="font-bold" /></span>
             <span className="text-[14px] text-muted">المتوقع: {view.expected === null ? "مخفي لحد ما تسلّم العدّ" : <Money pt={view.expected} />}</span>
             <span className="flex-1" />
-            {!submitted && <Button size="sm" onClick={() => setSubmitted(true)} disabled={!countTotal(count)}>سلّم العدّ</Button>}
+            {!submitted && <Button size="sm" loading={saving} onClick={submit} disabled={!countTotal(count)}>سلّم العدّ</Button>}
             {result?.needsRecount && <Button size="sm" variant="secondary" onClick={() => setRecounted(true)}>أعدت العد — اعتمد</Button>}
-            {submitted && <Button size="sm" variant="ghost" onClick={() => { setSubmitted(false); setRecounted(false); setCount({}); }}>جديد</Button>}
+            {submitted && <Button size="sm" variant="ghost" onClick={() => { setDoneId(null); setRecounted(false); setCount({}); }}>جديد</Button>}
           </div>
           {result && (
             <div className="mt-3 rounded-2xl border border-line p-3">
@@ -55,13 +76,14 @@ export default function CashTab() {
           {Object.entries(xz(open)).map(([k, v]) => (
             <Kv key={k} k={{ float: "العهدة الافتتاحية", sales: "مبيعات نقدية", refunds: "مرتجعات", drops: "ترحيل للخزينة", payIns: "إيداعات", payOuts: "مصروفات", tipOuts: "إكراميات", expected: "المتوقع", counted: "المعدود" }[k]} v={v === null ? "—" : <Money pt={v as number} />} />
           ))}
-          <Kv k="ترحيل مستحق للخزينة" v={<Money pt={dropDue(open, { dropAbove: 500_000, keep: 100_000 })} />} />
-          <p className="mt-2 text-[12.5px] text-muted">العهدة الافتتاحية المقترحة 1,000 ج: {Object.entries(float.count).map(([den, n]) => `${n}×${DENOM_LABEL[Number(den) as Denomination]}`).join(" + ")}</p>
+          <Kv k="ترحيل مستحق للخزينة" v={<Money pt={dropDue(open, { dropAbove: d.S<number>("cash.dropAbove"), keep: d.S<number>("cash.dropKeep") })} />} />
+          <p className="mt-2 text-[12.5px] text-muted">العهدة الافتتاحية المقترحة {(d.S<number>("cash.floatAmount") / 100).toLocaleString("en-US")} ج: {Object.entries(float.count).map(([den, n]) => `${n}×${DENOM_LABEL[Number(den) as Denomination]}`).join(" + ")}</p>
         </Section>
+        </>}
       </Grid>
 
       <Section icon={<UserRound />} title="العجز والزيادة لكل كاشير" subtitle="آخر 10 أيام — مرتبين من الأسوأ"
-        action={<ExportButton size="sm" file="عجز-وزيادة-الكاشير" head={["الكاشير", "ورديات", "صافي الفرق", "ورديات عجز", "ورديات زيادة", "أسوأ عجز", "إلغاءات"]} rows={() => d.cashiers.map((c) => [CASHIER_NAMES[c.cashierId], c.sessions, c.totalDiff / 100, c.shortSessions, c.overSessions, c.worstShort / 100, c.voids])} />}>
+        action={<ExportButton size="sm" file="عجز-وزيادة-الكاشير" head={["الكاشير", "ورديات", "صافي الفرق", "ورديات عجز", "ورديات زيادة", "أسوأ عجز", "إلغاءات"]} rows={() => d.cashiers.map((c) => [CASHIER_NAMES[c.cashierId] ?? c.cashierId, c.sessions, c.totalDiff / 100, c.shortSessions, c.overSessions, c.worstShort / 100, c.voids])} />}>
         <Table rows={d.cashiers} rowKey={(c) => c.cashierId} cols={[
           { key: "n", head: "الكاشير", cell: (c) => CASHIER_NAMES[c.cashierId] ?? c.cashierId },
           { key: "s", head: "ورديات", num: true, cell: (c) => c.sessions },
@@ -75,7 +97,7 @@ export default function CashTab() {
       <Section title="آخر الأدراج المقفولة">
         <Table rows={recent} rowKey={(s) => s.id} cols={[
           { key: "d", head: "اليوم", cell: (s) => <span className="num">{s.openedAt.slice(0, 10)}</span> },
-          { key: "c", head: "الكاشير", cell: (s) => CASHIER_NAMES[s.cashierId] },
+          { key: "c", head: "الكاشير", cell: (s) => CASHIER_NAMES[s.cashierId] ?? s.cashierId },
           { key: "dev", head: "الجهاز", cell: (s) => <span className="text-muted">{s.deviceId}</span> },
           { key: "e", head: "المتوقع", num: true, cell: (s) => <Money pt={xz(s).expected} /> },
           { key: "n", head: "المعدود", num: true, cell: (s) => <Money pt={xz(s).counted ?? 0} /> },
@@ -85,9 +107,9 @@ export default function CashTab() {
 
       <Grid cols={3}>
         <Section icon={<Vault />} title="الخزينة">
-          <Kv k="رصيد الخزينة (الزمالك)" v={<Money pt={d.safe} />} />
-          <Kv k="حد الخزينة" v={<Money pt={5_000_000} />} />
-          <p className="text-[12.5px] text-muted">أي حركة فوق 10,000 ج محتاجة شاهد تاني غير اللي بيحرك الفلوس.</p>
+          <Kv k="رصيد الخزينة" v={<Money pt={d.safe} />} />
+          <Kv k="حد الخزينة" v={<Money pt={d.S<number>("cash.safeLimit")} />} />
+          <p className="text-[12.5px] text-muted">أي حركة فوق {(d.S<number>("cash.witnessAbove") / 100).toLocaleString("en-US")} ج محتاجة شاهد تاني غير اللي بيحرك الفلوس.</p>
         </Section>
         <Section icon={<Landmark />} title="الإيداعات البنكية">
           {DEPOSITS.map((x) => (

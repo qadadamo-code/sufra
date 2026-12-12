@@ -4,16 +4,17 @@ import { AlarmClock, HandCoins, UserCheck } from "lucide-react";
 import { Badge, Select } from "@/ui";
 import { Section } from "@/modules/marketing/ui";
 import { AGE_BUCKETS, exitClearance, outstanding, statement } from "../custody";
-import { backOffice } from "../data";
-import { CUSTODY, EMPLOYEES } from "../seed";
+import { useBo } from "../live";
 import { Grid, Kv, Money, Table } from "../ui";
 
 const ALERT_LABEL = { overdue: "متأخرة عن ميعاد التسوية", over_limit: "فوق الحد المسموح", exit_open: "موظف مغادر وعهدته مفتوحة", unsigned: "مفيش توقيع استلام", unsupported: "من غير فواتير" } as const;
 const STATE = { requested: "مطلوبة", approved: "معتمدة", handed: "مسلّمة", partially_settled: "تسوية جزئية", settled: "متسوية", returned: "مرتجعة", written_off: "مشطوبة", rejected: "مرفوضة" } as const;
 
 export default function CustodyTab() {
-  const d = backOffice();
-  const [emp, setEmp] = useState("emp-ahmed");
+  const { d } = useBo();
+  const { custody: CUSTODY, employees: EMPLOYEES } = d.set;
+  const [pick, setEmp] = useState<string | null>(null);
+  const emp = pick ?? Object.keys(EMPLOYEES)[0] ?? "";
   const st = statement(CUSTODY, emp);
   const ex = exitClearance(CUSTODY, emp);
   return (
@@ -32,7 +33,7 @@ export default function CustodyTab() {
           <ul className="grid gap-2 text-[13px]">
             {d.custodyAlertList.map((a) => (
               <li key={a.id} className="flex items-center justify-between gap-2">
-                <span>{EMPLOYEES[a.employeeId]} — {ALERT_LABEL[a.kind]}{a.days ? ` (${a.days} يوم)` : ""}</span>
+                <span>{EMPLOYEES[a.employeeId] ?? a.employeeId} — {ALERT_LABEL[a.kind]}{a.days ? ` (${a.days} يوم)` : ""}</span>
                 <Money pt={a.amount} />
               </li>
             ))}
@@ -53,7 +54,7 @@ export default function CustodyTab() {
       </Grid>
       <Section icon={<HandCoins />} title="سجل العهد" subtitle="طلب ← اعتماد ← تسليم بتوقيع ← تسوية بفواتير أو رد ← مقفولة. المستندات والصور في شاشة العهد (/custody).">
         <Table rows={CUSTODY} rowKey={(c) => c.id} cols={[
-          { key: "e", head: "الموظف", cell: (c) => EMPLOYEES[c.employeeId] },
+          { key: "e", head: "الموظف", cell: (c) => EMPLOYEES[c.employeeId] ?? c.employeeId },
           { key: "t", head: "العهدة", cell: (c) => <span>{c.title} <Badge size="sm" tone={c.kind === "cash" ? "brass" : "info"}>{c.kind === "cash" ? "نقدية" : "أصل"}</Badge></span> },
           { key: "s", head: "الحالة", cell: (c) => STATE[c.state] },
           { key: "a", head: "القيمة", num: true, cell: (c) => <Money pt={c.amount} /> },

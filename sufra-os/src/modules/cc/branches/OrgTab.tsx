@@ -7,7 +7,7 @@ import type { Brand, BranchProfile, BranchStatus, Interval, OrderType } from "@/
 import { major } from "@/lib/money";
 import { useArea } from "../useAccess";
 import { Panel, KV, NumField, PctField } from "./bits";
-import { buildOrgTree, canTransition, cloneProfile, defaultProfile, hoursFor, isOpenAt, nextStatuses, priceBreakdown, receiptLines, validateProfile } from "./org";
+import { branchCodeFor, buildOrgTree, canTransition, cloneProfile, defaultProfile, hoursFor, isOpenAt, nextStatuses, priceBreakdown, ramadanRange, receiptLines, validateProfile } from "./org";
 import { putDoc } from "./docs";
 import { useBranches, pct } from "./useBranches";
 
@@ -58,13 +58,14 @@ export default function OrgTab() {
           <ul className="grid gap-3 md:grid-cols-2">
             {node.branches.map((b) => {
               const p = b.profile;
-              const open = p ? isOpenAt(p, Date.now(), state.settings.org.timezone) : null;
+              const open = p ? isOpenAt(p, Date.now(), state.settings.org.timezone, state.settings.org.ramadanAuto) : null;
               const st = STATUS[p?.status ?? "draft"];
-              const hours = p ? hoursFor(p, today) : null;
+              const hours = p ? hoursFor(p, today, state.settings.org.ramadanAuto) : null;
               return (
                 <li key={b.branch.id} className="rounded-2xl border border-line p-4">
                   <div className="flex flex-wrap items-center gap-2">
                     <b className="text-[15px]">{loc(b.branch.name)}</b>
+                    {p?.code ? <Badge size="sm" className="num">{p.code}</Badge> : null}
                     {b.branch.isCentral ? <Badge tone="brass" size="sm">مطبخ مركزي</Badge> : null}
                     <Badge tone={st.tone} size="sm">{st.ar}</Badge>
                     {open ? <Badge tone={open.open ? "ok" : "neutral"} size="sm" dot>{open.open ? `فاتح لحد ${open.closesAt}` : open.opensAt ? `بيفتح ${open.opensAt.time}` : "مقفول"}</Badge> : null}
@@ -120,12 +121,14 @@ function BrandSheet({ brand, onClose, save }: { brand: Brand; onClose: () => voi
 }
 
 function ProfileSheet({ branchId, onClose, readOnly, role }: { branchId: string; onClose: () => void; readOnly: boolean; role: string }) {
-  const { state, branches, loc, db, profileOf } = useBranches();
+  const { state, branches, loc, db, profileOf, today } = useBranches();
   const { toast } = useToast();
   const s = state.settings;
   const branch = branches.find((b) => b.id === branchId)!;
   const row = profileOf(branchId);
-  const [p, setP] = useState<BranchProfile>(() => row?.data ?? defaultProfile(branch, s));
+  const usedCodes = state.profiles.filter((x) => x.data.branchId !== branchId).map((x) => x.data.code ?? "").filter(Boolean);
+  // an old profile without a code gets the next one under «بادئة كود الفرع»
+  const [p, setP] = useState<BranchProfile>(() => (row?.data ? { ...row.data, code: row.data.code || branchCodeFor(branch, usedCodes, s.org.branchCodePrefix) } : defaultProfile(branch, s, usedCodes)));
   const [tab, setTab] = useState<"info" | "hours" | "money" | "receipt">("info");
   const [sample, setSample] = useState(200);
   const errors = validateProfile(p, s);
@@ -143,7 +146,7 @@ function ProfileSheet({ branchId, onClose, readOnly, role }: { branchId: string;
   };
   const copyFrom = (id: string) => {
     const src = profileOf(id)?.data;
-    if (src) setP({ ...cloneProfile(src, branchId), address: p.address, status: p.status, brandId: src.brandId });
+    if (src) setP({ ...cloneProfile(src, branchId), code: p.code, address: p.address, status: p.status, brandId: src.brandId });
   };
 
   return (
@@ -168,6 +171,7 @@ function ProfileSheet({ branchId, onClose, readOnly, role }: { branchId: string;
         <Segmented label="أقسام البيانات" value={tab} onChange={setTab} options={[{ value: "info", label: "البيانات" }, { value: "hours", label: "المواعيد" }, { value: "money", label: "الضريبة والخدمة" }, { value: "receipt", label: "الإيصال" }]} />
         {tab === "info" ? (
           <div className="grid gap-3 sm:grid-cols-2">
+            <Input label="كود الفرع" dir="ltr" className="num" value={p.code ?? ""} error={p.code && usedCodes.includes(p.code) ? "الكود ده مستخدم في فرع تاني" : undefined} hint={`بيبدأ بـ ${s.org.branchCodePrefix} من الإعدادات`} onChange={(e) => set({ code: e.target.value.toUpperCase() })} />
             <Select label="البراند" value={p.brandId ?? ""} onChange={(e) => set({ brandId: e.target.value || null })} options={[{ value: "", label: "من غير براند" }, ...state.brands.map((b) => ({ value: b.data.id, label: loc(b.data.name) }))]} />
             <Select label="انسخ الإعداد من فرع" value="" onChange={(e) => copyFrom(e.target.value)} options={[{ value: "", label: "—" }, ...branches.filter((b) => b.id !== branchId && profileOf(b.id)).map((b) => ({ value: b.id, label: loc(b.name) }))]} hint="بينسخ المواعيد والضريبة والإيصال، مش البيانات الرسمية" />
             <Input label="المدينة" value={p.city} onChange={(e) => set({ city: e.target.value })} />
@@ -193,7 +197,8 @@ function ProfileSheet({ branchId, onClose, readOnly, role }: { branchId: string;
               </div>
             ))}
             {errOf("hours") ? <p className="text-[12.5px] text-danger">{errOf("hours")}</p> : null}
-            <Panel title="رمضان" subtitle="مواعيد بتغلب على الأسبوع طول الشهر">
+            <Panel title="رمضان" subtitle={s.org.ramadanAuto ? "مواعيد بتغلب على الأسبوع طول الشهر. من غير تواريخ، الشهر بيتحسب من التقويم الهجري (أم القرى)" : "مواعيد بتغلب على الأسبوع طول الشهر"}
+              action={<Button size="sm" variant="ghost" onClick={() => { const r = ramadanRange(today); if (r) set({ ramadan: { ...p.ramadan, enabled: true, ...r } }); else toast({ title: "التقويم الهجري مش متاح على الجهاز ده", tone: "warn" }); }}>املا تواريخ رمضان الجاي</Button>}>
               <div className="grid gap-3 sm:grid-cols-3">
                 <Switch label="مواعيد رمضان شغالة" checked={p.ramadan.enabled} onChange={(v) => set({ ramadan: { ...p.ramadan, enabled: v } })} />
                 <Input label="من" type="date" value={p.ramadan.from} onChange={(e) => set({ ramadan: { ...p.ramadan, from: e.target.value } })} />

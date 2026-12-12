@@ -101,5 +101,5 @@ export function build(set: BoSet, today: string, branchId?: string) {
     ],
   });
 
-  return { set, chart, S, today, journals, tb, monthTb, byBranch, pnl, pnlByBranch, bs, cf, budget, consolidated, vat, eta, close, cashiers, safe, petty, lateDeposits, custodyAge, custodyAlertList, stock, temps, parSuggestions, dishes, drift, onionWhatIf, cashA, fraud, expiry, backup, setup, alerts };
+  return { set, chart, S, today, bn, wn, home, stores, journals, tb, monthTb, byBranch, pnl, pnlByBranch, bs, cf, budget, consolidated, vat, eta, close, cashiers, safe, petty, lateDeposits, custodyAge, custodyAlertList, stock, temps, parSuggestions, dishes, drift, onionWhatIf, cashA, fraud, expiry, backup, setup, alerts };
 }
