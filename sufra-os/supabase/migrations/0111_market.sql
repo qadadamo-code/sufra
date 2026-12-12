@@ -364,9 +364,12 @@ language sql stable security definer set search_path = '' as $$
       from public.market_bids b cross join jsonb_array_elements(b.lines) l
      where b.rfq_id = p_rfq and b.status = 'submitted'
      group by b.supplier_id),
-  r as (select supplier_id, rank() over (order by total) as rk, count(*) over () as n from t)
-  select coalesce((select jsonb_build_object('rank', r.rk, 'bidders', r.n) from r
-                    where public.market_supplier_member(r.supplier_id) limit 1), '{}'::jsonb);
+  r as (select supplier_id, rank() over (order by total) as rk from t)
+  -- only for an RFQ the caller may see: how many bid, and the caller's own rank (never anyone's price)
+  select case when not public.market_rfq_visible(p_rfq) then '{}'::jsonb
+              else jsonb_build_object('bidders', (select count(*) from t))
+                   || coalesce((select jsonb_build_object('rank', r.rk) from r where public.market_supplier_member(r.supplier_id) limit 1), '{}'::jsonb)
+         end;
 $$;
 -- supplier PIN unlock for the signed-in user's own supplier account; 5 misses lock it for 5 minutes
 create or replace function public.market_supplier_pin_ok(p_supplier_user uuid, p_pin text) returns boolean

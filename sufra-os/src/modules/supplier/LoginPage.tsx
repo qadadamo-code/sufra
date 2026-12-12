@@ -14,12 +14,14 @@ export default function SupplierLoginPage() {
   const nav = useNavigate();
   const [email, setEmail] = useState("");
   const [pin, setPin] = useState("");
+  const [password, setPassword] = useState("");
+  const cloud = repo.kind === "supabase";
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const submit = async (e?: React.FormEvent) => {
     e?.preventDefault();
     setBusy(true); setErr(null);
-    try { await supplierSignIn(repo, email, pin); nav("/supplier", { replace: true }); } catch (x) { setErr(x instanceof Error ? x.message : String(x)); } finally { setBusy(false); }
+    try { await supplierSignIn(repo, email, pin, cloud ? password : undefined); nav("/supplier", { replace: true }); } catch (x) { const m = x instanceof Error ? x.message : String(x); setErr(m === "needs_password" ? L("اكتب كلمة السر بتاعة الحساب", "Enter your account password") : m); } finally { setBusy(false); }
   };
   const demo = !import.meta.env.VITE_SUPABASE_URL;
   return (
@@ -32,7 +34,8 @@ export default function SupplierLoginPage() {
         </div>
         <form className="grid gap-3" onSubmit={submit}>
           <Input label={L("الإيميل", "Email")} type="email" autoComplete="username" icon={<Mail />} value={email} onChange={(e) => setEmail(e.target.value)} required />
-          <Input label={L("الرقم السري", "PIN")} type="password" inputMode="numeric" autoComplete="current-password" icon={<KeyRound />} value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, "").slice(0, 8))} required />
+          {cloud ? <Input label={L("كلمة السر", "Password")} type="password" autoComplete="current-password" icon={<KeyRound />} value={password} onChange={(e) => setPassword(e.target.value)} hint={L("مرة واحدة على الجهاز ده", "Once on this device")} /> : null}
+          <Input label={L("الرقم السري", "PIN")} type="password" inputMode="numeric" autoComplete="one-time-code" icon={<KeyRound />} value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, "").slice(0, 8))} required />
           {err ? <p role="alert" className="rounded-xl bg-danger-soft px-3 py-2 text-[13px] text-danger">{err}</p> : null}
           <Button type="submit" block loading={busy}>{L("دخول", "Sign in")}</Button>
         </form>

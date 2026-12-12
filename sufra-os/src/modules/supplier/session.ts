@@ -27,8 +27,34 @@ function setId(id: string | null) {
 /** failed attempts per email (5 → 5 minutes lock), in memory for the tab */
 const fails = new Map<string, { n: number; until: number }>();
 
-export async function supplierSignIn(repo: Repo, email: string, pin: string): Promise<MarketSupplierUser> {
+type Rpc = { rpc(fn: string, args: Record<string, unknown>): PromiseLike<{ data: unknown; error: { message: string } | null }> };
+/** the Supabase client behind the repo (cloud mode only) */
+export const supplierRpc = (repo: Repo): Rpc | null => (repo.kind === "supabase" ? (repo as unknown as { client?: Rpc }).client ?? null : null);
+
+/**
+ * Cloud (Supabase): the supplier user signs in to Supabase Auth with email + password (once per device), then the PIN is
+ * checked on the server by `market_supplier_pin_ok` (bcrypt, 5 misses → 5 min lock). Local demo: checked here.
+ */
+async function cloudSignIn(repo: Repo, rpc: Rpc, e: string, pin: string, password?: string): Promise<MarketSupplierUser> {
+  const me = await repo.auth.current();
+  if (!me || me.email.toLowerCase() !== e) {
+    if (!password) throw new Error("needs_password");
+    await repo.auth.signInWithPassword(e, password);
+  }
+  // RLS returns only the signed-in user's own supplier rows
+  const u = (await repo.list("marketSupplierUsers")).find((x) => x.email.toLowerCase() === e && x.active);
+  if (!u) throw new Error("الحساب ده مش مربوط بمورد");
+  const { data, error } = await rpc.rpc("market_supplier_pin_ok", { p_supplier_user: u.id, p_pin: pin });
+  if (error) throw new Error(/pin_locked/.test(error.message) ? "محاولات كتير — استنى 5 دقايق" : error.message);
+  if (data !== true) throw new Error("الإيميل أو الرقم السري غلط");
+  setId(u.id);
+  return u;
+}
+
+export async function supplierSignIn(repo: Repo, email: string, pin: string, password?: string): Promise<MarketSupplierUser> {
   const e = email.trim().toLowerCase();
+  const rpc = supplierRpc(repo);
+  if (rpc) return cloudSignIn(repo, rpc, e, pin, password);
   const f = fails.get(e);
   if (f && f.until > Date.now()) throw new Error("محاولات كتير — استنى 5 دقايق");
   const users = await repo.list("marketSupplierUsers");
