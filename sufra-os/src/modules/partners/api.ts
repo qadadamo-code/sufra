@@ -5,7 +5,10 @@
  *   canTransact(ref)                                             → { ok, reason }
  *   toLogisticsStanding(standing)                                → Logistics' PartnerStanding (logisticsTypes.ts §partners)
  *   creditLimitFor(restaurantId)                                 → { limit, available, termsDays, level, frozen }
- *   holdEscrow / confirmReceipt / escrowFor                      → Market's MarketOrder.escrow
+ *   holdEscrow / confirmReceipt / escrowFor                      → Market's MarketOrder.escrow (order id, as before)
+ *   holdEscrowFor / releaseEscrow / escrowFor({ sourceType, sourceId }) → escrow by any source: Market order, Logistics
+ *                                                                  shipment or delivery (escrowFor/confirmReceipt take it too)
+ *   requestSuspension(partner, reason, evidence) / reinstate(partner, reason) → through the warning / appeal policy, audited
  *   recordLatePenalty(...)                                       → Logistics penalties into the trust ledger
  *   onStandingChange(cb)                                         → subscribe to status/tier changes
  *
@@ -14,7 +17,9 @@
  * Shape is versioned (`version: 1`); fields are only ever added.
  */
 import type { PartnerStanding as LogisticsPartnerStanding, TermsData } from "@/data/logisticsTypes";
-import type { Escrow, Partner, PartnerKind, PartnerRef, PartnerStandingV1, PartnersState, RestaurantLevel, TrustReceipt, TrustTxn } from "@/data/partnerTypes";
+import type { Escrow, Partner, PartnerKind, PartnerRef, PartnerStandingV1, PartnersState, RestaurantLevel, SuspensionEvidence, TrustReceipt, TrustTxn } from "@/data/partnerTypes";
+import type { Localized } from "@/data/types";
+import { decideAppeal as decideAppealRule, issueWarning, liftSuspension } from "./tiers";
 import type { Units } from "@/lib/money";
 import { uuid } from "@/lib/id";
 import { getState, now, subscribe, commit } from "./store";
@@ -137,20 +142,109 @@ export function holdEscrow(x: { orderId: string; restaurantId: string; supplierI
   return { txn, escrow: e ? view(e) : null };
 }
 
-export function escrowFor(orderId: string, kind: TrustTxn["kind"] = "market_order"): EscrowView | null {
-  const s = getState();
-  const t = s.txns.find((x) => x.kind === kind && x.refId === orderId);
-  const e = t?.escrowId ? s.escrows.find((y) => y.id === t.escrowId) : null;
+/** any module's record a trust transaction (and its escrow) hangs on */
+export interface SourceRef {
+  sourceType: TrustTxn["kind"];
+  sourceId: string;
+}
+const srcOf = (x: string | SourceRef, kind: TrustTxn["kind"]): SourceRef => (typeof x === "string" ? { sourceType: kind, sourceId: x } : x);
+const txnOf = (src: SourceRef) => getState().txns.find((t) => t.kind === src.sourceType && t.refId === src.sourceId) ?? null;
+
+/** escrow of a source: `escrowFor(orderId)` (Market, as before) or `escrowFor({ sourceType: "shipment", sourceId })` */
+export function escrowFor(orderId: string | SourceRef, kind: TrustTxn["kind"] = "market_order"): EscrowView | null {
+  const t = txnOf(srcOf(orderId, kind));
+  const e = t?.escrowId ? getState().escrows.find((y) => y.id === t.escrowId) : null;
   return e ? view(e) : null;
 }
 
+/** the trust transaction of a source (status, receipt, escrow id), or null */
+export function txnFor(src: SourceRef): TrustTxn | null {
+  return txnOf(src);
+}
+
+/**
+ * Hold money in escrow for any source (idempotent per source): a Market order (restaurant → supplier), a Logistics
+ * shipment (shipper → carrier) or a delivery. Escrow is opened when the policy says so for that seller.
+ */
+export function holdEscrowFor(src: SourceRef, x: { buyer: PartnerRef; seller: PartnerRef; amount: Units; carrier?: PartnerRef | null; funded?: boolean }): { txn: TrustTxn; escrow: EscrowView | null } {
+  const txn = recordTransaction({ kind: src.sourceType, refId: src.sourceId, buyer: x.buyer, seller: x.seller, carrier: x.carrier ?? null, amount: x.amount, funded: x.funded });
+  const e = txn.escrowId ? getState().escrows.find((y) => y.id === txn.escrowId) : null;
+  return { txn, escrow: e ? view(e) : null };
+}
+
+/**
+ * Release for any source = proof of delivery / receipt confirmed: the money goes to the seller after the delay of its
+ * tier (now for gold), a short receipt freezes the short part for a dispute. Same as confirmReceipt(src, …).
+ */
+export function releaseEscrow(src: SourceRef, r: { method: TrustReceipt["method"]; by: string; shortAmount?: Units; geo?: TrustReceipt["geo"]; photo?: string | null }): EscrowView | null {
+  return confirmReceipt(src, r);
+}
+
 /** Market's GRN / Logistics' proof of delivery → receipt confirmed → escrow release by the seller's tier */
-export function confirmReceipt(orderId: string, r: { method: TrustReceipt["method"]; by: string; shortAmount?: Units; geo?: TrustReceipt["geo"]; photo?: string | null }, kind: TrustTxn["kind"] = "market_order"): EscrowView | null {
-  const t = getState().txns.find((x) => x.kind === kind && x.refId === orderId);
+export function confirmReceipt(orderId: string | SourceRef, r: { method: TrustReceipt["method"]; by: string; shortAmount?: Units; geo?: TrustReceipt["geo"]; photo?: string | null }, kind: TrustTxn["kind"] = "market_order"): EscrowView | null {
+  const src = srcOf(orderId, kind);
+  const t = txnOf(src);
   if (!t) return null;
   if (t.status === "placed" || t.status === "in_transit") markDelivered(t.id, r.by);
+  if (getState().txns.find((x) => x.id === t.id)?.receipt) return escrowFor(src); // already confirmed (idempotent)
   confirmReceiptSvc(t.id, { method: r.method, by: r.by, shortAmount: r.shortAmount ?? 0, geo: r.geo ?? null, photo: r.photo ?? null });
-  return escrowFor(orderId, kind);
+  return escrowFor(src);
+}
+
+/* ───────── suspension requests from other modules (Logistics, Market) ───────── */
+
+export type SuspensionOutcome = "warned" | "suspended" | "already_suspended" | "banned" | "not_found";
+export type ReinstateOutcome = "reinstated" | "already_active" | "banned" | "not_found";
+type Target = string | PartnerRef;
+const targetOf = (s: PartnersState, t: Target): Partner | null => (typeof t === "string" ? s.partners.find((p) => p.id === t) ?? null : findPartner(s, t));
+const asLocalized = (r: Localized | string): Localized => (typeof r === "string" ? { ar: r, en: r } : r);
+
+/**
+ * Ask the platform to suspend a partner (by partner id or by your ref). It goes through the warning policy: the
+ * request becomes a warning carrying your evidence; the partner is suspended when the warnings exceed the limit of its
+ * kind, or at once when `severe` (safety, fraud) and evidence is attached. Audited with the source and the evidence;
+ * the partner sees the warning in the portal and can appeal it.
+ */
+export function requestSuspension(target: Target, reason: Localized | string, evidence: SuspensionEvidence[] = [], o: { source?: string; by?: string; severe?: boolean } = {}): { outcome: SuspensionOutcome; standing: PartnerStandingV1 | null } {
+  const s = getState();
+  const p = targetOf(s, target);
+  if (!p) return { outcome: "not_found", standing: null };
+  if (p.status === "banned") return { outcome: "banned", standing: standingOf(p, s) };
+  if (p.status === "suspended") return { outcome: "already_suspended", standing: standingOf(p, s) };
+  const why = asLocalized(reason);
+  const ev = evidence.slice(0, 20).map((e) => ({ kind: e.kind, note: String(e.note ?? "").slice(0, 500), path: e.path ?? null, refType: e.refType ?? null, refId: e.refId ?? null }));
+  const severe = !!o.severe && ev.length > 0;
+  const source = o.source ?? "module";
+  const by = o.by ?? source;
+  const r = issueWarning(p, why, s.policy, now(), { id: uuid(), severe, by, source, evidence: ev });
+  commit((st) => ({ ...st, partners: st.partners.map((x) => (x.id === p.id ? r.partner : x)) }), [
+    { actor: by, action: "suspension.requested", entity: "partner", entityId: p.id, after: { source, reason: why.ar, severe, evidence: ev } },
+    { actor: by, action: "warning.issued", entity: "partner", entityId: p.id, after: { reason: why.ar, severe, source } },
+    ...(r.suspended ? [{ actor: by, action: "status.suspended", entity: "partner", entityId: p.id, before: { status: p.status }, after: { status: "suspended", source } }] : []),
+  ]);
+  const after = getState().partners.find((x) => x.id === p.id)!;
+  return { outcome: r.suspended ? "suspended" : "warned", standing: standingOf(after) };
+}
+
+/**
+ * Lift a suspension (the reason is kept in the audit). An open appeal against that suspension is accepted with the
+ * reason; a ban is never lifted here (the platform decides that on appeal).
+ */
+export function reinstate(target: Target, reason: Localized | string, o: { by?: string; source?: string } = {}): { outcome: ReinstateOutcome; standing: PartnerStandingV1 | null } {
+  const s = getState();
+  const p = targetOf(s, target);
+  if (!p) return { outcome: "not_found", standing: null };
+  if (p.status === "banned") return { outcome: "banned", standing: standingOf(p, s) };
+  if (p.status !== "suspended") return { outcome: "already_active", standing: standingOf(p, s) };
+  const why = asLocalized(reason);
+  const by = o.by ?? o.source ?? "module";
+  const appeal = p.appeals.find((a) => a.status === "open" && a.target === "suspension");
+  let next = appeal ? decideAppealRule(p, appeal.id, true, by, why.ar, now()) : p;
+  if (next.status === "suspended") next = liftSuspension(next, by, now());
+  commit((st) => ({ ...st, partners: st.partners.map((x) => (x.id === p.id ? next : x)) }), [
+    { actor: by, action: "status.reinstated", entity: "partner", entityId: p.id, before: { status: p.status }, after: { status: next.status, reason: why.ar, source: o.source ?? null, appealId: appeal?.id ?? null } },
+  ]);
+  return { outcome: "reinstated", standing: standingOf(next) };
 }
 
 /* ───────── Logistics penalties ───────── */

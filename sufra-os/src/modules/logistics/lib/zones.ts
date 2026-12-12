@@ -112,3 +112,8 @@ export function endLabel(end: string, zones: Zone[] = DEFAULT_ZONES): Localized 
   if (end.startsWith("gov:")) return GOVERNORATES[end.slice(4) as Governorate] ?? { ar: end, en: end };
   return zones.find((zz) => zz.id === end)?.name ?? { ar: end, en: end };
 }
+
+/** The zones a carrier's lanes touch (either end), for drawing its coverage; "*" lanes cover every zone. */
+export function zonesServed(c: Pick<CarrierData, "lanes">, zones: Zone[] = DEFAULT_ZONES): Zone[] {
+  return zones.filter((z) => c.lanes.some((l) => endMatch(l.from, z) >= 0 && l.from !== "*" || endMatch(l.to, z) >= 0 && l.to !== "*") || c.lanes.some((l) => l.from === "*" && l.to === "*"));
+}

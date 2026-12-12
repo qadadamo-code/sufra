@@ -171,6 +171,58 @@ do $$ declare n int; begin
 end $$;
 reset role;
 
+-- ─── drivers: only their own jobs + open offers; the office sees everything of its carrier ───
+select pg_temp.act('1a000000-0000-4000-8000-0000000000a7') \g /dev/null
+set role authenticated;
+insert into lgx_docs (id, restaurant_id, kind, code, name, carrier_id, buyer_id, status, amount, data) values
+  ('1a000000-0000-4000-8000-0000000000e5', '1a000000-0000-4000-8000-000000000002', 'shipment', 'SH-5', 'offer', '1a000000-0000-4000-8000-0000000000c1', '1a000000-0000-4000-8000-000000000002', 'booked', 1000, '{"driver":null}'),
+  ('1a000000-0000-4000-8000-0000000000e6', '1a000000-0000-4000-8000-000000000002', 'shipment', 'SH-6', 'mine', '1a000000-0000-4000-8000-0000000000c1', '1a000000-0000-4000-8000-000000000002', 'in_transit', 1000, '{"driver":{"userId":"1a000000-0000-4000-8000-0000000000a8","name":"Driver"}}'),
+  ('1a000000-0000-4000-8000-0000000000e7', '1a000000-0000-4000-8000-000000000002', 'shipment', 'SH-7', 'colleague', '1a000000-0000-4000-8000-0000000000c1', '1a000000-0000-4000-8000-000000000002', 'in_transit', 1000, '{"driver":{"userId":"1a000000-0000-4000-8000-0000000000a4","name":"Office"}}');
+reset role;
+select pg_temp.act('1a000000-0000-4000-8000-0000000000a8') \g /dev/null
+set role authenticated;
+do $$ declare n int; begin
+  -- e3 (booked, unassigned) and e5 are open offers, e6 is theirs; e1 (at pickup, unassigned) and e7 (a colleague's) are not
+  select count(*) into n from lgx_docs where kind = 'shipment'; assert n = 3, format('driver sees %s shipments', n);
+  select count(*) into n from lgx_docs where id in ('1a000000-0000-4000-8000-0000000000e1', '1a000000-0000-4000-8000-0000000000e7');
+  assert n = 0, 'driver sees a job that is not theirs';
+  select count(*) into n from lgx_docs where kind in ('entry', 'backhaul', 'statement'); assert n = 0, 'driver sees money / backhaul';
+  select count(*) into n from lgx_docs where id = '1a000000-0000-4000-8000-0000000000c1'; assert n = 1, 'driver cannot see its carrier';
+  -- moves its own job
+  update lgx_docs set status = 'at_dropoff' where id = '1a000000-0000-4000-8000-0000000000e6';
+  get diagnostics n = row_count; assert n = 1, 'driver could not move its job';
+  -- takes an open offer (assigns itself)
+  update lgx_docs set status = 'assigned', data = '{"driver":{"userId":"1a000000-0000-4000-8000-0000000000a8"}}' where id = '1a000000-0000-4000-8000-0000000000e5';
+  get diagnostics n = row_count; assert n = 1, 'driver could not take an open offer';
+  -- a colleague's job is invisible
+  update lgx_docs set status = 'delivered' where id = '1a000000-0000-4000-8000-0000000000e7';
+  get diagnostics n = row_count; assert n = 0, 'driver moved a colleague''s job';
+  -- cannot hand its job to someone else, nor reprice, nor write office rows
+  begin
+    update lgx_docs set data = '{"driver":{"userId":"1a000000-0000-4000-8000-0000000000a4"}}' where id = '1a000000-0000-4000-8000-0000000000e6';
+    raise exception 'driver handed its job away';
+  exception when insufficient_privilege then null; end;
+  begin
+    update lgx_docs set amount = 5 where id = '1a000000-0000-4000-8000-0000000000e6';
+    raise exception 'driver repriced';
+  exception when insufficient_privilege then null; end;
+  begin
+    insert into lgx_docs (kind, carrier_id, name, status) values ('backhaul', '1a000000-0000-4000-8000-0000000000c1', 'x', 'open');
+    raise exception 'driver wrote a backhaul offer';
+  exception when insufficient_privilege then null; end;
+  begin
+    update lgx_docs set data = '{"phone":"x"}' where id = '1a000000-0000-4000-8000-0000000000c1';
+    get diagnostics n = row_count; assert n = 0, 'driver edited the carrier profile';
+  end;
+end $$;
+reset role;
+select pg_temp.act('1a000000-0000-4000-8000-0000000000a4') \g /dev/null
+set role authenticated;
+do $$ declare n int; begin
+  select count(*) into n from lgx_docs where kind = 'shipment'; assert n = 5, format('nile office sees %s shipments', n);
+end $$;
+reset role;
+
 -- ─── anon: nothing; helpers not executable ───
 set role anon;
 do $$ begin

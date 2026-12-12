@@ -1,5 +1,5 @@
 /** Shared pieces for the logistics screens. Sufra tokens only. */
-import type { ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import { NavLink } from "react-router-dom";
 import { CheckCircle2, Circle, Thermometer } from "lucide-react";
 import type { LgxDoc, ShipmentData, ShipmentStatus } from "@/data/logisticsTypes";
@@ -9,7 +9,8 @@ import { cn } from "@/lib/cn";
 import { formatMoney, type Units } from "@/lib/money";
 import { clock, dayLabel } from "@/lib/time";
 import { Badge, Segmented, Select } from "@/ui";
-import { DeliveryMap, type MapLine, type MapPin } from "@/modules/delivery/map/DeliveryMap";
+import { DeliveryMap, type MapHandle, type MapLine, type MapPin, type MapShape } from "@/modules/delivery/map/DeliveryMap";
+import type { Zone } from "./lib/zones";
 import { STATUS_LABEL, STATUS_TONE } from "./lib/lifecycle";
 import { sdata } from "./ops";
 import type { LgxView, Perspective } from "./useLgx";
@@ -81,8 +82,28 @@ export function ViewAs({ v }: { v: LgxView }) {
 }
 
 /** Map of shipments: pickup, drop-off, the truck on its trail. */
-export function ShipMap({ rows, selectedId, onSelect, className, fitKey }: { rows: LgxDoc[]; selectedId?: string | null; onSelect?: (id: string | null) => void; className?: string; fitKey?: string }) {
-  const { L } = useT();
+export function ShipMap({ rows, selectedId, onSelect, className, fitKey, zones }: { rows: LgxDoc[]; selectedId?: string | null; onSelect?: (id: string | null) => void; className?: string; fitKey?: string; zones?: Zone[] }) {
+  const { L, lang } = useT();
+  const mapRef = useRef<MapHandle>(null);
+  const wrap = useRef<HTMLDivElement>(null);
+  const key = fitKey ?? `${rows.map((r) => r.id).join(",").slice(0, 200)}|${(zones ?? []).map((z) => z.id).join(",")}`;
+  // fit again once the layout settles and whenever the box changes size (the first fit can run on a box that the grid
+  // resizes a moment later, leaving the pins outside the view); stops once the user pans or zooms
+  useEffect(() => {
+    const box = wrap.current;
+    if (!box) return;
+    let touched = false;
+    let t = 0;
+    const refit = () => { if (!touched) { window.clearTimeout(t); t = window.setTimeout(() => mapRef.current?.fit(), 120); } };
+    const stop = () => { touched = true; };
+    box.addEventListener("pointerdown", stop);
+    box.addEventListener("wheel", stop, { passive: true });
+    const ro = new ResizeObserver(refit);
+    ro.observe(box);
+    refit();
+    return () => { ro.disconnect(); window.clearTimeout(t); box.removeEventListener("pointerdown", stop); box.removeEventListener("wheel", stop); };
+  }, [key]);
+  const shapes: MapShape[] = (zones ?? []).map((z) => ({ id: `zone:${z.id}`, geometry: z.geometry, color: "var(--sf-primary)", label: z.name[lang], dim: true }));
   const pins: MapPin[] = [];
   const lines: MapLine[] = [];
   for (const r of rows) {
@@ -102,15 +123,20 @@ export function ShipMap({ rows, selectedId, onSelect, className, fitKey }: { row
     }
   }
   return (
+    <div ref={wrap} className="min-w-0">
     <DeliveryMap
+      ref={mapRef}
+      minZoom={6}
+      shapes={shapes}
       className={cn("h-72 w-full overflow-hidden rounded-xl border border-line", className)}
       ariaLabel={L("خريطة الشحنات", "Shipments map")}
       pins={pins}
       lines={lines}
       selectedId={selectedId ?? null}
       onSelect={(id) => onSelect?.(id ? id.split(":")[0] : null)}
-      fitKey={fitKey ?? rows.map((r) => r.id).join(",").slice(0, 200)}
+      fitKey={key}
     />
+    </div>
   );
 }
 

@@ -135,7 +135,7 @@ function CarrierDetail({ v, c, onClose, money }: { v: LgxView; c: LgxDoc; onClos
             {st.suspended || c.status === "suspended" ? (
               <Button variant="secondary" icon={<RotateCcw />} disabled={!note.trim()} onClick={async () => { await reinstateCarrier(db, c, note, actor); toast({ title: L("رجعت تشتغل", "Reinstated"), tone: "success" }); onClose(); }}>{L("رجّعها", "Reinstate")}</Button>
             ) : (
-              <HoldToConfirm icon={<Ban />} disabled={!note.trim()} onConfirm={async () => { await suspendCarrier(db, c, { ar: note, en: note }, false, actor); toast({ title: L("اتوقفت", "Suspended"), tone: "warn" }); onClose(); }} holdingLabel={L("استمر…", "Keep holding…")}>{L("اضغط مطوّل للإيقاف", "Hold to suspend")}</HoldToConfirm>
+              <HoldToConfirm icon={<Ban />} disabled={!note.trim()} onConfirm={async () => { const r = await suspendCarrier(db, c, { ar: note, en: note }, false, actor); toast({ title: r === "warned" ? L("اتسجّل إنذار (سياسة الشركاء)", "Warning recorded (Partners policy)") : L("اتوقفت", "Suspended"), tone: "warn" }); onClose(); }} holdingLabel={L("استمر…", "Keep holding…")}>{L("اضغط مطوّل للإيقاف", "Hold to suspend")}</HoldToConfirm>
             )}
             <p className="text-[12.5px] text-muted">{lang === "ar" ? "الإيقاف بيتبعت لفريق الشركاء لو موصّل، والشركة مش بتطلع في العروض لحد ما ترجع." : "Suspension goes to the Partners team when connected; the carrier stops quoting until reinstated."}</p>
           </Card>

@@ -96,6 +96,15 @@ export interface AuthApi {
   registerDevice?(restaurantId: string, label: string): Promise<string | null>;
   /** security: Supabase Auth TOTP (two-step sign-in) for owners / admins — src/auth/mfa.ts */
   mfa?: MfaApi;
+  /**
+   * security (0170, shared devices): make the signed-in email account the acting person — only right after the
+   * password was typed (src/auth/actor.ts). false when the server wants the password again.
+   */
+  startActor?(restaurantId: string): Promise<boolean>;
+  /** lock / sign out: the acting person's token on this device ends */
+  endActor?(restaurantId: string): Promise<void>;
+  /** this device's security state; sessionRevoked = an owner signed this session out remotely */
+  deviceStatus?(restaurantId: string): Promise<{ status: string; sessionRevoked: boolean; actor: string | null } | null>;
 }
 
 export interface SecurityDevice {
@@ -121,6 +130,45 @@ export interface SecurityApi {
   clearLocks(restaurantId: string): Promise<number>;
   saveSettings(restaurantId: string, patch: SecuritySettings): Promise<SecuritySettings>;
   verifyAudit(restaurantId: string): Promise<{ ok: boolean; checked: number; broken_at: number | null; reason: string | null }>;
+  /** 0170: sign-in sessions of this restaurant's people (owner/admin) */
+  sessions?(restaurantId: string): Promise<SecuritySession[]>;
+  revokeSession?(restaurantId: string, sessionId: string): Promise<{ signedOut: boolean }>;
+  revokeMember?(restaurantId: string, membershipId: string): Promise<{ tokens: number; sessions: number; shared: boolean }>;
+  revokeDevice?(restaurantId: string, deviceId: string, block?: boolean): Promise<{ tokens: number; signedOut: boolean; shared: boolean; blocked: boolean }>;
+  /** 0170: writes queued offline that the server could not verify, waiting for the owner */
+  unverified?(restaurantId: string): Promise<UnverifiedWrite[]>;
+  resolveUnverified?(restaurantId: string, id: number, approve: boolean): Promise<"approved" | "rejected">;
+  /** 0170: the owner's saved permission matrix, readable by every member (null = built-in) */
+  permissionMatrix?(restaurantId: string): Promise<Record<string, string[]> | null>;
+}
+export interface SecuritySession {
+  id: string;
+  userId: string;
+  members: { id: string; name: string; role: string }[];
+  createdAt: string;
+  lastActiveAt: string | null;
+  userAgent: string | null;
+  ip: string | null;
+  aal: string | null;
+  devices: { deviceId: string; label: string; status: string }[];
+  /** live actor tokens under this session */
+  actors: number;
+  current: boolean;
+  /** the login also works at another restaurant: it can't be signed out from here */
+  shared: boolean;
+  revoked: boolean;
+}
+export interface UnverifiedWrite {
+  id: number;
+  table: "order_items" | "payments" | "cash_movements" | "checks";
+  op: "insert" | "update" | "delete";
+  rowId: string | null;
+  data: Record<string, unknown>;
+  reason: string;
+  actor: string | null;
+  deviceId: string | null;
+  queuedAt: string | null;
+  flaggedAt: string;
 }
 
 export interface MfaApi {

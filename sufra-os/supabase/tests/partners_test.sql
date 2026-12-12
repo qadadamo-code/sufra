@@ -99,6 +99,126 @@ do $$ declare ok boolean := false; begin
 end $$;
 reset role;
 
+-- ═════════════ portal: SMS sign-in links the phone to its partner; partners write only through partner_portal_commit ═════════════
+insert into auth.users (id, email, phone, phone_confirmed_at) values
+  ('dddddddd-0000-4000-8000-0000000000b1', null, '201112223344', now()),   -- the driver below, signed in by SMS
+  ('dddddddd-0000-4000-8000-0000000000b2', null, '201555666777', now()),   -- a phone with no partner
+  ('dddddddd-0000-4000-8000-0000000000b3', null, '201112223344', null);    -- same phone, never confirmed
+select pg_temp.act('dddddddd-0000-4000-8000-0000000000a1') \g /dev/null
+set role authenticated;
+insert into public.partner_docs (id, org_id, kind, partner_kind, code, name, status, data) values
+  ('dddddddd-0000-4000-8000-0000000000c1', 'dddddddd-0000-4000-8000-0000000000c1', 'partner', 'driver', 'PR-3', 'عمرو', 'active',
+   '{"id":"dddddddd-0000-4000-8000-0000000000c1","tier":"probation","phone":"0111 222 3344","ref":{"kind":"driver","refId":"drv-3"},"warnings":[{"id":"w1","reason":{"ar":"تأخير","en":"Late"},"acknowledgedAt":null}],"appeals":[],"docs":[{"slot":"photo","status":"accepted","path":"p1"}]}'),
+  ('dddddddd-0000-4000-8000-0000000000c2', 'dddddddd-0000-4000-8000-000000000001', 'txn', 'driver', 'T-1', '', 'delivered',
+   '{"id":"dddddddd-0000-4000-8000-0000000000c2","status":"delivered","receipt":null,"amount":50000,"parties":["dddddddd-0000-4000-8000-000000000001","dddddddd-0000-4000-8000-0000000000c1"]}'),
+  ('dddddddd-0000-4000-8000-0000000000c3', 'dddddddd-0000-4000-8000-000000000001', 'dispute', null, 'D-2', '', 'open',
+   '{"id":"dddddddd-0000-4000-8000-0000000000c3","txnId":"dddddddd-0000-4000-8000-0000000000c2","status":"open","claimed":20000,"settlement":null,"decision":null,"timeline":[{"action":"opened"}],"evidence":[],"parties":["dddddddd-0000-4000-8000-000000000001","dddddddd-0000-4000-8000-0000000000c1"]}'),
+  ('dddddddd-0000-4000-8000-0000000000c4', 'dddddddd-0000-4000-8000-000000000001', 'escrow', null, '', '', 'held',
+   '{"state":"held","held":50000,"parties":["dddddddd-0000-4000-8000-000000000001","dddddddd-0000-4000-8000-0000000000c1"]}'),
+  ('dddddddd-0000-4000-8000-0000000000c5', '00000000-0000-0000-0000-000000000000', 'policy', null, '', '', 'active', '{"trust":{"x":1},"admin":{"riskAlertMin":60},"smart":{"m":1}}'),
+  ('dddddddd-0000-4000-8000-0000000000c6', '00000000-0000-0000-0000-000000000000', 'meta', null, '', '', 'active', '{"seq":10}');
+reset role;
+
+-- an unconfirmed phone, or a phone without a partner, links nothing
+select pg_temp.act('dddddddd-0000-4000-8000-0000000000b3') \g /dev/null
+set role authenticated;
+do $$ begin if cardinality(public.partner_claim()) <> 0 then raise exception 'unconfirmed phone linked'; end if; end $$;
+reset role;
+select pg_temp.act('dddddddd-0000-4000-8000-0000000000b2') \g /dev/null
+set role authenticated;
+do $$ begin
+  if cardinality(public.partner_claim()) <> 0 then raise exception 'unknown phone linked'; end if;
+  if exists (select 1 from public.partner_docs where kind <> 'meta') then raise exception 'a stranger reads partner rows'; end if;
+end $$;
+reset role;
+
+-- the driver signs in by SMS: linked to its own partner only; sees its row, the shared txn / dispute / escrow, never others
+select pg_temp.act('dddddddd-0000-4000-8000-0000000000b1') \g /dev/null
+set role authenticated;
+do $$ declare ok boolean := false; v uuid[]; begin
+  v := public.partner_claim();
+  if v <> array['dddddddd-0000-4000-8000-0000000000c1'::uuid] then raise exception 'claim linked %', v; end if;
+  if cardinality(public.partner_claim()) <> 1 then raise exception 'claim is not idempotent'; end if;
+  if (select count(*) from public.partner_docs where kind = 'partner') <> 1 then raise exception 'driver sees another partner'; end if;
+  if (select count(*) from public.partner_docs where kind in ('txn', 'dispute', 'escrow')) <> 3 then raise exception 'driver misses its shared rows'; end if;
+  if exists (select 1 from public.partner_docs where kind in ('policy', 'audit', 'flag', 'ledger')) then raise exception 'driver sees platform rows'; end if;
+  if public.partner_policy() ? 'admin' or public.partner_policy() ? 'smart' or not (public.partner_policy() ? 'trust') then raise exception 'partner_policy leaks or misses'; end if;
+
+  -- allowed: acknowledge a warning, append an audit line, move the counter, answer the dispute with an offer
+  perform public.partner_portal_commit(jsonb_build_array(
+    jsonb_build_object('op', 'update', 'id', 'dddddddd-0000-4000-8000-0000000000c1', 'kind', 'partner', 'data',
+      (select data from public.partner_docs where id = 'dddddddd-0000-4000-8000-0000000000c1') || '{"warnings":[{"id":"w1","reason":{"ar":"تأخير","en":"Late"},"acknowledgedAt":"2026-12-12T10:00:00Z"}]}'),
+    jsonb_build_object('op', 'insert', 'id', 'dddddddd-0000-4000-8000-0000000000d1', 'kind', 'audit', 'data', '{"action":"warning.acknowledged","actor":"عمرو"}'::jsonb),
+    jsonb_build_object('op', 'update', 'id', 'dddddddd-0000-4000-8000-0000000000c6', 'kind', 'meta', 'data', '{"seq":11}'::jsonb),
+    jsonb_build_object('op', 'update', 'id', 'dddddddd-0000-4000-8000-0000000000c3', 'kind', 'dispute', 'data',
+      (select data from public.partner_docs where id = 'dddddddd-0000-4000-8000-0000000000c3') || '{"status":"responded","timeline":[{"action":"opened"},{"action":"offer","amount":10000}]}')));
+  if (select data #>> '{warnings,0,acknowledgedAt}' from public.partner_docs where id = 'dddddddd-0000-4000-8000-0000000000c1') is null then raise exception 'ack not saved'; end if;
+  if (select status from public.partner_docs where id = 'dddddddd-0000-4000-8000-0000000000c3') <> 'responded' then raise exception 'answer not saved'; end if;
+
+  -- refused: promote itself, change its status column through data, touch escrow / ledger, rewrite the dispute history,
+  -- settle for a different amount, write another partner's row, write directly to the table
+  begin perform public.partner_portal_commit(jsonb_build_array(jsonb_build_object('op', 'update', 'id', 'dddddddd-0000-4000-8000-0000000000c1', 'kind', 'partner', 'data',
+    (select data from public.partner_docs where id = 'dddddddd-0000-4000-8000-0000000000c1') || '{"tier":"gold"}'))); exception when insufficient_privilege then ok := true; end;
+  if not ok then raise exception 'partner promoted itself'; end if;
+  ok := false;
+  begin perform public.partner_portal_commit(jsonb_build_array(jsonb_build_object('op', 'update', 'id', 'dddddddd-0000-4000-8000-0000000000c1', 'kind', 'partner', 'data',
+    (select data from public.partner_docs where id = 'dddddddd-0000-4000-8000-0000000000c1') || '{"warnings":[]}'))); exception when insufficient_privilege then ok := true; end;
+  if not ok then raise exception 'partner deleted a warning'; end if;
+  ok := false;
+  begin perform public.partner_portal_commit(jsonb_build_array(jsonb_build_object('op', 'update', 'id', 'dddddddd-0000-4000-8000-0000000000c1', 'kind', 'partner', 'data',
+    (select data from public.partner_docs where id = 'dddddddd-0000-4000-8000-0000000000c1') || '{"docs":[{"slot":"photo","status":"accepted","path":"p2"}]}'))); exception when insufficient_privilege then ok := true; end;
+  if not ok then raise exception 'partner accepted its own document'; end if;
+  ok := false;
+  begin perform public.partner_portal_commit(jsonb_build_array(jsonb_build_object('op', 'update', 'id', 'dddddddd-0000-4000-8000-0000000000c4', 'kind', 'escrow', 'data', '{"state":"released"}'::jsonb))); exception when insufficient_privilege then ok := true; end;
+  if not ok then raise exception 'partner released escrow'; end if;
+  ok := false;
+  begin perform public.partner_portal_commit(jsonb_build_array(jsonb_build_object('op', 'insert', 'id', 'dddddddd-0000-4000-8000-0000000000d2', 'kind', 'ledger', 'org_id', 'dddddddd-0000-4000-8000-0000000000c1', 'data', '{"ref":"x","amount":999}'::jsonb))); exception when insufficient_privilege then ok := true; end;
+  if not ok then raise exception 'partner posted to the ledger'; end if;
+  ok := false;
+  begin perform public.partner_portal_commit(jsonb_build_array(jsonb_build_object('op', 'update', 'id', 'dddddddd-0000-4000-8000-0000000000c3', 'kind', 'dispute', 'data',
+    (select data from public.partner_docs where id = 'dddddddd-0000-4000-8000-0000000000c3') || '{"timeline":[{"action":"offer","amount":10000}]}'))); exception when insufficient_privilege then ok := true; end;
+  if not ok then raise exception 'partner rewrote the dispute timeline'; end if;
+  ok := false;
+  begin perform public.partner_portal_commit(jsonb_build_array(jsonb_build_object('op', 'update', 'id', 'dddddddd-0000-4000-8000-0000000000c3', 'kind', 'dispute', 'data',
+    (select data from public.partner_docs where id = 'dddddddd-0000-4000-8000-0000000000c3') || '{"status":"resolved","settlement":1}'))); exception when insufficient_privilege then ok := true; end;
+  if not ok then raise exception 'settlement other than the offer accepted'; end if;
+  ok := false;
+  begin perform public.partner_portal_commit(jsonb_build_array(jsonb_build_object('op', 'update', 'id', 'dddddddd-0000-4000-8000-000000000001', 'kind', 'partner', 'data', '{}'::jsonb))); exception when insufficient_privilege then ok := true; end;
+  if not ok then raise exception 'driver wrote another partner'; end if;
+  update public.partner_docs set status = 'active', data = data || '{"tier":"gold"}' where id = 'dddddddd-0000-4000-8000-0000000000c1';
+end $$;
+reset role;
+do $$ begin
+  if (select data ->> 'tier' from public.partner_docs where id = 'dddddddd-0000-4000-8000-0000000000c1') <> 'probation' then raise exception 'driver changed its tier'; end if;
+  if (select data ->> 'via' from public.partner_docs where id = 'dddddddd-0000-4000-8000-0000000000d1') <> 'portal' then raise exception 'portal audit not marked'; end if;
+  if (select (data ->> 'seq')::int from public.partner_docs where id = 'dddddddd-0000-4000-8000-0000000000c6') <> 11 then raise exception 'counter not moved'; end if;
+  if (select data ->> 'state' from public.partner_docs where id = 'dddddddd-0000-4000-8000-0000000000c4') <> 'held' then raise exception 'escrow moved'; end if;
+end $$;
+
+-- the claimant (supplier org 1) accepts the offer: resolved with exactly the offered amount; money stays for the platform
+select pg_temp.act('dddddddd-0000-4000-8000-0000000000a2') \g /dev/null
+set role authenticated;
+do $$ begin
+  perform public.partner_portal_commit(jsonb_build_array(jsonb_build_object('op', 'update', 'id', 'dddddddd-0000-4000-8000-0000000000c3', 'kind', 'dispute', 'data',
+    (select data from public.partner_docs where id = 'dddddddd-0000-4000-8000-0000000000c3') || '{"status":"resolved","settlement":10000,"timeline":[{"action":"opened"},{"action":"offer","amount":10000},{"action":"accepted","amount":10000}]}')));
+  if (select status from public.partner_docs where id = 'dddddddd-0000-4000-8000-0000000000c3') <> 'resolved' then raise exception 'acceptance not saved'; end if;
+end $$;
+reset role;
+
+select pg_temp.act(null) \g /dev/null
+set role anon;
+do $$ declare ok boolean := false; begin
+  begin perform public.partner_portal_commit('[]'); exception when insufficient_privilege then ok := true; end;
+  if not ok then raise exception 'anon executes partner_portal_commit'; end if;
+  ok := false;
+  begin perform public.partner_claim(); exception when insufficient_privilege then ok := true; end;
+  if not ok then raise exception 'anon executes partner_claim'; end if;
+  ok := false;
+  begin perform public.partner_policy(); exception when insufficient_privilege then ok := true; end;
+  if not ok then raise exception 'anon executes partner_policy'; end if;
+end $$;
+reset role;
+
 do $$ begin
   if exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
              where n.nspname = 'public' and p.proname like 'partner_%' and p.prosecdef

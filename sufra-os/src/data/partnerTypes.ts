@@ -287,6 +287,20 @@ export interface PartnerWarning {
   expiresAt: string;
   acknowledgedAt: string | null;
   severe: boolean;
+  /** who asked for it from another module ("logistics", "market") and what they sent (api.requestSuspension) */
+  source?: string | null;
+  evidence?: SuspensionEvidence[];
+}
+
+/** proof another module attaches to a suspension request: a note, a stored file path, a record in that module */
+export interface SuspensionEvidence {
+  kind: "note" | "photo" | "document" | "gps" | "record";
+  note: string;
+  /** private-bucket path, when a file */
+  path?: string | null;
+  /** the record in the asking module (shipment id, order id …) */
+  refType?: string | null;
+  refId?: string | null;
 }
 
 export interface PartnerSuspension {

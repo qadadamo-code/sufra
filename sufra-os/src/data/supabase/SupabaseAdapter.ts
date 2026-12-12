@@ -13,12 +13,18 @@ import { uuid } from "@/lib/id";
 import { nowIso } from "@/lib/time";
 import { loadJSON, saveJSON } from "@/lib/storage";
 import { authErrorOf, deviceId } from "@/auth/device";
+import { ACTOR_REQUIRED_EVENT, actorErrorOf, actorToken, setActor, takeActor } from "@/auth/actor";
 import { applyChange, runQuery } from "../query";
-import type { AuthApi, AuthUser, ChangeEvent, GuestApi, HistoryApi, Insertable, SecurityApi, Patch, Query, Repo, SyncStatus, Unsubscribe } from "../repo";
+import type { AuthApi, AuthUser, ChangeEvent, GuestApi, HistoryApi, Insertable, SecurityApi, SecuritySession, UnverifiedWrite, Patch, Query, Repo, SyncStatus, Unsubscribe } from "../repo";
 import { TABLE_NAMES, type CollectionName, type Membership, type Restaurant, type RowOf } from "../types";
 
 type AnyRow = { id: string } & Record<string, unknown>;
-type OutboxOp = { op: "insert" | "update" | "delete"; c: CollectionName; id: string; data?: Record<string, unknown>; at: string; tries?: number };
+/** actor: the acting person's token when the write was made (0170); rid: its restaurant (for the offline flag) */
+type OutboxOp = { op: "insert" | "update" | "delete"; c: CollectionName; id: string; data?: Record<string, unknown>; at: string; tries?: number; actor?: string | null; rid?: string | null };
+/** tables whose writes the server checks against the acting person (0170 sensitive_guard / delete guards) */
+const GUARDED = new Set<string>(["order_items", "payments", "cash_movements", "checks", "orders"]);
+/** of those, the ones the owner can review when a queued write could not be verified */
+const FLAGGABLE = new Set<string>(["order_items", "payments", "cash_movements", "checks"]);
 
 const OUTBOX_KEY = "sufra-os.outbox";
 /** tables in the Realtime publication (see migration) */
@@ -66,10 +72,20 @@ export class SupabaseAdapter implements Repo {
   private inflight = new Map<string, Promise<AnyRow[]>>();
   private flushing = false;
   private status: SyncStatus;
+  /** while the outbox replays an op: the token it was made with (null = none), instead of the current one */
+  private pinnedActor: { token: string | null } | null = null;
 
   constructor(url: string, anonKey: string) {
     // x-sufra-device: this device's random id — PIN throttling per device, device approval, audit chain (0120/0121)
-    this.client = createClient(url, anonKey, { auth: { persistSession: true, autoRefreshToken: true }, global: { headers: { "x-sufra-device": deviceId() } } });
+    // x-sufra-actor: the acting person on this device (0170, src/auth/actor.ts), added per request so it follows PIN changes
+    const withActor: typeof fetch = (input, init) => {
+      const token = this.pinnedActor ? this.pinnedActor.token : actorToken();
+      if (!token) return fetch(input, init);
+      const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined));
+      headers.set("x-sufra-actor", token);
+      return fetch(input, { ...init, headers });
+    };
+    this.client = createClient(url, anonKey, { auth: { persistSession: true, autoRefreshToken: true }, global: { headers: { "x-sufra-device": deviceId() }, fetch: withActor } });
     // a reset link is read while the client starts, before the app listens: remember it
     this.client.auth.onAuthStateChange((e) => {
       if (e === "PASSWORD_RECOVERY") this.recovering = true;
@@ -269,6 +285,8 @@ export class SupabaseAdapter implements Repo {
       }
       this.emit({ collection: op.c, type, id: op.id, origin: "local", rollback: true });
       this.setStatus({ error: String((e as Error).message ?? e) });
+      // nobody valid is acting on this device any more (token ended, revoked, other device): back to the PIN screen
+      if (actorErrorOf(e) === "actor_required" && typeof window !== "undefined") window.dispatchEvent(new CustomEvent(ACTOR_REQUIRED_EVENT));
       throw e;
     } finally {
       if (doneInsert) {
@@ -281,6 +299,9 @@ export class SupabaseAdapter implements Repo {
   private inserting = new Map<string, Promise<void>>();
 
   private enqueue(op: OutboxOp) {
+    // the write keeps the person who made it: replayed later with that token, whoever is signed in by then
+    if (op.actor === undefined) op.actor = actorToken();
+    if (op.rid === undefined) op.rid = ((op.data?.restaurantId as string | undefined) ?? (this.cacheOf(op.c).get(op.id)?.restaurantId as string | undefined)) ?? null;
     this.outbox.push(op);
     saveJSON(OUTBOX_KEY, this.outbox);
     this.setStatus({ pending: this.outbox.length });
@@ -307,9 +328,11 @@ export class SupabaseAdapter implements Repo {
       while (this.outbox.length) {
         const op = this.outbox[0];
         try {
+          this.pinnedActor = GUARDED.has(TABLE_NAMES[op.c]) ? { token: op.actor ?? null } : null;
           const row = await this.send(op);
           if (row) this.emit({ collection: op.c, type: op.op, id: op.id, row: row as never, origin: "local" });
         } catch (e) {
+          this.pinnedActor = null;
           // a write the server keeps refusing with a "network" error while the device is online (too big, blocked) would
           // hold every later write back for good: after 6 tries it is dropped and the error shown
           // (only when reads reach the server at the same time: a real outage keeps every write waiting)
@@ -320,8 +343,21 @@ export class SupabaseAdapter implements Repo {
             this.setStatus({ online: false });
             break;
           }
+          // 0170: a sensitive write made offline that the server can't verify now (token expired, approval typed
+          // offline) is handed to the owner instead of being lost or trusted
+          const why = actorErrorOf(e);
+          if (why && op.rid && FLAGGABLE.has(TABLE_NAMES[op.c])) {
+            const flagged = await this.flagUnverified(op, why);
+            if (flagged === "offline") {
+              saveJSON(OUTBOX_KEY, this.outbox);
+              this.setStatus({ online: false });
+              break;
+            }
+          }
           this.emit({ collection: op.c, type: op.op, id: op.id, origin: "local", rollback: true });
           this.setStatus({ error: String((e as Error).message ?? e) });
+        } finally {
+          this.pinnedActor = null;
         }
         this.outbox.shift();
         saveJSON(OUTBOX_KEY, this.outbox);
@@ -329,6 +365,19 @@ export class SupabaseAdapter implements Repo {
       }
     } finally {
       this.flushing = false;
+    }
+  }
+
+  /** hands a refused queued write to the owner's review list (security_unverified); "offline" = try again later */
+  private async flagUnverified(op: OutboxOp, why: string): Promise<"ok" | "offline" | "failed"> {
+    try {
+      const { error } = await this.client.rpc("security_flag_unverified", {
+        p_restaurant_id: op.rid, p_table: TABLE_NAMES[op.c], p_op: op.op, p_row_id: op.id, p_data: rowToDb(op.data ?? {}), p_reason: why, p_queued_at: op.at,
+      });
+      if (error) return isNetworkError(error) ? "offline" : "failed";
+      return "ok";
+    } catch (e) {
+      return isNetworkError(e) ? "offline" : "failed";
     }
   }
 
@@ -522,12 +571,12 @@ export class SupabaseAdapter implements Repo {
     verifyPin: async (restaurantId, membershipId, pin) => {
       const { data, error } = await this.client.rpc("verify_staff_pin", { p_restaurant_id: restaurantId, p_membership_id: membershipId, p_pin: pin });
       if (error) throw authErrorOf(error);
-      return data ? rowFromDb<Membership>(data as Record<string, unknown>) : null;
+      return data ? rowFromDb<Membership>(takeActor(data as Record<string, unknown>, restaurantId)) : null;
     },
     verifyAnyPin: async (restaurantId, pin) => {
       const { data, error } = await this.client.rpc("verify_any_pin", { p_restaurant_id: restaurantId, p_pin: pin });
       if (error) throw authErrorOf(error);
-      return data ? rowFromDb<Membership>(data as Record<string, unknown>) : null;
+      return data ? rowFromDb<Membership>(takeActor(data as Record<string, unknown>, restaurantId)) : null;
     },
     verifyApproverPin: async (restaurantId, pin, ids) => {
       const { data, error } = await this.client.rpc("verify_approver_pin", { p_restaurant_id: restaurantId, p_pin: pin, p_ids: ids });
@@ -559,6 +608,31 @@ export class SupabaseAdapter implements Repo {
       const { data, error } = await this.client.rpc("pin_roster", { p_restaurant_id: restaurantId });
       if (error) throw error;
       return ((data as Record<string, unknown>[]) ?? []).map((r) => rowFromDb<Membership>(r));
+    },
+    // security (0170): the acting person on a shared device — src/auth/actor.ts
+    startActor: async (restaurantId) => {
+      const { data, error } = await this.client.rpc("actor_from_password", { p_restaurant_id: restaurantId });
+      if (error) {
+        if (error.message === "reauth_required") return false;
+        throw authErrorOf(error);
+      }
+      const r = data as { id?: string; actor_token?: string; actor_expires?: string } | null;
+      if (!r?.id || !r.actor_token || !r.actor_expires) return false;
+      setActor({ token: r.actor_token, expires: r.actor_expires, membershipId: r.id, restaurantId });
+      return true;
+    },
+    endActor: async (restaurantId) => {
+      try {
+        if (actorToken()) await this.client.rpc("actor_end", { p_restaurant_id: restaurantId });
+      } finally {
+        setActor(null);
+      }
+    },
+    deviceStatus: async (restaurantId) => {
+      const { data, error } = await this.client.rpc("security_device_status", { p_restaurant_id: restaurantId });
+      if (error) throw authErrorOf(error);
+      const r = data as { status?: string; sessionRevoked?: boolean; actor?: string | null } | null;
+      return r ? { status: r.status ?? "new", sessionRevoked: !!r.sessionRevoked, actor: r.actor ?? null } : null;
     },
     // security (0120): device registry + Supabase Auth TOTP — src/auth/mfa.ts
     registerDevice: async (restaurantId, label) => {
@@ -600,12 +674,12 @@ export class SupabaseAdapter implements Repo {
     devices: async (restaurantId) => {
       const { data, error } = await this.client
         .from("security_devices")
-        .select("device_id, status, label, user_agent, first_seen, last_seen, last_ip")
+        .select("device_id, status, label, user_agent, first_seen_at, last_seen_at, last_ip")
         .eq("restaurant_id", restaurantId)
-        .order("last_seen", { ascending: false })
+        .order("last_seen_at", { ascending: false })
         .limit(200);
       if (error) throw error;
-      return (data ?? []).map((r) => ({ deviceId: r.device_id, status: r.status, label: r.label, userAgent: r.user_agent, firstSeen: r.first_seen, lastSeen: r.last_seen, lastIp: r.last_ip }));
+      return (data ?? []).map((r) => ({ deviceId: r.device_id, status: r.status, label: r.label, userAgent: r.user_agent, firstSeen: r.first_seen_at, lastSeen: r.last_seen_at, lastIp: r.last_ip }));
     },
     setDevice: async (restaurantId, device, status, label) => {
       const { error } = await this.client.rpc("security_set_device", { p_restaurant_id: restaurantId, p_device_id: device, p_status: status, p_label: label ?? null });
@@ -625,6 +699,42 @@ export class SupabaseAdapter implements Repo {
       const { data, error } = await this.client.rpc("audit_chain_verify", { p_restaurant_id: restaurantId });
       if (error) throw authErrorOf(error);
       return data as Awaited<ReturnType<SecurityApi["verifyAudit"]>>;
+    },
+    // 0170: sessions, remote sign-out, offline writes waiting for the owner, the saved permission matrix
+    sessions: async (restaurantId) => {
+      const { data, error } = await this.client.rpc("security_sessions", { p_restaurant_id: restaurantId });
+      if (error) throw authErrorOf(error);
+      return (data ?? []) as SecuritySession[];
+    },
+    revokeSession: async (restaurantId, sessionId) => {
+      const { data, error } = await this.client.rpc("security_revoke_session", { p_restaurant_id: restaurantId, p_session_id: sessionId });
+      if (error) throw authErrorOf(error);
+      return data as { signedOut: boolean };
+    },
+    revokeMember: async (restaurantId, membershipId) => {
+      const { data, error } = await this.client.rpc("security_revoke_member_sessions", { p_restaurant_id: restaurantId, p_membership_id: membershipId });
+      if (error) throw authErrorOf(error);
+      return data as { tokens: number; sessions: number; shared: boolean };
+    },
+    revokeDevice: async (restaurantId, device, block = false) => {
+      const { data, error } = await this.client.rpc("security_revoke_device", { p_restaurant_id: restaurantId, p_device_id: device, p_block: block });
+      if (error) throw authErrorOf(error);
+      return data as { tokens: number; signedOut: boolean; shared: boolean; blocked: boolean };
+    },
+    unverified: async (restaurantId) => {
+      const { data, error } = await this.client.rpc("security_unverified_list", { p_restaurant_id: restaurantId });
+      if (error) throw authErrorOf(error);
+      return (data ?? []) as UnverifiedWrite[];
+    },
+    resolveUnverified: async (restaurantId, id, approve) => {
+      const { data, error } = await this.client.rpc("security_resolve_unverified", { p_restaurant_id: restaurantId, p_id: id, p_approve: approve });
+      if (error) throw authErrorOf(error);
+      return data as "approved" | "rejected";
+    },
+    permissionMatrix: async (restaurantId) => {
+      const { data, error } = await this.client.rpc("permission_matrix", { p_restaurant_id: restaurantId });
+      if (error) throw authErrorOf(error);
+      return (data ?? null) as Record<string, string[]> | null;
     },
   };
 

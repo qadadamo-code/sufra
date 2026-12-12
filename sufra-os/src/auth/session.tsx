@@ -7,14 +7,15 @@
  *    (automatically in local demo mode; by a manager's email sign-in in cloud mode) and any staff member
  *    with a PIN can take it over. "Lock" returns to the staff picker without signing the device out.
  */
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { setDefaultCurrency } from "@/lib/money";
 import { useRepo, ScopeProvider } from "@/data/hooks";
 import type { AuthUser } from "@/data/repo";
 import type { Branch, Membership, Restaurant } from "@/data/types";
 import { loadJSON, loadRaw, saveJSON, saveRaw } from "@/lib/storage";
 import { DEMO_RESTAURANT_ID } from "@/data/seedIds";
-import { can, type Permission } from "./permissions";
+import { can, setPermissionOverrides, type Permission, type StoredMatrix } from "./permissions";
+import { ACTOR_REQUIRED_EVENT, currentActor, setActor } from "./actor";
 import { markWelcome } from "./welcome";
 import { forgetPin, rememberPin } from "./biometric";
 import { clearAuthCaches } from "./device";
@@ -77,6 +78,19 @@ const INITIAL: SessionState = { status: "booting", user: null, memberships: [], 
 export function SessionProvider({ children }: { children: ReactNode }) {
   const repo = useRepo();
   const [s, setS] = useState<SessionState>(INITIAL);
+  /** bumps when the owner's saved permission matrix is (re)loaded, so can() answers are re-read */
+  const [permsVersion, setPermsVersion] = useState(0);
+  const ridRef = useRef<string | null>(null);
+  ridRef.current = s.restaurant?.id ?? s.deviceRestaurantId;
+  /** 0170: an email sign-in is the acting person only right after the password (src/auth/actor.ts); best effort */
+  const startActor = useCallback(
+    async (rid: string, membershipId?: string) => {
+      const a = currentActor();
+      if (a && a.restaurantId === rid && (!membershipId || a.membershipId === membershipId)) return;
+      await repo.auth.startActor?.(rid).catch(() => false);
+    },
+    [repo],
+  );
 
   const loadTenant = useCallback(
     async (rid: string, staff: Membership | null) => {
@@ -119,11 +133,14 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       const savedR = loadRaw(RESTAURANT_KEY);
       const pick = memberships.find((x) => x.restaurant.id === savedR) ?? memberships[0];
       const t = await loadTenant(pick.restaurant.id, pick.membership);
-      if (t) return setS({ status: "ready", user, memberships, ...t, staff: pick.membership, method: "password", deviceRestaurantId: device, resting: false, offline: false });
+      if (t) {
+        await startActor(pick.restaurant.id, pick.membership.id);
+        return setS({ status: "ready", user, memberships, ...t, staff: pick.membership, method: "password", deviceRestaurantId: device, resting: false, offline: false });
+      }
     }
     // 3) nobody: a paired device shows the PIN screen
     setS({ ...INITIAL, status: device ? "locked" : "signed-out", user, memberships, deviceRestaurantId: device, offline });
-  }, [repo, loadTenant]);
+  }, [repo, loadTenant, startActor]);
 
   useEffect(() => {
     void boot();
@@ -150,10 +167,12 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       const pick = memberships.find((x) => x.restaurant.id === savedR) ?? memberships[0];
       saveRaw(DEVICE_KEY, pick.restaurant.id);
       saveRaw(EMAIL_KEY, "1");
+      setActor(null);
+      await startActor(pick.restaurant.id, pick.membership.id);
       markWelcome();
       await boot();
     },
-    [repo, boot],
+    [repo, boot, startActor],
   );
 
   const linkDevice = useCallback(
@@ -162,6 +181,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       const r = await repo.auth.linkDevice(phone, pin);
       if (!r.ok || !r.email || !r.password || !r.restaurant_id || !r.membership_id) return { ok: false, reason: r.reason, email: r.email };
       await repo.auth.signInWithPassword(r.email, r.password);
+      // the PIN was checked by link_device and the password is seconds old: this person is the actor (0170)
+      setActor(null);
+      await startActor(r.restaurant_id, r.membership_id);
       // the device is now linked to the restaurant, and this person is in with a PIN session (lock, auto-lock, bio)
       saveRaw(DEVICE_KEY, r.restaurant_id);
       saveRaw(EMAIL_KEY, "");
@@ -172,7 +194,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       await boot();
       return { ok: true };
     },
-    [repo, boot],
+    [repo, boot, startActor],
   );
 
   const pinSignIn = useCallback(
@@ -197,11 +219,15 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   const lock = useCallback(() => {
     forgetPin();
+    // the acting person's token ends on the server too (0170); the next person types a PIN
+    const rid = ridRef.current;
+    if (rid && repo.auth.endActor) void repo.auth.endActor(rid).catch(() => undefined);
+    else setActor(null);
     saveJSON(PIN_KEY, null);
     saveRaw(EMAIL_KEY, "");
     saveRaw(REST_KEY, "");
     setS((p) => ({ ...p, status: p.deviceRestaurantId ? "locked" : "signed-out", staff: null, method: null, resting: false }));
-  }, []);
+  }, [repo]);
 
   const rest = useCallback(() => {
     saveRaw(REST_KEY, "1");
@@ -225,6 +251,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     forgetPin();
     saveJSON(PIN_KEY, null);
     saveRaw(EMAIL_KEY, "");
+    const rid = ridRef.current;
+    if (rid && repo.auth.endActor) await repo.auth.endActor(rid).catch(() => undefined);
+    setActor(null);
     await repo.auth.signOut();
     // security: the service worker keeps a copy of the sign-in token for approval notifications; drop it with the session
     await clearAuthCaches();
@@ -300,10 +329,70 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     };
   }, [repo, s.staff?.id, s.restaurant, lock]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // 0170: the server refused a write because nobody valid is acting on this device (token ended or revoked): lock
+  const acting = s.status === "ready" && !!s.staff;
+  useEffect(() => {
+    if (!acting) return;
+    const onRequired = () => lock();
+    window.addEventListener(ACTOR_REQUIRED_EVENT, onRequired);
+    return () => window.removeEventListener(ACTOR_REQUIRED_EVENT, onRequired);
+  }, [acting, lock]);
+
+  // 0170: an owner signed this session out from Settings → Security: the device signs itself out
+  const statusRid = s.user ? (s.restaurant?.id ?? s.deviceRestaurantId) : null;
+  useEffect(() => {
+    if (!statusRid || !repo.auth.deviceStatus) return;
+    let stop = false;
+    const check = () =>
+      void repo.auth.deviceStatus?.(statusRid).then((st) => {
+        if (!stop && st?.sessionRevoked) void signOut();
+      }).catch(() => undefined);
+    const onVisible = () => document.visibilityState === "visible" && check();
+    check();
+    const t = setInterval(check, 120_000);
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      stop = true;
+      clearInterval(t);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [repo, statusRid, signOut]);
+
+  // the owner's saved permission matrix (Back office → permissions) applies on top of the built-in one
+  const matrixRid = s.restaurant?.id ?? null;
+  useEffect(() => {
+    if (!matrixRid) return;
+    let stop = false;
+    const load = async () => {
+      let m: StoredMatrix | null = null;
+      try {
+        if (repo.security?.permissionMatrix) m = await repo.security.permissionMatrix(matrixRid);
+        else {
+          const [doc] = await repo.list("boDocs", { where: { kind: "matrix", code: "roles", status: "active" } } as never);
+          m = ((doc as { data?: { matrix?: StoredMatrix } } | undefined)?.data?.matrix ?? null) as StoredMatrix | null;
+        }
+      } catch {
+        return; // keep what is in force; the built-in matrix until a record is read
+      }
+      if (stop) return;
+      setPermissionOverrides(m);
+      setPermsVersion((v) => v + 1);
+    };
+    void load();
+    const off = repo.subscribe(["boDocs"], matrixRid, (e) => {
+      if ((e.row as { kind?: string } | undefined)?.kind === "matrix") void load();
+    });
+    return () => {
+      stop = true;
+      off();
+      setPermissionOverrides(null);
+    };
+  }, [repo, matrixRid]);
+
   const role = s.staff?.role ?? null;
   const api = useMemo<SessionApi>(
     () => ({ ...s, role, can: (p) => can(role, p), signIn, linkDevice, pinSignIn, lock, rest, wake, signOut, switchRestaurant, switchBranch }),
-    [s, role, signIn, linkDevice, pinSignIn, lock, rest, wake, signOut, switchRestaurant, switchBranch],
+    [s, role, signIn, linkDevice, pinSignIn, lock, rest, wake, signOut, switchRestaurant, switchBranch, permsVersion], // eslint-disable-line react-hooks/exhaustive-deps
   );
 
   // amounts without an explicit currency follow the restaurant (EGP / SAR)

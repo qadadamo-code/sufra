@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { major } from "@/lib/money";
 import type { CarrierData, ShipmentData, TermsData } from "@/data/logisticsTypes";
-import { DEFAULT_ZONES, covers, endMatch, laneFor, zoneOf } from "./lib/zones";
+import { DEFAULT_ZONES, covers, endMatch, laneFor, zoneOf, zonesServed } from "./lib/zones";
 import { compareQuotes, fits, loadOf, priceFor, roadKm } from "./lib/pricing";
 import { defaultTerms, lateRaw, latePenalty, damageLiability, shipmentCharges } from "./lib/terms";
 import { applyMove, canMove, moveProblem, nextStates } from "./lib/lifecycle";
@@ -287,6 +287,13 @@ describe("scorecards, settings, tracking, partners", () => {
     expect(partnerKindOf("chilled")).toBe("shipping_company");
     expect(partnerKindOf("supplier_fleet")).toBeNull();
   });
+  it("draws a carrier's coverage from its lanes", () => {
+    const one = zonesServed({ lanes: [{ from: "gov:cairo", to: "gov:alex", base: 1, etaHours: 4 }] as never });
+    expect(one.length).toBeGreaterThan(0);
+    expect(one.every((z) => z.gov === "cairo" || z.gov === "alex")).toBe(true);
+    expect(zonesServed({ lanes: [{ from: "*", to: "*", base: 1, etaHours: 4 }] as never }).length).toBe(DEFAULT_ZONES.length);
+    expect(zonesServed({ lanes: [] as never }).length).toBe(0);
+  });
 });
 
 describe("demo seed", () => {
@@ -327,3 +334,26 @@ function demoShipment(k: "warm" | "assigned" | "transit"): ShipmentData {
 }
 
 void (null as unknown as TermsData);
+
+describe("suspension through Partners", () => {
+  const fake = () => {
+    const rows = new Map<string, LgxDoc>();
+    const db = { update: async (_c: string, id: string, p: Record<string, unknown>) => { const r = { ...rows.get(id)!, ...p } as LgxDoc; rows.set(id, r); return r; }, audit: async () => undefined } as unknown as import("@/data/hooks").Db;
+    return { rows, db };
+  };
+  const actor = { id: "u", name: "Sufra", role: "platform" } as never;
+  const carrier = { id: "c9", kind: "carrier", status: "active", data: { kind: "last_mile" } } as unknown as LgxDoc;
+  it("a Partners warning does not suspend the row; a suspension does; unknown falls back to the row", async () => {
+    for (const [outcome, status] of [["warned", "active"], ["suspended", "suspended"], ["unknown", "suspended"]] as const) {
+      const { rows, db } = fake();
+      rows.set(carrier.id, carrier);
+      registerPartnerHooks({ standing: () => null, suspend: async () => outcome });
+      const r = await suspendCarrier(db, carrier, { ar: "x", en: "x" }, true, actor);
+      expect(r).toBe(outcome === "warned" ? "warned" : "suspended");
+      expect(rows.get(carrier.id)!.status).toBe(status);
+    }
+    registerPartnerHooks({ standing: () => null, reinstate: async () => "banned" });
+    await expect(reinstateCarrier(fake().db, carrier, "ok", actor)).rejects.toThrow();
+    registerPartnerHooks(null);
+  });
+});

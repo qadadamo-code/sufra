@@ -14,6 +14,7 @@ import { ago } from "@/lib/time";
 import { PageHeader } from "@/shell/PageHeader";
 import { Badge, Button, Card, CardHeader, EmptyState, Input, OtpInput, Segmented, Spinner, useToast } from "@/ui";
 import { SettingsNav } from "../SettingsNav";
+import { DeviceSignOut, SessionsCard, UnverifiedCard } from "./SessionsCard";
 
 type Overview = Awaited<ReturnType<NonNullable<ReturnType<typeof useDb>["repo"]["security"]>["overview"]>>;
 
@@ -132,6 +133,8 @@ export default function SecurityPage() {
         <>
           {mfa ? <MfaCard /> : null}
 
+          {rid ? <UnverifiedCard api={api} rid={rid} onFail={fail} /> : null}
+
           <Card className="p-5">
             <CardHeader icon={<KeyRound />} title={L("ملخص آخر ٢٤ ساعة", "Last 24 hours")} />
             {failed ? (
@@ -209,6 +212,7 @@ export default function SecurityPage() {
                         {L("وافق", "Approve")}
                       </Button>
                     ) : null}
+                    {d.deviceId !== mine && rid ? <DeviceSignOut api={api} rid={rid} deviceId={d.deviceId} onFail={fail} onDone={() => void load()} /> : null}
                     {d.status !== "blocked" && d.deviceId !== mine ? (
                       <Button size="sm" variant="danger-soft" disabled={busy === d.deviceId} onClick={() => void setDevice(d, "blocked")}>
                         {L("أوقف", "Block")}
@@ -219,6 +223,8 @@ export default function SecurityPage() {
               </ul>
             )}
           </Card>
+
+          {rid ? <SessionsCard api={api} rid={rid} onFail={fail} onChanged={() => void load()} /> : null}
 
           <Card className="p-5">
             <CardHeader icon={<Link2 />} title={L("سجل الحركات المحمي", "Tamper-evident audit log")} subtitle={L("كل حركة فلوس وخصم ومرتبات وصلاحيات متسلسلة ببصمة؛ لو حد عدل حاجة في قاعدة البيانات هتبان هنا", "Every money, discount, payroll and permission change is hash-chained; any edit in the database shows here")} />

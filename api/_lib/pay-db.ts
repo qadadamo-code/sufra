@@ -59,7 +59,9 @@ export interface PayDb {
   /** atomic compare-and-set of payment_intents.refunded (no two refunds can both pass the "refundable" check) */
   casRefunded?(id: string, from: number, to: number): Promise<boolean>;
   /** may this user record "approved by <membership>"? (step_up_check with the user's token: self, or a manager PIN grant) */
-  stepUpOk?(userJwt: string, restaurantId: string, approverId: string): Promise<boolean>;
+  /** `actor`: the shared-device actor token + device id from the request (0170), forwarded so the database can tell
+   *  which person at the till holds the approver's grant */
+  stepUpOk?(userJwt: string, restaurantId: string, approverId: string, actor?: { token?: string | null; device?: string | null }): Promise<boolean>;
   /** guest booking deposit: the amount from the restaurant's rule (pay_booking_deposit_quote, 0126_guest_deposits.sql) */
   bookingDeposit?(restaurantId: string, reservationId: string): Promise<BookingDepositQuote | null>;
   /** the deposit intent of this booking that is still waiting for the gateway, if any (idempotent "pay" taps) */
@@ -152,9 +154,12 @@ export function payDb(env: Env, fetchImpl: typeof fetch = fetch): PayDb | null {
     },
     openIntentFor: (rid, ref) =>
       one(`payment_intents?restaurant_id=eq.${enc(rid)}&kind=eq.deposit&purpose_ref=eq.${enc(ref)}&status=in.(requires_action,processing)&expires_at=gt.${enc(new Date().toISOString())}&order=created_at.desc&select=*`),
-    async stepUpOk(jwt, rid, approver) {
+    async stepUpOk(jwt, rid, approver, actor) {
+      const headers: Record<string, string> = {};
+      if (actor?.token && /^[0-9a-f]{64}$/.test(actor.token)) headers["x-sufra-actor"] = actor.token;
+      if (actor?.device && /^[A-Za-z0-9_-]{8,64}$/.test(actor.device)) headers["x-sufra-device"] = actor.device;
       try {
-        return (await rest<boolean>("rpc/step_up_check", { method: "POST", body: JSON.stringify({ p_restaurant_id: rid, p_approver: approver }) }, jwt)) === true;
+        return (await rest<boolean>("rpc/step_up_check", { method: "POST", headers, body: JSON.stringify({ p_restaurant_id: rid, p_approver: approver }) }, jwt)) === true;
       } catch {
         return false;
       }

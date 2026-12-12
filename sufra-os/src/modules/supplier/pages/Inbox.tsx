@@ -15,7 +15,7 @@ import { priceIndex } from "@/modules/market/lib/smart";
 import { roadKm } from "@/modules/market/lib/geo";
 import { pref } from "@/modules/market/settings";
 import { submitBid, withdrawBid, type SupplierActor } from "@/modules/market/ops";
-import { dt, errText, useMoney } from "@/modules/market/ui/shared";
+import { dayStr, dt, errText, useMoney } from "@/modules/market/ui/shared";
 
 export default function Inbox({ supplier, actor }: { supplier: MarketSupplier; actor: SupplierActor }) {
   const { L, lang } = useT();
@@ -47,7 +47,7 @@ export default function Inbox({ supplier, actor }: { supplier: MarketSupplier; a
               <button key={r.id} type="button" onClick={() => setSel(r)} className="grid gap-1.5 rounded-2xl border border-line bg-surface p-4 text-start hover:bg-surface-2 md:grid-cols-[1fr_auto] md:items-center">
                 <span className="grid gap-1">
                   <span className="flex flex-wrap items-center gap-2 font-bold">{r.restaurantName} · {r.title}{r.mode === "sealed" ? <Badge size="sm" icon={<Lock />}>{L("مظروف مغلق", "Sealed")}</Badge> : <Badge size="sm" tone="info">{L("مزاد مفتوح", "Open auction")}</Badge>}{b?.counter ? <Badge size="sm" tone="warn" icon={<MessageSquareReply />}>{L("عرض مضاد", "Counter-offer")}</Badge> : null}{b && b.status !== "submitted" ? <Badge size="sm" tone={b.status === "won" ? "ok" : b.status === "partial" ? "brass" : "neutral"}>{b.status}</Badge> : null}</span>
-                  <span className="text-[12.5px] text-muted">{mineLines.length}/{r.lines.length} {L("صنف بتبيعه", "lines you sell")} · <span className="num">{roadKm(supplier.depot, r.point)}</span> {L("كم", "km")} · {L("مطلوب", "needed")} {r.neededFrom} · {L("آخر ميعاد", "deadline")} {dt(r.deadline, lang)} · {count} {L("عرض", "bids")}{r.round > 1 ? ` · ${L("جولة", "round")} ${r.round}` : ""}</span>
+                  <span className="text-[12.5px] text-muted">{mineLines.length}/{r.lines.length} {L("صنف بتبيعه", "lines you sell")} · <span className="num">{roadKm(supplier.depot, r.point)}</span> {L("كم", "km")} · {L("مطلوب", "needed")} {dayStr(r.neededFrom, lang)} · {L("آخر ميعاد", "deadline")} {dt(r.deadline, lang)} · {count} {L("عرض", "bids")}{r.round > 1 ? ` · ${L("جولة", "round")} ${r.round}` : ""}</span>
                 </span>
                 <span className="flex items-center gap-2">{rank ? <Badge tone={rank.rank === 1 ? "ok" : "warn"}>{L(`ترتيبك ${rank.rank} من ${rank.of}`, `You're #${rank.rank} of ${rank.of}`)}</Badge> : null}{b ? <span className="num font-bold">{money(bidValue(b))}</span> : null}</span>
               </button>
@@ -109,7 +109,7 @@ function BidDialog({ rfq, supplier, actor, bid, onClose }: { rfq: MarketRfq; sup
     catch (e) { toast({ title: errText(e), tone: "error" }); } finally { setBusy(false); }
   };
   return (
-    <Dialog open onClose={onClose} size="xl" title={`${rfq.restaurantName} · ${rfq.title}`} description={`${L("آخر ميعاد", "Deadline")} ${dt(rfq.deadline, lang)} · ${L("مطلوب", "needed")} ${rfq.neededFrom} → ${rfq.neededTo}${rfq.qualityNotes ? ` · ${rfq.qualityNotes}` : ""}`}
+    <Dialog open onClose={onClose} size="xl" title={`${rfq.restaurantName} · ${rfq.title}`} description={`${L("آخر ميعاد", "Deadline")} ${dt(rfq.deadline, lang)} · ${L("مطلوب", "needed")} ${dayStr(rfq.neededFrom, lang)}${rfq.neededTo && rfq.neededTo !== rfq.neededFrom ? ` → ${dayStr(rfq.neededTo, lang)}` : ""}${rfq.qualityNotes ? ` · ${rfq.qualityNotes}` : ""}`}
       footer={live ? (
         <div className="flex w-full flex-wrap items-center gap-2">
           <span className="num font-extrabold">{money(total)}</span>

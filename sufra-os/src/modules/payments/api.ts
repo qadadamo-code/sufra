@@ -8,6 +8,8 @@
  * Local backend → DemoProvider (rows in `paymentIntents`, recorded like the webhook would). Cloud → POST /api/pay-intent,
  * which re-validates the amount, picks the restaurant's gateway and returns the hosted-checkout URL.
  */
+import { actorToken } from "@/auth/actor";
+import { deviceId } from "@/auth/device";
 import type { Repo } from "@/data/repo";
 import type { Check, PaymentIntentKind, PaymentIntentRow, OnlineMethod } from "@/data/types";
 import type { Currency, Units } from "@/lib/money";
@@ -88,7 +90,10 @@ export async function refundIntent(repo: Repo, pi: PaymentIntentRow, amount: Uni
     await repo.update("paymentIntents", pi.id, { refunded: pi.refunded + amount });
     return;
   }
-  await payFetch("pay-refund", { method: "POST", body: JSON.stringify({ intentId: pi.id, amount, reason, approvedBy: by.approvedBy }) });
+  // the acting person at the till (0170): lets the server match the approver's PIN grant to whoever asked for it
+  const tok = actorToken();
+  const headers: Record<string, string> = { "x-sufra-device": deviceId(), ...(tok ? { "x-sufra-actor": tok } : {}) };
+  await payFetch("pay-refund", { method: "POST", headers, body: JSON.stringify({ intentId: pi.id, amount, reason, approvedBy: by.approvedBy }) });
 }
 
 export interface PayServerStatus {

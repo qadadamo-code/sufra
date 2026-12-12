@@ -403,7 +403,7 @@ export async function handleRefund(req: Request, d: Deps): Promise<Response> {
   // for it on this account (step_up_check). A bare id in the body is not proof (was: written as sent).
   let approvedBy = requestedBy;
   if (typeof b.approvedBy === "string" && UUID.test(b.approvedBy) && b.approvedBy !== requestedBy) {
-    if (!d.db.stepUpOk || !(await d.db.stepUpOk(jwt, intent.restaurant_id, b.approvedBy))) return bad("step_up_required", 403);
+    if (!d.db.stepUpOk || !(await d.db.stepUpOk(jwt, intent.restaurant_id, b.approvedBy, { token: req.headers.get("x-sufra-actor"), device: req.headers.get("x-sufra-device") }))) return bad("step_up_required", 403);
     approvedBy = b.approvedBy;
   }
   const reason = String(b.reason ?? "").slice(0, 200);

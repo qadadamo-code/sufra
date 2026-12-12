@@ -28,7 +28,7 @@ export interface BoAccount {
 }
 
 export interface JournalLine { account: string; debit: Pt; credit: Pt; costCentre?: string; memo?: string }
-export type JournalSource = "sale" | "refund" | "purchase" | "payroll" | "waste" | "cash" | "custody" | "transfer" | "manual" | "closing" | "depreciation";
+export type JournalSource = "sale" | "refund" | "purchase" | "payroll" | "waste" | "cash" | "custody" | "transfer" | "manual" | "closing" | "depreciation" | "logistics"; // logistics: freight, penalties, COD, payouts (src/modules/logistics/lib/posting.ts)
 export type JournalStatus = "draft" | "pending_approval" | "posted" | "reversed";
 export interface Journal {
   id: string;

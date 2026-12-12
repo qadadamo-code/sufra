@@ -422,6 +422,10 @@ Spec: `docs/spec/market.md` (10 headlines, 105 capabilities, 109 settings). Plan
   desk, analytics, platform settings.
 - Hooks for other teams: Logistics (`deliveryMode: "sufra"`, `deliveryRef`, `side: "logistics"` events) and Partners
   (escrow on the order, disputes, onboarding status) — see `src/modules/market/hooks.ts`.
+- Partners & Trust (`src/modules/market/partnersBridge.ts` → `src/modules/partners/api.ts`): suspended / banned suppliers
+  leave the catalogue and can't bid or be awarded; the tier is a badge and nudges «best overall»; probation suppliers are
+  capped (`trust.probationMaxOrder`, `trust.probationMaxOpen`); pay-later stays within the restaurant's Partners credit;
+  online payments are held in escrow at checkout and released at the GRN (short amount stays held).
 - Owner setup: online payment needs `PAYMOB_SECRET_KEY` (shown as «needs owner setup»), WhatsApp RFQ alerts need
   `WHATSAPP_TOKEN` / `WHATSAPP_PHONE_ID`. In Supabase mode supplier staff sign in with their auth user and unlock with
   `market_supplier_pin_ok` (bcrypt, 5 misses → 5 min lock).

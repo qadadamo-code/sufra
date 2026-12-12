@@ -1,13 +1,17 @@
-import { useMemo } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Banknote, FileText, HandCoins, Wallet } from "lucide-react";
-import { useDb } from "@/data/hooks";
+import { useDb, useLive } from "@/data/hooks";
+import { useSession } from "@/auth/session";
+import { cairoToday } from "@/modules/cc/backoffice/data";
+import { BookOpenCheck } from "lucide-react";
 import { useT } from "@/i18n/i18n";
 import { Badge, Button, Card, CardHeader, DataTable, KpiStrip, useToast, type DataColumn } from "@/ui";
 import type { EntryData, LgxDoc, PartyRef, StatementData } from "@/data/logisticsTypes";
 import { ENTRY_LABEL, SUFRA, codReconciliation, payable, walletOf, type CodRow } from "../lib/billing";
 import { PARTY_LABEL } from "../lib/terms";
 import { num } from "../lib/settings";
-import { cdata, ddata, edata, issueStatement, recordPayout, remitCod, sdata } from "../ops";
+import { cdata, ddata, edata, issueStatement, postEntriesToBooks, recordPayout, remitCod, sdata } from "../ops";
+import { journalForEntry } from "../lib/posting";
 import { useFmt } from "../ui";
 import { useActor } from "./ShipmentsPage";
 import type { LgxView } from "../useLgx";
@@ -45,6 +49,7 @@ export default function MoneyPage({ v }: { v: LgxView }) {
 
   return (
     <div className="space-y-4">
+      {v.perspective === "restaurant" && v.partyId && num(v.settings, "wallet.postToBooks") ? <BooksCard v={v} restaurantId={v.partyId} /> : null}
       {main ? (
         <KpiStrip cols={4} items={[
           { key: "b", label: L("الرصيد", "Balance"), value: money(main.w.balance), tone: main.w.balance >= 0 ? "ok" : "danger", icon: <Wallet />, hint: main.p.name },
@@ -124,6 +129,51 @@ function CodCard({ rows, v, onRemit }: { rows: CodRow[]; v: LgxView; onRemit: (r
           </li>
         ))}
       </ul>
+    </Card>
+  );
+}
+
+/** Logistics money on the restaurant's books (Back-office journals): auto-posts new entries for whoever may post. */
+function BooksCard({ v, restaurantId }: { v: LgxView; restaurantId: string }) {
+  const { L } = useT();
+  const db = useDb();
+  const { role, can } = useSession();
+  const { toast } = useToast();
+  const boDocs = useLive("boDocs");
+  const periods = useLive("boPeriods");
+  const [busy, setBusy] = useState(false);
+  const mayPost = can("accounting.post");
+  const today = cairoToday();
+  const pending = useMemo(() => v.entries.filter((e) => {
+    if (edata(e).journalId) return false;
+    return !!journalForEntry({ id: e.id, amount: e.amount, date: (e.date ?? e.createdAt).slice(0, 10), branchId: e.branchId, data: edata(e) }, restaurantId, { today });
+  }), [v.entries, restaurantId, today]);
+  const posted = v.entries.filter((e) => edata(e).journalId).length;
+  const run = async (auto: boolean) => {
+    if (busy || !pending.length) return;
+    setBusy(true);
+    try {
+      const n = await postEntriesToBooks(db, {
+        restaurantId, entries: pending, shipments: v.shipments, boDocs: boDocs.data, role: role ?? "",
+        periods: periods.data.map((p) => ({ month: p.month, branchId: p.branchId ?? "all", state: p.state })), today,
+      });
+      if (!auto || n) toast({ title: L(`اترحّل ${n} قيد للحسابات`, `${n} journals posted`), tone: "success" });
+    } catch (err) {
+      toast({ title: L("الترحيل ماتمش", "Posting failed"), tone: "error" });
+      console.error(err);
+    } finally { setBusy(false); }
+  };
+  const tried = useRef(false);
+  useEffect(() => {
+    if (tried.current || !mayPost || boDocs.loading || periods.loading || !pending.length) return;
+    tried.current = true;
+    void run(true);
+  }, [mayPost, boDocs.loading, periods.loading, pending.length]); // eslint-disable-line react-hooks/exhaustive-deps
+  return (
+    <Card>
+      <CardHeader icon={<BookOpenCheck />} title={L("في حسابات المطعم", "On the restaurant's books")}
+        subtitle={L(`${posted} قيد مترحّل · ${pending.length} مستني`, `${posted} posted · ${pending.length} waiting`)}
+        action={mayPost ? <Button size="sm" variant="soft" loading={busy} disabled={!pending.length} onClick={() => void run(false)}>{L("رحّل دلوقتي", "Post now")}</Button> : <Badge size="sm" tone="neutral">{L("الترحيل للمحاسب", "Accountant posts")}</Badge>} />
     </Card>
   );
 }

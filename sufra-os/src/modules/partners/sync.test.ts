@@ -189,3 +189,34 @@ describe("portal sign-in", () => {
     expect(await portalAuthMode(cloud, async () => ({ configured: true, bucket: "partner-docs", phoneOtp: true }))).toEqual({ kind: "otp" });
   });
 });
+
+describe("what partners record in the cloud, the platform's daily run turns into money moves", () => {
+  const fresh = (refId: string) => {
+    const s = getState();
+    const buyer = s.partners.find((p) => p.kind === "restaurant" && p.status === "active")!;
+    const seller = s.partners.find((p) => p.kind === "supplier" && p.status === "active" && p.tier !== "gold") ?? s.partners.find((p) => p.kind === "supplier" && p.status === "active")!;
+    const t = svc.recordTransaction({ kind: "market_order", refId, buyer: buyer.ref, seller: seller.ref, amount: major(500), funded: true });
+    svc.markDelivered(t.id, "carrier");
+    return getState().txns.find((x) => x.id === t.id)!;
+  };
+
+  it("a receipt written without touching escrow schedules (or makes) the release", () => {
+    const t = fresh("MO-SYNC-1");
+    expect(t.escrowId).toBeTruthy();
+    const receipt = { method: "otp" as const, at: T, by: "buyer", geo: null, photo: null, shortAmount: 0, auto: false };
+    commit((x) => ({ ...x, txns: x.txns.map((y) => (y.id === t.id ? { ...y, status: "received" as const, receipt } : y)) }));
+    expect(getState().escrows.find((e) => e.id === t.escrowId)!.state).toBe("held");
+    svc.runDaily();
+    expect(["release_scheduled", "released"]).toContain(getState().escrows.find((e) => e.id === t.escrowId)!.state);
+  });
+
+  it("a buyer's dispute written without the freeze gets the claim frozen before any release", () => {
+    const t = fresh("MO-SYNC-2");
+    svc.openDispute({ txnId: t.id, openedBy: t.buyer, against: t.seller, reason: "quality", claimed: major(120), description: "الجودة مش زي المتفق عليه" }, "buyer", { skipFreeze: true });
+    expect(getState().escrows.find((e) => e.id === t.escrowId)!.state).toBe("held");
+    svc.runDaily();
+    const e = getState().escrows.find((x) => x.id === t.escrowId)!;
+    expect(e.state).toBe("frozen");
+    expect(e.frozen).toBe(major(120));
+  });
+});

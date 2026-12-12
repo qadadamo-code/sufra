@@ -75,7 +75,8 @@ const BASE_POS: PosProfile = {
   discountPresetsPct: [5, 10, 15, 20],
   quickCash: [50, 100, 200, 500],
   rounding: 0,
-  roundingByMethod: { cash: 0.5 },
+  // تقريب الكاش في الدرج: مقفول لحد ما المالك يختاره (ما يغيرش حسابات مطعم شغال)
+  roundingByMethod: {},
   roundingMode: "nearest",
   paymentMethods: [
     { id: "cash", name: "كاش", kind: "cash", on: true },

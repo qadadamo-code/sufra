@@ -124,8 +124,45 @@ export const MATRIX: Record<Role, ReadonlySet<Permission>> = {
   carrier: only("logistics.view"),
 };
 
+/* ───────── the owner's saved matrix (Back office → permissions, bo_docs kind "matrix") ─────────
+ * Applied on top of MATRIX, with guardrails. The database applies the same record to the actions it enforces
+ * (supabase/migrations/0170_security_sessions.sql: sufra_security.role_perms). */
+
+/** a stored matrix: role → permission keys (src/modules/cc/backoffice/control.ts Matrix) */
+export type StoredMatrix = Readonly<Record<string, readonly unknown[]>>;
+/** Sufra platform roles: never changed by a restaurant's matrix */
+export const PLATFORM_ROLES: readonly Role[] = ["platform_admin", "carrier"];
+/** keys only Sufra's own staff may hold: never granted to a restaurant role */
+export const PLATFORM_ONLY: readonly Permission[] = ["platform.admin"];
+/** what the owner always keeps, whatever is saved: settings, security and who-may-do-what */
+export const OWNER_KEEPS: readonly Permission[] = ["settings.view", "settings.edit", "staff.view", "staff.manage", "audit.view"];
+
+const KNOWN = new Set<string>(PERMISSIONS);
+
+/** The effective matrix: built-in, with each saved restaurant role replaced by its saved keys (known keys only). */
+export function applyOverrides(stored: StoredMatrix | null | undefined): Record<Role, ReadonlySet<Permission>> {
+  if (!stored || typeof stored !== "object") return MATRIX;
+  const out = { ...MATRIX } as Record<Role, ReadonlySet<Permission>>;
+  for (const role of ROLES) {
+    if (PLATFORM_ROLES.includes(role)) continue;
+    const keys = (stored as Record<string, unknown>)[role];
+    if (!Array.isArray(keys)) continue;
+    const next = new Set<Permission>();
+    for (const k of keys) if (typeof k === "string" && KNOWN.has(k) && !PLATFORM_ONLY.includes(k as Permission)) next.add(k as Permission);
+    if (role === "owner") for (const k of OWNER_KEEPS) next.add(k);
+    out[role] = next;
+  }
+  return out;
+}
+
+let EFFECTIVE: Record<Role, ReadonlySet<Permission>> = MATRIX;
+/** set (or clear with null) the restaurant's saved matrix; can() follows it from now on */
+export function setPermissionOverrides(stored: StoredMatrix | null | undefined): void {
+  EFFECTIVE = applyOverrides(stored);
+}
+
 export function can(role: Role | null | undefined, p: Permission): boolean {
-  return !!role && MATRIX[role].has(p);
+  return !!role && !!EFFECTIVE[role]?.has(p);
 }
 
 /** Sensitive actions: some roles may do them outright, others only with an approver's PIN. */
@@ -209,7 +246,7 @@ export function canApprove(approver: Role, a: Action): boolean {
 }
 
 export function permissionsOf(role: Role): Permission[] {
-  return PERMISSIONS.filter((p) => MATRIX[role].has(p));
+  return PERMISSIONS.filter((p) => can(role, p));
 }
 
 export { ROLES };

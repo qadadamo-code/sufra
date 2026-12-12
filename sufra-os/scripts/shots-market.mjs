@@ -96,13 +96,21 @@ for (const width of WIDTHS) {
     });
     await step(`${tag} bid matrix`, async () => {
       await go(page, "market/rfq");
+      // the open RFQ with the most bidders makes the richest matrix
       const n = await rows(page).count();
+      let best = -1, most = 0;
       for (let i = 0; i < n; i++) {
         await rows(page).nth(i).click();
         await page.waitForTimeout(400);
-        if (await page.getByRole("dialog").getByText("رسّي واعمل أوامر شراء").count()) break;
+        const d = page.getByRole("dialog");
+        if (await d.getByText("رسّي واعمل أوامر شراء").count()) {
+          const bidders = await d.getByRole("button", { name: /عرض مضاد/ }).count();
+          if (bidders > most) { most = bidders; best = i; }
+        }
         await closeDialogs(page);
       }
+      await rows(page).nth(Math.max(0, best)).click();
+      await page.waitForTimeout(400);
       await shot(page, `04-bid-matrix-${tag}`);
       await step(`${tag} award`, async () => {
         await page.getByRole("dialog").getByRole("button", { name: "رسّي واعمل أوامر شراء" }).click({ timeout: 3000 });

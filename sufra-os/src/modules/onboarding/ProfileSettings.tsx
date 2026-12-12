@@ -5,6 +5,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Plus, RotateCcw, Save, Settings2, X } from "lucide-react";
 import { useSession } from "@/auth/session";
+import { ROLE_LABEL } from "@/auth/roles";
 import { useDb, useLive } from "@/data/hooks";
 import type { ApprovalWho, RestaurantProfile } from "@/data/posMenuTypes";
 import { useT } from "@/i18n/i18n";
@@ -26,7 +27,7 @@ export function setPath<T extends object>(obj: T, path: string, value: unknown):
 export const parseNums = (s: string) => s.split(/[,،\s]+/).map(Number).filter((n) => Number.isFinite(n) && s.trim() !== "");
 
 export default function ProfileSettings() {
-  const { L } = useT();
+  const { L, loc } = useT();
   const db = useDb();
   const { toast } = useToast();
   const { can } = useSession();
@@ -99,6 +100,17 @@ export default function ProfileSettings() {
             <div className="grid gap-3 px-5 pb-4">
               <Segmented label={L("توزيع البقشيش", "Tip pooling")} value={p.pos.tips.pooling} onChange={(v) => set("pos.tips.pooling", v)} options={[{ value: "none", label: L("لصاحبه", "Own") }, { value: "equal", label: L("بالتساوي", "Equal") }, { value: "hours", label: L("بالساعات", "Hours") }, { value: "points", label: L("بالنقط", "Points") }]} />
               <Segmented label={L("تقريب الإجمالي", "Rounding")} value={String(p.pos.rounding) as "0" | "0.5" | "1" | "5"} onChange={(v) => set("pos.rounding", Number(v))} options={[{ value: "0", label: L("من غير", "None") }, { value: "0.5", label: "0.5" }, { value: "1", label: "1" }, { value: "5", label: "5" }]} />
+              <Segmented label={L("تقريب الكاش في الدرج (جنيه)", "Cash rounding at the till (EGP)")} value={String(p.pos.roundingByMethod.cash ?? p.pos.rounding) as "0" | "0.5" | "1" | "5"} onChange={(v) => set("pos.roundingByMethod.cash", Number(v))} options={[{ value: "0", label: L("من غير", "None") }, { value: "0.5", label: "0.5" }, { value: "1", label: "1" }, { value: "5", label: "5" }]} />
+              <Segmented label={L("اتجاه التقريب", "Rounding direction")} value={p.pos.roundingMode} onChange={(v) => set("pos.roundingMode", v)} options={[{ value: "nearest", label: L("الأقرب", "Nearest") }, { value: "down", label: L("لتحت", "Down") }, { value: "up", label: L("لفوق", "Up") }]} />
+              {p.pos.tips.pooling !== "none" ? (
+                <div className="grid gap-3 sm:grid-cols-3">
+                  <Input type="number" min={0} max={100} label={L("نصيب المحل من البقشيش ٪", "House cut %")} value={p.pos.tips.houseCutPct} onChange={(e) => set("pos.tips.houseCutPct", Number(e.target.value))} />
+                  {(["manager", "waiter", "cashier", "chef", "kitchen"] as const).map((r) => (
+                    <Input key={r} type="number" min={0} step="0.5" label={L(`نقاط ${loc(ROLE_LABEL[r])}`, `${loc(ROLE_LABEL[r])} points`)} value={p.pos.tips.roleShares[r] ?? 1} onChange={(e) => set(`pos.tips.roleShares.${r}`, Number(e.target.value))} />
+                  ))}
+                  <ListEdit label={L("الأدوار اللي ليها نصيب (فاضي = الكل)", "Roles in the pool (empty = all)")} value={p.pos.tips.roles} onChange={(v) => set("pos.tips.roles", v)} />
+                </div>
+              ) : null}
             </div>
           </Card>
           <Card><CardHeader title={L("الأسباب", "Reasons")} />
@@ -128,6 +140,9 @@ export default function ProfileSettings() {
               <Input type="number" min={0} max={100} label={L("خصم الموظف ٪", "Staff discount %")} value={p.pos.staffMeals.discountPct} onChange={(e) => set("pos.staffMeals.discountPct", Number(e.target.value))} />
               <Input type="number" min={0} label={L("حد شهري للموظف (جنيه)", "Monthly staff limit (EGP)")} value={p.pos.staffMeals.monthlyLimit} onChange={(e) => set("pos.staffMeals.monthlyLimit", Number(e.target.value))} />
               <Input type="number" min={0} label={L("قيمة الوجبة المجانية (جنيه)", "Free meal value (EGP)")} value={p.pos.staffMeals.freeMealValue} onChange={(e) => set("pos.staffMeals.freeMealValue", Number(e.target.value))} />
+              <Input type="number" min={0} label={L("حد الوردية لمشتريات الموظف (جنيه، 0 = من غير)", "Per-shift staff limit (EGP, 0 = none)")} value={p.pos.staffMeals.perShiftLimit} onChange={(e) => set("pos.staffMeals.perShiftLimit", Number(e.target.value))} />
+              <Input type="number" min={0} label={L("الحد اليومي لمشتريات الموظف (جنيه)", "Per-day staff limit (EGP)")} value={p.pos.staffMeals.perDayLimit} onChange={(e) => set("pos.staffMeals.perDayLimit", Number(e.target.value))} />
+              <Segmented label={L("فوق الحد", "Over the limit")} value={p.pos.staffMeals.overLimit} onChange={(v) => set("pos.staffMeals.overLimit", v)} options={[{ value: "block", label: L("ممنوع", "Block") }, { value: "manager", label: L("بموافقة مدير", "Manager approves") }]} />
               <Switch label={L("الدفع بعملة تانية", "Foreign currency")} checked={p.pos.multiCurrency.on} onChange={(v) => set("pos.multiCurrency.on", v)} />
             </Grid>
             {p.pos.multiCurrency.on ? (

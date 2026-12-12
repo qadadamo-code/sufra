@@ -44,6 +44,7 @@ import { hasPhone, mealLeft, profileOf, staffPrice } from "@/modules/cc/staffbuy
 import { recordStaffMeal, usedOf } from "@/modules/cc/staffbuy/ops";
 import { lineUnitPrice } from "@/data/pricing";
 import { PaymentDialog, type TenderInput } from "./components/PaymentDialog";
+import { OpenPriceDialog } from "./components/OpenPriceDialog";
 import { ReceiptDialog, useReceiptPrint } from "./components/ReceiptDialog";
 import { KitchenPrintAlerts, useKitchenPrintIssues } from "@/modules/cc/print/issues";
 import { PrintStatusChip } from "@/modules/cc/print/status";
@@ -511,6 +512,12 @@ export default function Register() {
       return;
     }
     if (!onSchedule(item)) return toast({ title: L("الصنف ده مش متاح دلوقتي", "Not served at this hour"), description: scheduleLabel(item.schedule, lang), tone: "warn" });
+    // صنف بسعر مفتوح: السعر والملاحظة الأول
+    if (item.openPrice) {
+      if (!profile.pos.openPriceItems) return toast({ title: L("الأصناف بسعر مفتوح مقفولة", "Open-price items are off"), description: L("فعّلها من ملف المطعم > الكاشير.", "Turn them on in the restaurant profile > POS."), tone: "warn" });
+      setOpenItem(item);
+      return;
+    }
     // a tap adds the item at once, as a line of its own with no extras; its options and notes open by
     // tapping the line in the bill, or by a long press on the item (forceSheet)
     // قناة البيع قبل الخيارات الإضافية: من غير فاتورة مفتوحة، أول صنف بيسأل عن القناة الأول
@@ -525,6 +532,20 @@ export default function Register() {
     else void add(item, null);
   };
   const pendingSheet = useRef<MenuItem | null>(null);
+  const [openItem, setOpenItem] = useState<MenuItem | null>(null);
+  /** the typed price becomes the line's price on every channel; the note goes on the line (kitchen + receipt) */
+  const addOpenItem = async (price: Units, note: string) => {
+    const it = openItem;
+    if (!it) return;
+    const rule = profile.pos.approvals.priceOverride;
+    if (rule === "manager") {
+      const who = await approve({ kind: "price.override" }, L(`سعر مفتوح: ${loc(it.name)} ${formatMoney(price, { lang })}`, `Open price: ${loc(it.name)} ${formatMoney(price, { lang })}`), undefined, note);
+      if (!who) return;
+    }
+    setOpenItem(null);
+    void db.audit("pos.open_price", "menuItems", it.id, { price, note, listPrice: it.price }).catch(() => undefined);
+    await add({ ...it, price, price2: null, price3: null, channelPrices: {}, branchPrices: {}, discount: 0 }, { modifiers: [], qty: 1, notes: note, seat: null, course: 1 });
+  };
   useEffect(() => {
     if (!pendingSheet.current || chOpen || aggCh || dlg) return;
     if (!draft.channelId && !check) return;
@@ -1602,6 +1623,7 @@ export default function Register() {
           if (fresh && fresh.status !== "paid" && fresh.paid >= fresh.total) await finish();
         }}
       />
+      <OpenPriceDialog item={openItem} onClose={() => setOpenItem(null)} onConfirm={(p, n) => void addOpenItem(p, n)} />
       <StaffPayDialog open={dlg === "staffPay"} onClose={() => setDlg("pay")} check={check} items={items} menu={menu.items} buyer={buyer} part={staffPart} onPaid={finishOrRest} shiftFrom={shift?.openedAt ?? null} />
       {closedDel ? (
         <CustomerDialog open={closedDelOpen} readOnly onClose={() => setClosedDelOpen(false)} kind="delivery" initial={closedDel} onDone={() => setClosedDelOpen(false)} channelName={closedDel.channelName} />

@@ -50,7 +50,7 @@ describe("partners server: owner setup and access", () => {
   it("GET reports configuration without secrets; POST degrades with 'needs owner setup'", async () => {
     const { d } = deps({}, () => json({}));
     const g = await handlePartners(new Request("https://app/api/partners"), d);
-    expect(await g.json()).toEqual({ configured: false, bucket: null });
+    expect(await g.json()).toEqual({ configured: false, bucket: null, phoneOtp: false });
     const r = await handlePartners(post({ action: "sign-upload" }), d);
     expect(r.status).toBe(501);
     expect((await r.json()).error).toContain("needs owner setup: SUPABASE_SERVICE_ROLE_KEY");
@@ -112,5 +112,53 @@ describe("partner documents: browser checks", () => {
     expect(fileProblem({ size: 1000, type: "image/heic" })).toBe("type");
     expect(fileProblem({ size: MAX_DOC_BYTES + 1, type: "image/jpeg" })).toBe("size");
     expect(fileProblem({ size: 0, type: "image/png" })).toBe("empty");
+  });
+});
+
+describe("partners server: dispute evidence (private bucket, sides only, typed, sized, audited)", () => {
+  const DSP = "22222222-3333-4444-8555-666666666666";
+  const SIDE = "33333333-4444-4555-8666-777777777777";
+  const OTHER = "44444444-5555-4666-8777-888888888888";
+  const route = (who: string, status = "open") => (url: string) => {
+    if (url.endsWith("/auth/v1/user")) return json({ id: who });
+    if (url.includes("/platform_admins")) return json([]);
+    if (url.includes("/partner_users")) return json(url.includes(`user_id=eq.${SIDE}`) && url.includes(`org_id=eq.${ORG}`) ? [{ org_id: ORG }] : []);
+    if (url.includes("/memberships")) return json([]);
+    if (url.includes(`/partner_docs?id=eq.${DSP}`)) return json([{ org_id: ORG, status, parties: [ORG, "99999999-0000-4000-8000-000000000000"] }]);
+    if (url.includes("/storage/v1/object/upload/sign/")) return json({ url: "/object/upload/sign/partner-docs/x?token=t", token: "t" });
+    if (url.includes("/storage/v1/object/sign/")) return json({ signedURL: "/object/sign/partner-docs/x?token=t" });
+    return json({});
+  };
+  const ev = (o: Record<string, unknown> = {}) => ({ action: "sign-evidence", disputeId: DSP, ext: "jpg", mime: "image/jpeg", size: 300_000, ...o });
+
+  it("a side of the dispute gets a signed upload at <dispute>/evidence/<uuid>.<ext>, and it is audited", async () => {
+    const { d, calls } = deps(ENV, route(SIDE));
+    const r = await handlePartners(post(ev(), "Bearer side"), d);
+    expect(r.status).toBe(200);
+    expect((await r.json()).path).toBe(`${DSP}/evidence/${FILE}.jpg`);
+    const audit = calls.find((c) => c.url.endsWith("/rest/v1/partner_docs") && c.init?.method === "POST");
+    expect(JSON.parse(String(audit!.init!.body)).data.action).toBe("evidence.upload_signed");
+  });
+
+  it("refuses strangers, anon, closed disputes, wrong types and big files", async () => {
+    expect((await handlePartners(post(ev(), "Bearer other"), deps(ENV, route(OTHER)).d)).status).toBe(403);
+    expect((await handlePartners(post(ev()), deps(ENV, route(SIDE)).d)).status).toBe(403);
+    expect((await handlePartners(post(ev(), "Bearer side"), deps(ENV, route(SIDE, "closed")).d)).status).toBe(409);
+    expect((await handlePartners(post(ev({ ext: "exe", mime: "application/x-msdownload" }), "Bearer side"), deps(ENV, route(SIDE)).d)).status).toBe(415);
+    expect((await handlePartners(post(ev({ ext: "pdf", mime: "image/jpeg" }), "Bearer side"), deps(ENV, route(SIDE)).d)).status).toBe(415);
+    expect((await handlePartners(post(ev({ size: 9 * 1024 * 1024 }), "Bearer side"), deps(ENV, route(SIDE)).d)).status).toBe(413);
+  });
+
+  it("evidence is downloadable by the sides only (not by any partner org that happens to match the path)", async () => {
+    const path = `${DSP}/evidence/${FILE}.jpg`;
+    expect((await handlePartners(post({ action: "sign-download", path }, "Bearer side"), deps(ENV, route(SIDE)).d)).status).toBe(200);
+    expect((await handlePartners(post({ action: "sign-download", path }, "Bearer other"), deps(ENV, route(OTHER)).d)).status).toBe(403);
+  });
+
+  it("GET says whether SMS sign-in is on, never the key", async () => {
+    const g = await handlePartners(new Request("https://app/api/partners"), deps({ ...ENV, SMS_PROVIDER_KEY: "secret" }, () => json({})).d);
+    const body = await g.json();
+    expect(body).toEqual({ configured: true, bucket: "partner-docs", phoneOtp: true });
+    expect(JSON.stringify(body)).not.toContain("secret");
   });
 });

@@ -148,8 +148,8 @@ export function overrideTier(p: Partner, to: PartnerTier, by: string, note: stri
 
 /* ───────── warnings → suspension → ban ───────── */
 
-export function issueWarning(p: Partner, reason: Localized, policy: PlatformPolicy, now: string, opts: { kpi?: string | null; severe?: boolean; by?: string; id: string }): { partner: Partner; suspended: boolean } {
-  const w: PartnerWarning = { id: opts.id, at: now, reason, kpi: opts.kpi ?? null, expiresAt: addDays(now, policy.tiers.warningTtlDays), acknowledgedAt: null, severe: !!opts.severe };
+export function issueWarning(p: Partner, reason: Localized, policy: PlatformPolicy, now: string, opts: { kpi?: string | null; severe?: boolean; by?: string; id: string; source?: string | null; evidence?: PartnerWarning["evidence"] }): { partner: Partner; suspended: boolean } {
+  const w: PartnerWarning = { id: opts.id, at: now, reason, kpi: opts.kpi ?? null, expiresAt: addDays(now, policy.tiers.warningTtlDays), acknowledgedAt: null, severe: !!opts.severe, ...(opts.source ? { source: opts.source } : {}), ...(opts.evidence?.length ? { evidence: opts.evidence } : {}) };
   let next: Partner = { ...p, warnings: [w, ...p.warnings], updatedAt: now };
   const count = activeWarnings(next, now).length;
   const limit = policy.kinds[p.kind].tiers.warningsBeforeSuspend;

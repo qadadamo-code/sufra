@@ -339,7 +339,7 @@ export function addMarketDemo(data: SeedData, now: Date) {
   const rfqLine = (lid: string, name: string, key: string | null, category: MarketCategory, qty: number, unit: string, notes = "", perBranch?: Record<string, number>): RfqLine => ({ id: lid, name, key, category, qty, unit, notes, targetPrice: null, ...(perBranch ? { perBranch } : {}) });
   const rfqBase = (k: string, n: number, hoursAgo: number, x: Partial<MarketRfq>): MarketRfq => ({
     id: id(`rfq:${k}`), restaurantId: R, createdAt: iso(hoursAgo * H), updatedAt: iso(Math.max(0, hoursAgo - 1) * H), number: n, title: "", branchId: B,
-    deliverTo: { mode: "branch", branchIds: [B], centralBranchId: null }, point: pt("zamalek"), area: "zamalek", restaurantName, lines: [], neededFrom: `${day(1)}T05:00:00.000Z`, neededTo: `${day(1)}T09:00:00.000Z`,
+    deliverTo: { mode: "branch", branchIds: [B], centralBranchId: null }, point: pt("zamalek"), area: "zamalek", restaurantName, lines: [], neededFrom: day(1), neededTo: day(1),
     budget: null, qualityNotes: "", photos: [], visibility: "zone", radiusKm: 25, invited: [], mode: "sealed", deadline: iso(-6 * H), status: "open", round: 1,
     weights: { price: 40, speed: 20, quality: 20, rating: 20 }, allowSplit: true, award: null, createdBy: staffId("chef"), ...x,
   });
@@ -351,7 +351,7 @@ export function addMarketDemo(data: SeedData, now: Date) {
     rfqBase("consolidated", 30, 30, {
       title: "طلبية موحدة للفروع – زيت وأرز وبقوليات", deliverTo: { mode: "central", branchIds: [B, MARKET_BRANCH.maadi], centralBranchId: MARKET_BRANCH.central }, branchId: MARKET_BRANCH.central, point: pt("obour"), area: "obour",
       lines: [rfqLine("c1", "زيت عباد الشمس", "sunflower", "oils", 400, "لتر", "", { [B]: 240, [MARKET_BRANCH.maadi]: 160 }), rfqLine("c2", "أرز مصري", "rice", "dry", 500, "كيلو", "حبة رفيعة", { [B]: 300, [MARKET_BRANCH.maadi]: 200 }), rfqLine("c3", "عدس أصفر", "lentils", "dry", 100, "كيلو", "", { [B]: 60, [MARKET_BRANCH.maadi]: 40 }), rfqLine("c4", "سكر أبيض", "sugar", "dry", 200, "كيلو", "", { [B]: 120, [MARKET_BRANCH.maadi]: 80 }), rfqLine("c5", "صلصة طماطم", "tomato-paste", "dry", 48, "علبة 360 جم", "", { [B]: 30, [MARKET_BRANCH.maadi]: 18 })],
-      visibility: "all", deadline: iso(2 * H), neededFrom: `${day(2)}T06:00:00.000Z`, neededTo: `${day(2)}T12:00:00.000Z`, createdBy: staffId("owner"),
+      visibility: "all", deadline: iso(2 * H), neededFrom: day(2), neededTo: day(2), createdBy: staffId("owner"),
     }),
     rfqBase("packaging", 32, 3, { title: "تغليف الدليفري لشهر يناير", mode: "open", visibility: "all", deadline: iso(-20 * H), lines: [rfqLine("p1", "علب ألومنيوم 8389", "alu-8389", "packaging", 5000, "علبة"), rfqLine("p2", "أكياس كرافت بلوجو", "kraft-bags", "packaging", 3000, "كيس", "طباعة لون واحد"), rfqLine("p3", "أكواب ورق 8 أونصة", "cups-8", "packaging", 2000, "كوب")], weights: { price: 60, speed: 10, quality: 10, rating: 20 } }),
     rfqBase("meat-done", 27, 9 * 24, { title: "لحوم الويك إند", status: "awarded", deadline: iso(8 * D), lines: [rfqLine("m1", "لحم بقري مفروم", "beef-mince", "meat", 40, "كيلو"), rfqLine("m2", "لحم ضاني", "lamb", "meat", 25, "كيلو")] }),

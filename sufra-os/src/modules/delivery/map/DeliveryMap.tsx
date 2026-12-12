@@ -61,6 +61,8 @@ export interface DeliveryMapProps {
   zoom?: number;
   /** fit everything on the first real size (and when `fitKey` changes) */
   fitKey?: string | number;
+  /** the widest zoom allowed (default 10, a city); intercity maps (logistics) pass a lower one */
+  minZoom?: number;
   className?: string;
   ariaLabel: string;
   /** keep one-finger drag (phones: the map is the page, e.g. rider app) */
@@ -141,7 +143,7 @@ export const DeliveryMap = forwardRef<MapHandle, DeliveryMapProps>(function Deli
     const p = propsRef.current;
     const c = p.center ?? { lat: 30.0565, lng: 31.214 };
     const coarse = window.matchMedia("(pointer: coarse)").matches;
-    const m = L.map(el.current, { center: [c.lat, c.lng], zoom: p.zoom ?? 14, zoomControl: false, scrollWheelZoom: true, dragging: !coarse || !!p.touchDrag, touchZoom: true, attributionControl: true, minZoom: 10, maxZoom: 19 });
+    const m = L.map(el.current, { center: [c.lat, c.lng], zoom: p.zoom ?? 14, zoomControl: false, scrollWheelZoom: true, dragging: !coarse || !!p.touchDrag, touchZoom: true, attributionControl: true, minZoom: p.minZoom ?? 10, maxZoom: 19 });
     m.attributionControl.setPrefix('<a href="https://leafletjs.com" target="_blank" rel="noopener">Leaflet</a>');
     L.control.zoom({ position: "bottomright" }).addTo(m);
     map.current = m;

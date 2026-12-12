@@ -12,7 +12,7 @@
 import type { Repo } from "@/data/repo";
 import type { PartnerDocRow } from "@/data/partnerTypes";
 import { attachWriter, getState, hydrate, now, track, type PartnersWriter } from "./store";
-import { fromRows, partyDiff, toRows, type RowDiff, type RowIn } from "./rows";
+import { fromRows, NIL_ORG, partyDiff, POLICY_ROW_ID, toRows, type RowDiff, type RowIn } from "./rows";
 import { seedPartners } from "./seed";
 
 export type SyncRole = "admin" | "party";
@@ -58,8 +58,15 @@ export function rpcWriter(rpc: Rpc): PartnersWriter {
 
 let bound: { repo: Repo; role: SyncRole; off: () => void; ready: Promise<void> } | null = null;
 
-async function load(repo: Repo): Promise<PartnerDocRow[]> {
-  return (await repo.list("partnerDocs")) as PartnerDocRow[];
+async function load(repo: Repo, role: SyncRole = "admin"): Promise<PartnerDocRow[]> {
+  const rows = (await repo.list("partnerDocs")) as PartnerDocRow[];
+  // a partner cannot read the policy row (it holds the fraud thresholds): it gets the public part from partner_policy()
+  const rpc = clientOf(repo);
+  if (role === "party" && rpc && !rows.some((r) => r.kind === "policy")) {
+    const { data, error } = await rpc.rpc("partner_policy", {});
+    if (!error && data && typeof data === "object" && Object.keys(data).length) rows.push({ id: POLICY_ROW_ID, createdAt: "", updatedAt: "", orgId: NIL_ORG, branchId: null, kind: "policy", partnerKind: null, code: "", name: "", status: "active", data: data as Record<string, unknown> });
+  }
+  return rows;
 }
 
 /**
@@ -79,7 +86,7 @@ export function connectPartners(repo: Repo, o: { role?: SyncRole; canSeed?: bool
     timer = setTimeout(() => {
       timer = null;
       if (!alive) return;
-      load(repo).then((rows) => alive && rows.length && hydrate(fromRows(rows)), (e: unknown) => console.warn("[partners] read failed", e));
+      load(repo, role).then((rows) => alive && rows.length && hydrate(fromRows(rows)), (e: unknown) => console.warn("[partners] read failed", e));
     }, 250);
   };
   const rpc = clientOf(repo);
@@ -89,14 +96,14 @@ export function connectPartners(repo: Repo, o: { role?: SyncRole; canSeed?: bool
   });
 
   const ready = (async () => {
-    const rows = await load(repo);
-    if (rows.length) {
+    const rows = await load(repo, role);
+    if (rows.some((r) => r.kind !== "policy")) {
       hydrate(fromRows(rows));
       return;
     }
     const seedAllowed = !cloud || (o.canSeed ?? false);
-    if (!seedAllowed) {
-      hydrate(fromRows([]));
+    if (!seedAllowed || rows.length) {
+      hydrate(fromRows(rows));
       return;
     }
     // first run: the demo (local) or the default policy only (cloud)

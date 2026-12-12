@@ -18,6 +18,16 @@ automatic credit limit, disputes **24h / 48h / 72h**, and **escrow until receipt
 | `creditLimitFor(restaurantId)` → `{ limit, used, available, level }` | api.ts | Market (credit terms) |
 | `escrowFor(orderRef)` / `holdEscrow` / `confirmReceipt` / `releaseEscrow` | api.ts | Market (`MarketOrder.escrow`) |
 | `recordPenalty(entry)` (consumes Logistics `latePenalty` / `EntryData`) | api.ts | Logistics |
+| `escrowFor` / `confirmReceipt` also take `{ sourceType: "market_order" \| "shipment" \| "delivery", sourceId }`; `holdEscrowFor(src, …)`, `releaseEscrow(src, receipt)`, `txnFor(src)` | api.ts | Logistics, Delivery, Market |
+| `requestSuspension(partnerIdOrRef, reason, evidence[], { source, severe })` → `{ outcome: warned \| suspended \| already_suspended \| banned \| not_found, standing }` | api.ts | Logistics, Market |
+| `reinstate(partnerIdOrRef, reason, { source })` → `{ outcome: reinstated \| already_active \| banned \| not_found, standing }` | api.ts | Logistics, Market |
+| `connectPartners(repo)` — call once before reading standings (loads `partnerDocs`; idempotent) | api.ts | everyone |
+
+`requestSuspension` goes through the warning policy: it is a warning carrying the source and evidence; suspension
+follows when active warnings exceed `warningsBeforeSuspend` of the kind, or at once when `severe` **and** evidence is
+attached. `reinstate` accepts an open suspension appeal (with the reason) and lifts the suspension; bans are never
+lifted through the API. Both write audit lines (`suspension.requested`, `warning.issued`, `status.suspended`,
+`status.reinstated`).
 
 `PartnerRef = { kind: PartnerKind; refId: string }` where `refId` is the id the owning team uses (market supplier id,
 lgx carrier id, restaurant id). Versioned (`V1`): fields are only ever added.
@@ -40,7 +50,8 @@ Roles: `platform` (Sufra staff, role `platform_admin`, PIN 0000 in the demo), `o
 (public applicant).
 
 Storage: one table `partner_docs` (kind-tagged rows, like `cc_docs` / `lgx_docs`) + private bucket `partner-docs`
-(migration `0115_partners.sql`). Locally: `src/modules/partners/store.ts` (in-browser, persisted, seeded).
+(migration `0161_partners.sql`). The state lives on the shared data layer, collection `partnerDocs`
+(LocalAdapter IndexedDB in the demo, SupabaseAdapter + RLS in the cloud); see "Data, security, storage".
 
 ---
 
@@ -1047,9 +1058,10 @@ Storage: one table `partner_docs` (kind-tagged rows, like `cc_docs` / `lgx_docs`
 ## Data, security, storage
 
 - Table `public.partner_docs (id, org_id, branch_id, kind, partner_kind, code, name, status, ref_id, data jsonb, created_by, created_at, updated_at)`;
-  kinds: `application | partner | review | dispute | escrow | ledger | rating | flag | appeal | policy | audit`.
+  kinds: `application | partner | review | dispute | escrow | ledger | rating | flag | appeal | policy | audit | txn | meta`.
 - RLS: platform admins (`is_platform_admin()`) all; a restaurant member reads rows where `org_id` = their restaurant;
-  partners (future `partner_users` mapping) read their own `org_id`. Anonymous never reads. Public applications are
+  partners (`partner_users`, linked by `partner_claim()` after an SMS sign-in) read their own `org_id` and the shared
+  rows listing them in `data.parties`. Anonymous never reads. Public applications are
   written only through `/api/partners` (service role) or the security-definer RPC `partner_submit_application()`
   (EXECUTE revoked from anon; granted to authenticated) with `set search_path = ''`.
 - Storage bucket `partner-docs` is **private**; objects at `<org_id>/<slot>/<uuid>.<ext>`; the browser never gets a
@@ -1058,6 +1070,43 @@ Storage: one table `partner_docs` (kind-tagged rows, like `cc_docs` / `lgx_docs`
 - Env: `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` (signing, applications), optional `PARTNERS_BUCKET`
   (default `partner-docs`). Missing → the endpoint answers 501 `needs owner setup: SUPABASE_SERVICE_ROLE_KEY` and the
   app keeps documents as local stubs.
+
+### On the shared data layer (collection `partnerDocs`)
+
+- One row per entity (`src/modules/partners/rows.ts`): application, partner, txn, escrow, dispute, ledger, rating,
+  flag, audit, plus one `policy` and one `meta` (code counter) row. `org_id`: partner → its id (a restaurant partner →
+  the restaurant id); application → its id; txn → buyer; escrow → payer; dispute → claimant; ledger → the party;
+  rating → the rater; flag / audit / policy / meta → nil uuid (platform). Shared rows carry `data.parties` (org ids).
+- Every action commits one immutable state; the difference is written as row inserts / updates (`diffRows`). Audit and
+  ledger rows are append-only (never deleted by the app; the database refuses it).
+- First run: the local demo writes the generic Egyptian seed; in the cloud a platform admin's first open writes the
+  default policy only — never demo partners. A partner that may not seed sees an empty state.
+- Platform admins write rows directly (RLS). Partners and restaurant members write **only** through
+  `partner_portal_commit(rows)` (security definer, `search_path = ''`, EXECUTE revoked from anon), which re-checks
+  every field: partner (own) — acknowledge warnings, add open appeals, re-upload documents (status `uploaded`); txn
+  (side) — receipt once, → disputed, a new txn as buyer; dispute (side) — new as claimant on a txn it is a side of,
+  append timeline / evidence, open → responded / escalated, responded → resolved only with the last offer as the
+  settlement, decided → appealed; rating — once per txn and rater, hidden; meta — counter forward ≤ 50; audit —
+  appended, marked `via: portal` with the user id. Escrow and ledger are never written by a partner: the platform's
+  daily run applies receipts (`onReceipt`), freezes buyer claims and settles agreed disputes from those rows.
+- Partners read the policy without `admin` / `smart` through `partner_policy()`.
+
+### Partner portal sign-in
+
+- Demo (LocalAdapter): mobile + the partner's demo access code (01001234510 / 123456). Never offered in the cloud.
+- Cloud with `SMS_PROVIDER_KEY` set (GET /api/partners → `phoneOtp: true`; the SMS provider itself is configured in
+  Supabase Auth → Phone): Supabase Auth `signInWithOtp({ phone: +20… })` → `verifyOtp` → `partner_claim()` links the
+  confirmed phone (last 10 digits) to the non-banned, non-restaurant partners with the same mobile (`partner_users`,
+  audited) → RLS scopes every read to that partner's own rows and the shared rows it is a side of.
+- Cloud without it: no sign-in, the page says `needs owner setup: SMS_PROVIDER_KEY`.
+
+### Dispute evidence
+
+- Same private bucket, path `<dispute_id>/evidence/<uuid>.<ext>`. `/api/partners` `sign-evidence` checks: a signed-in
+  side of the dispute (partner_users or restaurant membership of `org_id` / `data.parties`) or a platform admin; the
+  dispute is not closed; jpg / jpeg / png / webp / pdf with the matching MIME type; 1 B – 8 MB. The upload signing and
+  every view (`sign-download`, sides only for evidence) are written to the audit trail. The local demo keeps a stub.
+- UI: `EvidenceBox` on the partner portal, the restaurant /trust page and the platform dispute desk.
 
 ## Owner decisions defaulted
 

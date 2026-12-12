@@ -24,8 +24,9 @@ export interface PartnerHooks {
   latePenalty?(x: { shipmentId: string; carrierId: string; carrierKind: CarrierKind; minutesLate: number; freight: number; terms: import("@/data/logisticsTypes").TermsData }): void;
   /** proof of delivery captured → the escrow release hook (Market orders and shipments) */
   podConfirmed?(x: { sourceType: string; sourceId: string | null; shipmentId: string; method: "otp" | "signature" | "photo"; by: string; shortAmount: number; geo: { lat: number; lng: number } | null; photo: string | null }): void;
-  suspend?(carrierId: string, reason: Localized, auto: boolean): Promise<void>;
-  reinstate?(carrierId: string, note: string): Promise<void>;
+  /** Partners' warning policy decides: "warned" (not suspended yet), "suspended", or "unknown" (not onboarded → the row decides) */
+  suspend?(carrierId: string, reason: Localized, auto: boolean, ctx?: { kind?: CarrierKind; evidence?: string; by?: string }): Promise<"suspended" | "warned" | "banned" | "unknown">;
+  reinstate?(carrierId: string, note: string, ctx?: { kind?: CarrierKind; by?: string }): Promise<"reinstated" | "banned" | "unknown">;
   /** where "join Sufra" sends a company or a driver */
   applyPath?(kind: CarrierKind): string;
 }

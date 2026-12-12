@@ -14,8 +14,9 @@ printing setup, recipe formulas, control panel) belongs to the Back-office team 
 | Pure rules on the profile (tested) | `sufra-os/src/modules/onboarding/profile.ts` |
 | Apply a preset (adds, never deletes) | `sufra-os/src/modules/onboarding/apply.ts` |
 | Tests | `sufra-os/src/modules/onboarding/presets.test.ts`, `src/modules/pos/components/orderNote.test.ts`, existing `src/modules/pos/*.test.ts`, `src/modules/kitchen/*.test.ts`, `src/data/channels.test.ts` |
-| Screens | `/setup` (wizard), `/setup/profile` (operating settings) — module `onboarding`, permission `settings.edit`; `/pos` (cc-pos), `/menu` (cc-menu), `/kitchen`, `/orders` |
-| DB | `supabase/migrations/0115_restaurant_profile.sql` (+ `supabase/tests/restaurant_profile_test.sql`) |
+| Screens | `/setup` (wizard), `/setup/profile` (operating settings), `/setup/roles` (staff role presets, edits need `staff.manage`) — module `onboarding`, permission `settings.edit`; `/pos` (cc-pos), `/menu` (cc-menu), `/kitchen`, `/orders` |
+| DB | `supabase/migrations/0115_restaurant_profile.sql` (+ `supabase/tests/restaurant_profile_test.sql`); `0117_pos_till_extras.sql` (+ `supabase/tests/pos_till_extras_test.sql`): `menu_items.open_price`, `payments.rounding/currency/fx_amount/fx_rate`, `checks.loyalty` |
+| Till rules (tested) | `sufra-os/src/modules/pos/tillRules.ts` (+ `tillRules.test.ts`, `tillZ.test.ts`) |
 
 Conventions: money is `Units` (`major(1)` = EGP 1); profile money values are plain EGP numbers (owner-friendly)
 and converted with `major()` when written to rows. Every row carries `restaurantId` (org) and `branchId` where it
@@ -45,7 +46,7 @@ Open owner decisions are settings (defaults in §6), never blockers.
 | C3 | تقسيم ودمج ونقل / Split, merge, transfer | cashier, waiter | `splitIntoChecks`, `mergeChecks`, `moveCheckToTable`, `moveItems` | check: open → split parts → paid | Split by items / seats / even / amount (`profile.pos.splitModes`); merge only open unpaid checks; transfer keeps kitchen status | ✓ |
 | C4 | خصم بسبب وموافقة / Discounts with reasons and approval | cashier, manager | `Discount{kind pct/amount, value, reason, approvedBy}` | requested → approved \| refused | Above `approvals.maxDiscountPct` needs a manager PIN or remote approval; reasons from `profile.pos.discountReasons` | ✓ |
 | C5 | إلغاء صنف بسبب / Voids with reasons | cashier, manager | `OrderItem.status='void', voidReason, voidedBy` | new → void (free) · sent → void (approval) | After kitchen send follows `approvals.voidAfterSend`; waste vs no-waste choice; reasons from profile | ✓ |
-| C6 | البقشيش / Tips | cashier | `Payment.tip` | — | Only on non-cash tenders by default; presets `%` from profile; pooling none/equal/hours/points | ✓ (pooling ○) |
+| C6 | البقشيش / Tips | cashier | `Payment.tip` | — | Only on non-cash tenders by default; presets `%` from profile; pooling none/equal/hours × role points/points with house cut % and eligible roles (`poolTips`); hours from attendance punches (`hoursFromPunches`); payout table + cash-jar amount on the shift page (`TipPoolCard`), recorded as audit `tips.payout` | ✓ |
 | C7 | الخدمة / Service charge | cashier | `Check.service`, `tax.serviceRate/serviceModes` | — | Rate and modes from profile (applied to `tax` on preset apply); `minGuests`; removable by cashier only if allowed | ◐ |
 | C8 | الضرايب / Taxes (VAT 14% + ETA) | system | `TaxSettings` | — | Inclusive/exclusive; returns mirror the sale's tax and channel (`returnBill`) | ✓ |
 | C9 | دفع متعدد / Multi-tender & shares | cashier | `Payment{method, amount, tip, change}` | tendering → paid | Cash, card, wallet, InstaPay, pay link, gift card, credit (آجل), staff; quick cash buttons | ✓ |
@@ -54,11 +55,11 @@ Open owner decisions are settings (defaults in §6), never blockers.
 | C12 | إمسك ورجّع / Hold & recall | cashier | open check list | held → recalled | Held checks show under Open checks; never-sent empty drafts are discarded and the number released | ✓ |
 | C13 | مرتجع فاتورة مقفولة / Closed-bill refund | manager | `returnBill(picks, opt, reason, deliveryFee)` | paid → refunded (partial/full) | Exact refund amount, delivery fee once, approval per `approvals.refund` | ✓ |
 | C14 | الآجل للزبائن / Customer credit | cashier, accountant | customer balance + `credit` tender | — | Default limit from profile; above limit needs manager | ✓ |
-| C15 | وجبة وشراء الموظف / Staff meals & staff buy | cashier | `StaffPayDialog` | — | Discount %, monthly cap and free-meal value from profile | ◐ |
+| C15 | وجبة وشراء الموظف / Staff meals & staff buy | cashier | `StaffPayDialog` + `staffMealCheck` | — | Discount %, free-meal value, per-shift / per-day / monthly limits (EGP, 0 = none) on top of the person's own limit; over a limit → blocked or manager approval (`staffMeals.overLimit`, audit `staffmeal.over_limit`) | ✓ |
 | C16 | ملاحظة للطلب كله / Whole-order note | cashier, waiter | `Order.note` via `setTicketMeta` | — | Chips from `profile.notes.orderNotes` + free text; allergy words turn red; prints above items | ✓ |
-| C17 | عملة تانية / Multi-currency display & tender | cashier | `profile.pos.multiCurrency.currencies[{code, rate}]` | — | `inCurrency()` converts EGP total; change always in EGP | ◐ |
-| C18 | تقريب الإجمالي / Rounding | system | `roundTotal()` | — | 0 / 0.5 / 1 / 5 EGP | ◐ |
-| C19 | الولاء على الكاشير / Loyalty at POS | cashier, guest | `LoyaltyAttach{checkId, customerId, burnPoints, burnValue, rewardId, otpVerified}` (`pos/loyaltyTill.ts`) → loyalty `posBridge` | none → attached → (redeemed) → committed on payment \| dropped on cancel → reversed on refund | Lookup by phone / card / QR (`posLookup`); shows tier, points, pending, network, rewards (`posQuote`); redeem points or an amount/percent reward as a bill discount (capped at due); OTP switch above `otpAbove`; quick-enroll on "not found"; `posCommit` at `finish()` (idempotent per check); `posReverse` with refunded share on closed-bill refund; free-item rewards are added from the menu | ✓ |
+| C17 | عملة تانية / Multi-currency display & tender | cashier | `profile.pos.multiCurrency.currencies[{code, rate}]` (rate table in settings); `Payment.currency/fxAmount/fxRate` | — | Currency chips on cash; amount needed in that currency; EGP value cut to piastres (`fxTender`); change always in EGP; Z shows each currency's amount + EGP value and expected EGP cash excludes it (`withTill`) | ✓ |
+| C18 | تقريب الإجمالي / Rounding | system | `roundTotal()`; till: `roundingStepFor` + `cashRound` → `Payment.rounding` | — | Bill rounding 0 / 0.5 / 1 / 5 EGP; cash rounding per method (`roundingByMethod`, off by default) nearest/down/up (`roundingMode`); the drawer line «تقريب الكاش في الدرج» in Z and expected cash include it | ✓ |
+| C19 | الولاء على الكاشير / Loyalty at POS | cashier, guest | `checks.loyalty` = `CheckLoyalty{customerId, burnPoints, burnValue, rewardId, otpVerified, committedAt}` (`pos/loyaltyTill.ts` `attachOf`/`toCheckLoyalty`; follows the bill to any device) → loyalty `posBridge` | none → attached → (redeemed) → committed on payment \| dropped on cancel → reversed on refund | Lookup by phone / card / QR (`posLookup`); shows tier, points, pending, network, rewards (`posQuote`); redeem points or an amount/percent reward as a bill discount (capped at due); OTP switch above `otpAbove`; quick-enroll on "not found"; `posCommit` at `finish()` (idempotent per check); `posReverse` with refunded share on closed-bill refund; free-item rewards are added from the menu | ✓ |
 
 | # | Permissions | Notifications | Audit | Reports / KPIs | Smart layer |
 | --- | --- | --- | --- | --- | --- |
@@ -93,14 +94,18 @@ Open owner decisions are settings (defaults in §6), never blockers.
 | `startScreen` | menu \| tables \| channels | menu |
 | `serviceCharge{rate, modes, minGuests, removable}` | % / modes / int / bool | 12 / dine_in / 0 / on |
 | `tips{on, presetsPct, pooling}` | bool / %[] / enum | on / 5,10,15 / equal |
+| `tips{roleShares, roles, houseCutPct}` | role → points / role[] / % | manager 2, waiter 3, cashier 2, chef 2, kitchen 1 / all / 0 |
 | `discountReasons`, `voidReasons`, `refundReasons`, `compReasons` | string[] ×4 | Egyptian lists in `presets.ts` |
 | `discountPresetsPct` | %[] | 5, 10, 15, 20 |
 | `quickCash` | EGP[] | 50, 100, 200, 500 |
 | `rounding` | 0 \| 0.5 \| 1 \| 5 | 0 |
+| `roundingByMethod` | method → 0 \| 0.5 \| 1 \| 5 | {} (off; cash falls back to `rounding`) |
+| `roundingMode` | nearest \| down \| up | nearest |
 | `paymentMethods[{id,name,kind,on}]` | list | cash, card, wallet, InstaPay, staff on; credit & gift card off |
 | `multiCurrency{on, currencies}` | bool / list | off / USD 50, EUR 54, SAR 13.3 (EGP per unit) |
 | `customerCredit{on, defaultLimit}` | bool / EGP | off / 2000 |
 | `staffMeals{on, discountPct, monthlyLimit, freeMealValue}` | bool / % / EGP / EGP | on / 30 / 1500 / 100 |
+| `staffMeals{perShiftLimit, perDayLimit, overLimit}` | EGP / EGP / block \| manager | 0 (none) / 300 / manager |
 | `splitModes` | enum[] | items, seats, even, amount |
 | `holdRecall`, `offlineQueue`, `autoPrintReceipt`, `openPriceItems`, `barcode` | bool ×5 | on, on, on, off, off |
 | `loyaltyAtPos` | bool | on |
@@ -109,7 +114,7 @@ Open owner decisions are settings (defaults in §6), never blockers.
 | `dayClose{autoHour, blockOpen, perDevice, steps}` | hour? / bool / bool / steps | 5 / off / off (on for large & chain) / 6 steps: open bills, shifts, card batch, safe, waste, Z |
 | `deviceRoles` | enum[] | main, kitchen |
 
-**Count: 19 capabilities, 27 settings.**
+**Count: 19 capabilities, 32 settings.**
 
 ---
 
@@ -185,7 +190,7 @@ Open owner decisions are settings (defaults in §6), never blockers.
 | N10 | ملاحظة الطلب كله / Whole-order notes | cashier | `Order.note`, `notes.orderNotes` | — | Toggle chips + free text (240 chars) | ✓ |
 | N11 | كرسي وكورس لكل صنف / Seat & course per line | waiter | `OrderItem.seat, course` | course held → fired | Only when `pos.seats`/`pos.courses`; course names from profile | ✓ |
 | N12 | طباعة الملاحظات / Note printing | system | `printItemNotes`, `printOrderNotes`, `notesOnReceipt` | — | Kitchen ticket prints `* note`; receipt per setting | ◐ |
-| N13 | الصنف المفتوح لازم ملاحظة / Open item requires a note | cashier | `requireNoteForOpenItem` | — | — | ○ |
+| N13 | الصنف المفتوح لازم ملاحظة / Open item requires a note | cashier | `MenuItem.openPrice`, `requireNoteForOpenItem`, `openItemProblem` | — | Item switch «سعر مفتوح» in the menu; at the till `OpenPriceDialog` asks price + note; approval per `approvals.priceOverride`; audit `pos.open_price` | ✓ |
 
 | # | Permissions | Notifications | Audit | Reports / KPIs | Smart layer |
 | --- | --- | --- | --- | --- | --- |
@@ -277,11 +282,11 @@ Open owner decisions are settings (defaults in §6), never blockers.
 | O3 | معاينة قبل التطبيق / Preview plan | owner | `planApply()` → summary | — | Shows what is new vs already present (by name) | ✓ |
 | O4 | تطبيق آمن / Safe apply (adds only) | owner | `applyPlan()` | not applied → applied (`appliedAt`) | Never deletes or renames; HoldToConfirm | ✓ |
 | O5 | قنوات بيع جاهزة / Sales channels | owner | `channelsFor()` | — | Existing channels kept; hidden if the type has no such order type | ✓ |
-| O6 | أدوار حسب الحجم / Role presets | owner | `rolesFor(size, type)` | — | Small: owner + cashier/chef; chain: area manager etc. | ✓ (users screen ○) |
+| O6 | أدوار حسب الحجم / Role presets | owner | `rolesFor(size, type)` | — | Small: owner + cashier/chef; chain: area manager etc.; `/setup/roles` applies them to staff (`roleChanges` skips owner, yourself, inactive; audit `staff.role_preset`) | ✓ |
 | O7 | إعدادات تشغيل قابلة للتعديل / Editable operating settings | owner, admin | `/setup/profile` | dirty → saved | Writes `profile` and mirrors legacy fields (tips, discount limit, kitchen colours) | ✓ |
 | O8 | رجوع لافتراضي القالب / Reset to template | owner | `buildPreset()` | — | Local until saved | ✓ |
 | O9 | قالب الفاتورة / Receipt preset | owner | `ReceiptPreset` → `invoice` | — | Paper 58/80, logo, QR, waiter | ✓ |
-| O10 | دليل حسابات مبدئي / Chart template pick | owner | `chartTemplate` | — | Back-office team applies it | ○ |
+| O10 | دليل حسابات مبدئي / Chart template pick | owner | `chartTemplate` → `onboarding/chartTemplate.ts` | — | Base = back-office `EGYPT_RESTAURANT_COA`; café adds 1143/4105/5104, multi-currency adds 1105; checked with `validateChart`, saved through back-office `saveDoc` as `boDocs kind=account` on apply; never edits the base | ✓ |
 | O11 | سجل التطبيق / Audit of apply | owner | audit `profile.apply`, `profile.update` | — | Type, size, counts | ✓ |
 | O12 | ملف افتراضي آمن / Safe default when empty | system | `profileOf()` | — | Missing/old profile merged over `DEFAULT_PROFILE` | ✓ |
 
@@ -325,4 +330,5 @@ Open owner decisions are settings (defaults in §6), never blockers.
   control panel → Back-office team.
 - Daily prep labels, per-user permission overrides, staff advances, partners/gift cards/online inbox
   (Westeros post-port features) → left for their owning teams.
-- ○ items above: open-item note enforcement, chart template application, users screen for role presets.
+- Ledger postings for till cash rounding (account 4203) and foreign-currency cash (1105) → Back-office/finance team: the
+  data is on `payments` and in the Z (`till`), the journal lines are theirs.

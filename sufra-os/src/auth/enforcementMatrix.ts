@@ -2,8 +2,10 @@
  * Permission ENFORCEMENT matrix (security, 2026-12-12). `permissions.ts` says who MAY do something; this file says
  * WHERE the server makes sure of it. A hidden button is not a control: every sensitive permission and every approval
  * action is listed with the server-side markers that enforce it (RLS policy, trigger, RPC check, API check), or, when
- * the server cannot tell the acting person apart (the shared-device model: the PIN actor exists only on the client),
- * with an explicit `residual` and the detective control that catches abuse (the hash-chained audit log, 0121).
+ * the server cannot check something, with an explicit `residual` and the detective control that catches abuse (the
+ * hash-chained audit log, 0121). Since 0170 the shared-device actor is a short-lived server token (PIN-verified,
+ * device-bound) sent as x-sufra-actor, so voids/comps/price overrides/refunds/cash moves are checked against the person
+ * at the till, not the signed-in login.
  *
  * enforcementMatrix.test.ts fails when a sensitive permission/action has no row, or when a marker disappears from
  * its file — so a refactor that drops a server check breaks the build instead of silently shipping.
@@ -45,15 +47,21 @@ export const SENSITIVE = [
 
 export const PERMISSION_ENFORCEMENT: Record<(typeof SENSITIVE)[number], Enforcement> = {
   "orders.void": {
-    server: [{ file: M + "0001_init.sql", marker: "('order_items',", what: "order_items writes limited to service roles by RLS" }, CHAIN("order_items")],
-    residual: "voided_by is written by the device; who pressed void is trusted to the client. Every void (voided_by, reason, qty, price) is in the audit chain and the void-anomaly fraud signal.",
+    server: [
+      { file: M + "0001_init.sql", marker: "('order_items',", what: "order_items writes limited to service roles by RLS" },
+      { file: M + "0170_security_sessions.sql", marker: "create trigger order_items_sensitive", what: "void after send needs a server-verified actor (PIN token bound to device) with orders.void, or a manager grant" },
+      CHAIN("order_items"),
+    ],
   },
   "orders.discount": {
-    server: [{ file: M + "0120_security_core.sql", marker: "create trigger checks_step_up", what: "discount_approved_by must be the caller or carry a manager step-up grant" }, CHAIN("checks")],
+    server: [
+      { file: M + "0120_security_core.sql", marker: "create trigger checks_step_up", what: "discount_approved_by must be the acting person or carry a manager step-up grant" },
+      { file: M + "0170_security_sessions.sql", marker: "discount_approval_pct", what: "line discounts above the approval % need orders.comp or a manager grant (actor token)" },
+      CHAIN("checks"),
+    ],
   },
   "orders.comp": {
-    server: [CHAIN("order_items")],
-    residual: "a comp is a 100% line discount written by the device; audited + fraud signal.",
+    server: [{ file: M + "0170_security_sessions.sql", marker: "step_up_required", what: "a comp/discount increase needs an actor with orders.comp or a manager grant" }, CHAIN("order_items")],
   },
   "checks.reopen": {
     server: [{ file: M + "0001_init.sql", marker: "('checks',", what: "checks writes limited to service roles by RLS" }, CHAIN("checks")],
@@ -65,12 +73,17 @@ export const PERMISSION_ENFORCEMENT: Record<(typeof SENSITIVE)[number], Enforcem
   "payments.refund": {
     server: [
       { file: "api/_lib/pay-handlers.ts", marker: 'bad("step_up_required", 403)', what: "card refunds: approvedBy needs a server step-up check" },
+      { file: M + "0170_security_sessions.sql", marker: "create trigger payments_sensitive", what: "refund rows need an actor with payments.refund or a manager grant" },
       { file: "api/_lib/pay-handlers.ts", marker: "refund_in_progress", what: "card refunds: compare-and-set, no double refund" },
       CHAIN("payment_refunds"),
     ],
   },
   "drawer.open": {
-    server: [{ file: M + "0002_pos.sql", marker: "create policy cash_movements_insert", what: "cash movements: insert only, owner/admin/manager/cashier, own branch; no update/delete" }, CHAIN("cash_movements")],
+    server: [
+      { file: M + "0002_pos.sql", marker: "create policy cash_movements_insert", what: "cash movements: insert only, owner/admin/manager/cashier, own branch; no update/delete" },
+      { file: M + "0170_security_sessions.sql", marker: "create trigger cash_movements_sensitive", what: "actor_id must be the token's person; no-sale needs a manager actor or grant" },
+      CHAIN("cash_movements"),
+    ],
   },
   "shift.close": {
     server: [CHAIN("shifts")],
@@ -126,7 +139,7 @@ export const ACTION_ENFORCEMENT: Record<Action["kind"], Enforcement> = {
   comp: PERMISSION_ENFORCEMENT["orders.comp"],
   "drawer.open": PERMISSION_ENFORCEMENT["drawer.open"],
   "check.reopen": PERMISSION_ENFORCEMENT["checks.reopen"],
-  "price.override": { server: [CHAIN("order_items")], residual: "line price is written by the device; price changes are chained (watch: price)." },
+  "price.override": { server: [{ file: M + "0170_security_sessions.sql", marker: "function sufra_security.price_floor", what: "a line below the menu floor needs a manager actor or grant" }, CHAIN("order_items")] },
   "shift.other": PERMISSION_ENFORCEMENT["shift.close"],
   "safe.move": { server: [CHAIN("cash_transfers")], residual: "approved on the device; every transfer is chained." },
   "safe.receive": { server: [CHAIN("cash_transfers")], residual: "approved on the device; every transfer is chained." },
@@ -137,6 +150,10 @@ export const ACTION_ENFORCEMENT: Record<Action["kind"], Enforcement> = {
 export const PLATFORM_CONTROLS: Marker[] = [
   { file: M + "0120_security_core.sql", marker: "function sufra_security.pin_gate", what: "PIN brute-force lockout per device / person / account / restaurant / IP" },
   { file: M + "0120_security_core.sql", marker: "create trigger staff_requests_step_up", what: "remote approvals can't be forged" },
+  { file: M + "0170_security_sessions.sql", marker: "function sufra_security.actor_id", what: "shared device: the acting person is a short-lived server token bound to device + PIN" },
+  { file: M + "0170_security_sessions.sql", marker: "function sufra_security.role_perms", what: "owner-edited permission matrix applied on the server too" },
+  { file: M + "0170_security_sessions.sql", marker: "create policy orders_delete_guard", what: "only never-sent, never-paid bills can be deleted without an orders.void actor" },
+  { file: M + "0170_security_sessions.sql", marker: "function public.security_revoke_session", what: "remote sign-out per session / person / device" },
   { file: M + "0120_security_core.sql", marker: "function sufra_security.lockdown", what: "definer functions: anon revoked by default, fixed search_path" },
   { file: M + "0120_security_core.sql", marker: "function sufra_security.guard_revert", what: "undo can't bypass RLS on people/settings/money" },
   { file: M + "0121_audit_chain.sql", marker: "function public.audit_chain_verify", what: "tamper detection" },

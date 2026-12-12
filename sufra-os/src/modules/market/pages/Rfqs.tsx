@@ -186,6 +186,14 @@ function RfqDialog({ rfq, bids, m, onClose }: { rfq: MarketRfq; bids: MarketBid[
   const [alloc, setAlloc] = useState<Allocation[] | null>(null);
   const cur = alloc ?? (rfq.award?.allocation as Allocation[] | undefined) ?? auto.allocation;
   const problems = allocationProblems(rfq, latest, cur);
+  // notes / problems carry supplier ids ("<id>:min", "<id>: …") → supplier names
+  const readable = (x: string) => {
+    const [head, ...rest] = x.split(":");
+    const sup = m.supplierOf(head.trim());
+    if (!sup) return x;
+    const tail = rest.join(":").trim();
+    return `${loc(sup.name)} — ${tail === "min" ? L("برة الترسية: حده الأدنى مش متحقق", "left out: its minimums aren't met") : tail}`;
+  };
   const cost = cur.reduce((a, x) => a + Math.round(x.qty * x.price), 0);
   const [award, setAward] = useState(false);
   const [counter, setCounter] = useState<MarketBid | null>(null);
@@ -258,8 +266,8 @@ function RfqDialog({ rfq, bids, m, onClose }: { rfq: MarketRfq; bids: MarketBid[
               <Sparkles className="size-4 text-brass" />
               <span>{L("الترسية الحالية", "Current allocation")}: <b className="num">{money(cost)}</b> · {new Set(cur.map((a) => a.supplierId)).size} {L("مورد", "suppliers")}</span>
               {auto.uncovered.length ? <Badge tone="warn" size="sm">{L(`${auto.uncovered.length} صنف من غير عرض كافي`, `${auto.uncovered.length} lines under-covered`)}</Badge> : null}
-              {auto.notes.map((n) => <Badge key={n} size="sm">{n}</Badge>)}
-              {problems.map((p) => <Badge key={p} tone="danger" size="sm">{p}</Badge>)}
+              {auto.notes.map((n) => <Badge key={n} size="sm">{readable(n)}</Badge>)}
+              {problems.map((p) => <Badge key={p} tone="danger" size="sm">{readable(p)}</Badge>)}
             </div>
           </>
         )}
@@ -290,7 +298,7 @@ function AwardDialog({ rfq, bids, alloc, force, m, onClose, onDone }: { rfq: Mar
   const submit = async () => {
     setBusy(true);
     try {
-      const from = new Date(`${rfq.neededFrom}T07:00:00Z`).toISOString(), to = new Date(`${rfq.neededTo}T15:00:00Z`).toISOString();
+      const from = new Date(`${rfq.neededFrom.slice(0, 10)}T07:00:00Z`).toISOString(), to = new Date(`${rfq.neededTo.slice(0, 10)}T15:00:00Z`).toISOString();
       const orders = await awardRfq(db, rfq, bids, alloc, {
         suppliers: m.suppliers, branchNames: Object.fromEntries(m.branches.map((b) => [b.id, b.name.ar])), branchPoints: Object.fromEntries(m.rules.map((r) => [r.branchId, r.point])),
         payment, deliveryMode, window: { kind: "scheduled", from, to }, force,

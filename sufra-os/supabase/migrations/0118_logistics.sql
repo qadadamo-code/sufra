@@ -5,7 +5,8 @@
 --   Parties: a carrier (shipping company / independent driver / a supplier's own fleet) or a supplier is a row here
 --   (kind 'carrier') or a supplier id; the users who act for a party are in lgx_party_members. A restaurant acts through
 --   its memberships (restaurant_id = home tenant, buyer_id = the receiving restaurant).
---   Visibility: Sufra platform staff see everything; a carrier's members see ONLY rows of their carrier; a supplier's
+--   Visibility: Sufra platform staff see everything; a carrier's office sees ONLY rows of its carrier, its drivers only
+--   the shipments assigned to them plus open (booked, unassigned) offers; a supplier's
 --   members their supplier's rows; a restaurant's staff their own tenant's rows and the rows they receive. The directory
 --   (active carriers, zones, published terms, the settings row) is readable by any signed-in user so quotes work.
 --   Money (entry, statement), zones, settings and the platform's own terms are written by the platform only.
@@ -67,6 +68,27 @@ create or replace function public.lgx_is_party(pid uuid) returns boolean
 language sql stable security definer set search_path = '' as $$
   select pid is not null and exists (select 1 from public.lgx_party_members p where p.party_id = pid and p.user_id = auth.uid());
 $$;
+-- the carrier's office (sees and runs everything of its carrier); drivers are narrower (below)
+create or replace function public.lgx_is_office(pid uuid) returns boolean
+language sql stable security definer set search_path = '' as $$
+  select pid is not null and exists (select 1 from public.lgx_party_members p where p.party_id = pid and p.user_id = auth.uid() and p.role = 'office');
+$$;
+create or replace function public.lgx_is_driver(pid uuid) returns boolean
+language sql stable security definer set search_path = '' as $$
+  select pid is not null and exists (select 1 from public.lgx_party_members p where p.party_id = pid and p.user_id = auth.uid() and p.role = 'driver');
+$$;
+-- is this shipment assigned to the caller? (data.driver.userId = the auth user, or data.driver.memberId = one of
+-- the caller's memberships — the app stores the staff / membership id there)
+create or replace function public.lgx_my_job(data jsonb) returns boolean
+language sql stable security definer set search_path = '' as $$
+  select coalesce(data -> 'driver' ->> 'userId' = auth.uid()::text, false)
+      or exists (select 1 from public.memberships m where m.user_id = auth.uid() and m.id::text = data -> 'driver' ->> 'memberId');
+$$;
+-- an open offer a driver of this carrier may take: booked, nobody assigned yet
+create or replace function public.lgx_open_offer(status text, data jsonb) returns boolean
+language sql immutable set search_path = '' as $$
+  select status = 'booked' and (data -> 'driver' is null or jsonb_typeof(data -> 'driver') = 'null');
+$$;
 -- is the caller restaurant staff (any active membership that is not a carrier login) of this restaurant?
 create or replace function public.lgx_is_staff(rid uuid) returns boolean
 language sql stable security definer set search_path = '' as $$
@@ -92,9 +114,11 @@ language sql immutable set search_path = '' as $$
   select case when kind = 'carrier' then id else carrier_id end;
 $$;
 revoke execute on function public.lgx_is_party(uuid), public.lgx_is_staff(uuid), public.lgx_is_manager(uuid),
-  public.lgx_is_platform(), public.lgx_carrier_of(text, uuid, uuid) from public, anon;
+  public.lgx_is_platform(), public.lgx_carrier_of(text, uuid, uuid), public.lgx_is_office(uuid), public.lgx_is_driver(uuid),
+  public.lgx_my_job(jsonb), public.lgx_open_offer(text, jsonb) from public, anon;
 grant execute on function public.lgx_is_party(uuid), public.lgx_is_staff(uuid), public.lgx_is_manager(uuid),
-  public.lgx_is_platform(), public.lgx_carrier_of(text, uuid, uuid) to authenticated;
+  public.lgx_is_platform(), public.lgx_carrier_of(text, uuid, uuid), public.lgx_is_office(uuid), public.lgx_is_driver(uuid),
+  public.lgx_my_job(jsonb), public.lgx_open_offer(text, jsonb) to authenticated;
 
 -- ─── policies ───
 drop policy if exists lgx_docs_select on public.lgx_docs;
@@ -110,8 +134,11 @@ create policy lgx_docs_select on public.lgx_docs for select to authenticated usi
   or (kind = 'carrier' and status in ('active', 'probation'))
   or kind in ('zone', 'settings')
   or (kind = 'terms' and status = 'published')
-  -- a carrier's / supplier's members: only their party's rows
-  or public.lgx_is_party(public.lgx_carrier_of(kind, id, carrier_id))
+  -- a carrier's office: every row of its carrier; its drivers: their own jobs, open offers, the carrier's own row
+  or public.lgx_is_office(public.lgx_carrier_of(kind, id, carrier_id))
+  or (public.lgx_is_driver(public.lgx_carrier_of(kind, id, carrier_id))
+      and (kind = 'carrier' or (kind = 'shipment' and (public.lgx_my_job(data) or public.lgx_open_offer(status, data)))))
+  -- a supplier's members: only their supplier's rows
   or public.lgx_is_party(supplier_id)
   -- a restaurant's staff: their own rows and what they receive (never other tenants', never other carriers')
   or public.lgx_is_staff(restaurant_id)
@@ -123,22 +150,26 @@ create policy lgx_docs_insert on public.lgx_docs for insert to authenticated wit
   public.lgx_is_platform()
   or (kind in ('shipment', 'route', 'dispute', 'acceptance')
       and public.lgx_is_manager(restaurant_id) and (buyer_id is null or buyer_id = restaurant_id))
-  or (kind in ('route', 'backhaul', 'dispute', 'acceptance') and public.lgx_is_party(carrier_id))
-  or (kind = 'terms' and carrier_id is not null and public.lgx_is_party(carrier_id))
+  or (kind in ('route', 'backhaul', 'dispute', 'acceptance') and public.lgx_is_office(carrier_id))
+  or (kind = 'terms' and carrier_id is not null and public.lgx_is_office(carrier_id))
   or (kind in ('shipment', 'route', 'dispute', 'acceptance') and public.lgx_is_party(supplier_id))
 );
 create policy lgx_docs_update on public.lgx_docs for update to authenticated
 using (
   public.lgx_is_platform()
   or (kind in ('shipment', 'route', 'dispute', 'acceptance') and (public.lgx_is_manager(restaurant_id) or public.lgx_is_manager(buyer_id)))
-  or (kind in ('shipment', 'route', 'backhaul', 'dispute', 'terms', 'carrier') and public.lgx_is_party(public.lgx_carrier_of(kind, id, carrier_id)))
+  or (kind in ('shipment', 'route', 'backhaul', 'dispute', 'terms', 'carrier') and public.lgx_is_office(public.lgx_carrier_of(kind, id, carrier_id)))
+  -- a driver moves / delivers its own jobs and may take an open offer
+  or (kind = 'shipment' and public.lgx_is_driver(carrier_id) and (public.lgx_my_job(data) or public.lgx_open_offer(status, data)))
   or (kind in ('shipment', 'route', 'dispute') and public.lgx_is_party(supplier_id))
 )
 with check (
   public.lgx_is_platform()
   or (kind in ('shipment', 'route', 'dispute', 'acceptance') and (public.lgx_is_manager(restaurant_id) or public.lgx_is_manager(buyer_id)))
-  or (kind in ('shipment', 'route', 'backhaul', 'dispute', 'carrier') and public.lgx_is_party(public.lgx_carrier_of(kind, id, carrier_id)))
-  or (kind = 'terms' and carrier_id is not null and public.lgx_is_party(carrier_id))
+  or (kind in ('shipment', 'route', 'backhaul', 'dispute', 'carrier') and public.lgx_is_office(public.lgx_carrier_of(kind, id, carrier_id)))
+  -- …and the row must still be the driver's own job afterwards (no handing a job to someone else)
+  or (kind = 'shipment' and public.lgx_is_driver(carrier_id) and public.lgx_my_job(data))
+  or (kind = 'terms' and carrier_id is not null and public.lgx_is_office(carrier_id))
   or (kind in ('shipment', 'route', 'dispute') and public.lgx_is_party(supplier_id))
 );
 create policy lgx_docs_delete on public.lgx_docs for delete to authenticated using (public.lgx_is_platform());

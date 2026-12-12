@@ -14,8 +14,11 @@ function WorkDays({ branchId }: { branchId: string | null }) {
 
 /** الكاشير والطلبات don't open on a central-kitchen branch: it only manufactures */
 export function tillOnly(load: () => Promise<{ default: ComponentType }>, gate?: "pos" | "callcenter") {
-  const Page: LazyExoticComponent<ComponentType> = lazy(load);
+  // created on first render, not here: module.tsx files call tillOnly while the registry ↔ shell import cycle is still
+  // evaluating this file, and in dev Vite turns `lazy` into a `const` that is not initialised yet (TDZ error on HMR)
+  let Page: LazyExoticComponent<ComponentType> | null = null;
   return function TillOnly() {
+    Page ??= lazy(load);
     const central = useCentralBranch();
     // on كل الفروع the working branch under the cashier must be a real branch, never the central kitchen
     const { branchId, branches, switchBranch } = useSession();

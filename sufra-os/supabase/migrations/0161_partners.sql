@@ -34,6 +34,9 @@ create table if not exists public.partner_docs (
   created_at   timestamptz not null default now(),
   updated_at   timestamptz not null default now()
 );
+-- the kind list grew (txn, meta) after the first version of this file: re-assert it on databases that already have the table
+alter table public.partner_docs drop constraint if exists partner_docs_kind_check;
+alter table public.partner_docs add constraint partner_docs_kind_check check (kind in ('application', 'partner', 'review', 'dispute', 'escrow', 'ledger', 'rating', 'flag', 'appeal', 'policy', 'audit', 'txn', 'meta'));
 create index if not exists partner_docs_kind on public.partner_docs (kind, status, updated_at desc);
 create index if not exists partner_docs_org on public.partner_docs (org_id, kind);
 create unique index if not exists partner_docs_policy on public.partner_docs ((kind)) where kind = 'policy';
@@ -167,3 +170,232 @@ begin
   alter publication supabase_realtime add table public.partner_docs;
 exception when duplicate_object then null; when undefined_object then null;
 end $$;
+
+-- ═════════════ partner portal: phone sign-in, the policy partners may read, and partner writes ═════════════
+
+-- the policy without the platform's fraud thresholds and model settings (portal: tier progress, dispute clocks)
+create or replace function public.partner_policy() returns jsonb
+language sql stable security definer set search_path = '' as $$
+  select coalesce((select d.data - 'admin' - 'smart' from public.partner_docs d where d.kind = 'policy' order by d.updated_at desc limit 1), '{}'::jsonb);
+$$;
+revoke execute on function public.partner_policy() from public, anon;
+grant execute on function public.partner_policy() to authenticated;
+
+-- a user who signed in with an SMS code (Supabase Auth phone provider) is linked to the approved partners that carry the
+-- same mobile (last 10 digits: 01001234510 = +201001234510). Returns every partner org the user acts for.
+create or replace function public.partner_claim() returns uuid[]
+language plpgsql security definer set search_path = '' as $$
+declare
+  v_phone text;
+  v_new int;
+  v_orgs uuid[];
+begin
+  if auth.uid() is null then raise exception 'sign in first' using errcode = '42501'; end if;
+  select right(regexp_replace(coalesce(u.phone, ''), '\D', '', 'g'), 10) into v_phone
+    from auth.users u where u.id = auth.uid() and u.phone_confirmed_at is not null;
+  if coalesce(length(v_phone), 0) <> 10 then return '{}'::uuid[]; end if;
+  insert into public.partner_users (user_id, org_id, role)
+    select distinct auth.uid(), d.org_id, 'owner' from public.partner_docs d
+     where d.kind = 'partner' and d.partner_kind is distinct from 'restaurant' and d.status <> 'banned'
+       and right(regexp_replace(coalesce(d.data ->> 'phone', ''), '\D', '', 'g'), 10) = v_phone
+  on conflict do nothing;
+  get diagnostics v_new = row_count;
+  if v_new > 0 then
+    insert into public.partner_docs (org_id, kind, status, data)
+      values ('00000000-0000-0000-0000-000000000000', 'audit', 'posted',
+              jsonb_build_object('action', 'portal.linked', 'actor', 'partner', 'entity', 'partner_user', 'entityId', auth.uid(), 'after', jsonb_build_object('links', v_new), 'via', 'portal', 'at', now()));
+  end if;
+  select coalesce(array_agg(pu.org_id), '{}'::uuid[]) into v_orgs from public.partner_users pu where pu.user_id = auth.uid();
+  return v_orgs;
+end $$;
+revoke execute on function public.partner_claim() from public, anon;
+grant execute on function public.partner_claim() to authenticated;
+
+-- is the signed-in user one of the sides of a shared row? (its org, or one of data->'parties')
+create or replace function public.partner_is_party(p_org uuid, p_data jsonb) returns boolean
+language sql stable security definer set search_path = '' as $$
+  select public.partner_member(p_org) or exists (
+    select 1 from jsonb_array_elements_text(coalesce(p_data -> 'parties', '[]'::jsonb)) p(org)
+     where p.org ~ '^[0-9a-f-]{36}$' and public.partner_member(p.org::uuid));
+$$;
+revoke execute on function public.partner_is_party(uuid, jsonb) from public, anon;
+grant execute on function public.partner_is_party(uuid, jsonb) to authenticated;
+
+-- arr_new starts with every element of arr_old, unchanged (append-only lists: timeline, evidence, events)
+create or replace function public.partner_appends(p_old jsonb, p_new jsonb) returns boolean
+language sql immutable set search_path = '' as $$
+  select jsonb_typeof(coalesce(p_new, '[]'::jsonb)) = 'array'
+     and jsonb_array_length(coalesce(p_new, '[]'::jsonb)) >= jsonb_array_length(coalesce(p_old, '[]'::jsonb))
+     and coalesce((select jsonb_agg(x.v order by x.i) from jsonb_array_elements(coalesce(p_new, '[]'::jsonb)) with ordinality x(v, i)
+                    where x.i <= jsonb_array_length(coalesce(p_old, '[]'::jsonb))), '[]'::jsonb) = coalesce(p_old, '[]'::jsonb);
+$$;
+revoke execute on function public.partner_appends(jsonb, jsonb) from public, anon;
+grant execute on function public.partner_appends(jsonb, jsonb) to authenticated;
+
+/*
+ * Everything a partner or a restaurant changes in the cloud goes through here: the app computes the new rows with the
+ * same rules as the platform, and this function lets through only what a side may change. Any other change → error,
+ * nothing written (one transaction). Money never moves here: no escrow, no ledger — the platform's daily run applies
+ * receipts, freezes and agreed settlements recorded on the txn / dispute rows.
+ *   partner  (own)    warnings: acknowledgedAt only · appeals: new ones, status open · docs: re-uploads (status uploaded)
+ *   txn      (side)   receipt once (delivered → received) · → disputed · new txn as the buyer (placed / delivered)
+ *   dispute  (side)   new one as the claimant on a txn it is a side of · timeline / evidence append · open → responded
+ *                     → resolved (settlement = the last offer) · → escalated · decided → appealed
+ *   rating   (rater)  once per txn and side, hidden until the window ends
+ *   meta              the readable-code counter, forward by at most 50
+ *   audit             appended, marked as written from the portal with the user id
+ */
+create or replace function public.partner_portal_commit(p_rows jsonb) returns integer
+language plpgsql security definer set search_path = '' as $$
+declare
+  r jsonb;
+  v_op text;
+  v_kind text;
+  v_id uuid;
+  v_org uuid;
+  v_new jsonb;
+  v_old public.partner_docs;
+  v_txn public.partner_docs;
+  v_n integer := 0;
+  v_from text;
+  v_to text;
+  v_offer jsonb;
+  c_nil constant uuid := '00000000-0000-0000-0000-000000000000';
+begin
+  if auth.uid() is null then raise exception 'sign in first' using errcode = '42501'; end if;
+  if jsonb_typeof(p_rows) <> 'array' or jsonb_array_length(p_rows) > 50 or length(p_rows::text) > 400000 then
+    raise exception 'bad rows' using errcode = '22023';
+  end if;
+  for r in select * from jsonb_array_elements(p_rows) loop
+    v_op := r ->> 'op';
+    v_kind := r ->> 'kind';
+    v_new := r -> 'data';
+    if coalesce(r ->> 'id', '') !~ '^[0-9a-f-]{36}$' or jsonb_typeof(v_new) <> 'object' or v_op not in ('insert', 'update') then
+      raise exception 'bad row' using errcode = '22023';
+    end if;
+    v_id := (r ->> 'id')::uuid;
+    v_org := case when coalesce(r ->> 'org_id', '') ~ '^[0-9a-f-]{36}$' then (r ->> 'org_id')::uuid end;
+    select * into v_old from public.partner_docs where id = v_id for update;
+    if v_op = 'insert' and found then
+      if v_kind = 'audit' then continue; end if; -- a retried write
+      raise exception 'row exists' using errcode = '23505';
+    end if;
+    if v_op = 'update' and (not found or v_old.kind <> v_kind) then raise exception 'not allowed: % %', v_kind, v_op using errcode = '42501'; end if;
+
+    if v_kind = 'audit' and v_op = 'insert' then
+      insert into public.partner_docs (id, org_id, kind, status, data)
+        values (v_id, c_nil, 'audit', 'posted', (v_new - 'device') || jsonb_build_object('via', 'portal', 'uid', auth.uid(), 'device', 'portal'));
+
+    elsif v_kind = 'meta' and v_op = 'update' then
+      if coalesce((v_new ->> 'seq')::bigint, 0) <= coalesce((v_old.data ->> 'seq')::bigint, 0)
+         or (v_new ->> 'seq')::bigint > coalesce((v_old.data ->> 'seq')::bigint, 0) + 50 then
+        continue; -- another device moved the counter: keep the higher one
+      end if;
+      update public.partner_docs set data = v_old.data || jsonb_build_object('seq', (v_new ->> 'seq')::bigint) where id = v_id;
+
+    elsif v_kind = 'partner' and v_op = 'update' then
+      if not public.partner_member(v_old.org_id) then raise exception 'not allowed: partner' using errcode = '42501'; end if;
+      if (v_new - array['warnings', 'appeals', 'docs', 'updatedAt']) <> (v_old.data - array['warnings', 'appeals', 'docs', 'updatedAt']) then
+        raise exception 'not allowed: partner fields' using errcode = '42501';
+      end if;
+      -- warnings: the same list; only an empty acknowledgedAt may be filled
+      if jsonb_array_length(coalesce(v_new -> 'warnings', '[]')) <> jsonb_array_length(coalesce(v_old.data -> 'warnings', '[]'))
+         or exists (select 1 from jsonb_array_elements(coalesce(v_new -> 'warnings', '[]')) with ordinality n(v, i)
+                     join jsonb_array_elements(coalesce(v_old.data -> 'warnings', '[]')) with ordinality o(v, i) using (i)
+                    where (n.v - 'acknowledgedAt') <> (o.v - 'acknowledgedAt')
+                       or (o.v -> 'acknowledgedAt' <> 'null'::jsonb and o.v -> 'acknowledgedAt' <> n.v -> 'acknowledgedAt')) then
+        raise exception 'not allowed: warnings' using errcode = '42501';
+      end if;
+      -- appeals: every old one unchanged; new ones open and undecided
+      if exists (select 1 from jsonb_array_elements(coalesce(v_old.data -> 'appeals', '[]')) o(v)
+                  where not (coalesce(v_new -> 'appeals', '[]') @> jsonb_build_array(o.v)))
+         or exists (select 1 from jsonb_array_elements(coalesce(v_new -> 'appeals', '[]')) n(v)
+                     where not (coalesce(v_old.data -> 'appeals', '[]') @> jsonb_build_array(n.v))
+                       and (n.v ->> 'status' <> 'open' or n.v -> 'decidedBy' <> 'null'::jsonb)) then
+        raise exception 'not allowed: appeals' using errcode = '42501';
+      end if;
+      -- documents: a changed or new one is "uploaded" (the platform accepts it); a slot is only replaced, never emptied
+      if exists (select 1 from jsonb_array_elements(coalesce(v_new -> 'docs', '[]')) n(v)
+                  where not (coalesce(v_old.data -> 'docs', '[]') @> jsonb_build_array(n.v)) and n.v ->> 'status' <> 'uploaded')
+         or exists (select 1 from jsonb_array_elements(coalesce(v_old.data -> 'docs', '[]')) o(v)
+                     where not (coalesce(v_new -> 'docs', '[]') @> jsonb_build_array(o.v))
+                       and not exists (select 1 from jsonb_array_elements(coalesce(v_new -> 'docs', '[]')) n(v) where n.v ->> 'slot' = o.v ->> 'slot')) then
+        raise exception 'not allowed: documents' using errcode = '42501';
+      end if;
+      update public.partner_docs set data = v_new where id = v_id;
+
+    elsif v_kind = 'txn' then
+      if v_op = 'insert' then
+        if v_org is null or not public.partner_member(v_org) or coalesce(r ->> 'status', '') not in ('placed', 'delivered')
+           or v_new -> 'receipt' <> 'null'::jsonb or v_new ->> 'status' <> r ->> 'status' or not (v_new -> 'parties' @> to_jsonb(array[v_org::text])) then
+          raise exception 'not allowed: new txn' using errcode = '42501';
+        end if;
+        insert into public.partner_docs (id, org_id, kind, partner_kind, code, status, data)
+          values (v_id, v_org, 'txn', r ->> 'partner_kind', left(coalesce(r ->> 'code', ''), 40), r ->> 'status', v_new);
+      else
+        if not public.partner_is_party(v_old.org_id, v_old.data) then raise exception 'not allowed: txn' using errcode = '42501'; end if;
+        -- an agreed settlement closes the txn in the app; here the platform's daily run closes it with the money
+        if v_new ->> 'status' = 'closed' and v_old.data ->> 'status' in ('received', 'disputed') then continue; end if;
+        if (v_new - array['status', 'receipt']) <> (v_old.data - array['status', 'receipt'])
+           or (v_old.data -> 'receipt' <> 'null'::jsonb and v_new -> 'receipt' <> v_old.data -> 'receipt')
+           or not ((v_new ->> 'status') = (v_old.data ->> 'status')
+                   or (v_old.data ->> 'status' = 'delivered' and v_new ->> 'status' = 'received' and v_new -> 'receipt' <> 'null'::jsonb)
+                   or (v_old.data ->> 'status' in ('delivered', 'received') and v_new ->> 'status' = 'disputed')) then
+          raise exception 'not allowed: txn change' using errcode = '42501';
+        end if;
+        update public.partner_docs set data = v_new, status = v_new ->> 'status' where id = v_id;
+      end if;
+
+    elsif v_kind = 'dispute' then
+      if v_op = 'insert' then
+        select * into v_txn from public.partner_docs where id = (case when coalesce(v_new ->> 'txnId', '') ~ '^[0-9a-f-]{36}$' then (v_new ->> 'txnId')::uuid end) and kind = 'txn';
+        if not found or v_org is null or not public.partner_member(v_org)
+           or not public.partner_is_party(v_txn.org_id, v_txn.data)
+           or v_new ->> 'status' <> 'open' or v_new -> 'decision' <> 'null'::jsonb or v_new -> 'settlement' <> 'null'::jsonb
+           or not (v_new -> 'parties' @> to_jsonb(array[v_org::text]))
+           or not (coalesce(v_txn.data -> 'parties', '[]') @> coalesce(v_new -> 'parties', '[]'))
+           or (v_new ->> 'claimed')::numeric <= 0 or (v_new ->> 'claimed')::numeric > (v_txn.data ->> 'amount')::numeric then
+          raise exception 'not allowed: new dispute' using errcode = '42501';
+        end if;
+        insert into public.partner_docs (id, org_id, kind, code, status, data)
+          values (v_id, v_org, 'dispute', left(coalesce(r ->> 'code', ''), 40), 'open', v_new);
+      else
+        if not public.partner_is_party(v_old.org_id, v_old.data) then raise exception 'not allowed: dispute' using errcode = '42501'; end if;
+        v_from := v_old.data ->> 'status';
+        v_to := v_new ->> 'status';
+        if (v_new - array['status', 'settlement', 'timeline', 'evidence']) <> (v_old.data - array['status', 'settlement', 'timeline', 'evidence'])
+           or not public.partner_appends(v_old.data -> 'timeline', v_new -> 'timeline')
+           or not public.partner_appends(v_old.data -> 'evidence', v_new -> 'evidence')
+           or not (v_to = v_from
+                   or (v_from = 'open' and v_to in ('responded', 'escalated'))
+                   or (v_from = 'responded' and v_to in ('resolved', 'escalated'))
+                   or (v_from = 'decided' and v_to = 'appealed')) then
+          raise exception 'not allowed: dispute change' using errcode = '42501';
+        end if;
+        if v_to = 'resolved' and v_from <> 'resolved' then
+          select x.v into v_offer from jsonb_array_elements(v_old.data -> 'timeline') with ordinality x(v, i) where x.v ->> 'action' = 'offer' order by x.i desc limit 1;
+          if v_offer is null or v_new -> 'settlement' <> v_offer -> 'amount' then raise exception 'not allowed: settlement' using errcode = '42501'; end if;
+        elsif v_new -> 'settlement' is distinct from v_old.data -> 'settlement' then
+          raise exception 'not allowed: settlement' using errcode = '42501';
+        end if;
+        update public.partner_docs set data = v_new, status = v_to where id = v_id;
+      end if;
+
+    elsif v_kind = 'rating' and v_op = 'insert' then
+      select * into v_txn from public.partner_docs where id = (case when coalesce(v_new ->> 'txnId', '') ~ '^[0-9a-f-]{36}$' then (v_new ->> 'txnId')::uuid end) and kind = 'txn';
+      if not found or v_org is null or not public.partner_member(v_org) or not public.partner_is_party(v_txn.org_id, v_txn.data)
+         or v_new -> 'revealedAt' <> 'null'::jsonb or (v_new ->> 'stars')::int not between 1 and 5
+         or exists (select 1 from public.partner_docs d where d.kind = 'rating' and d.data ->> 'txnId' = v_new ->> 'txnId' and d.org_id = v_org) then
+        raise exception 'not allowed: rating' using errcode = '42501';
+      end if;
+      insert into public.partner_docs (id, org_id, kind, status, data) values (v_id, v_org, 'rating', 'posted', v_new);
+
+    else
+      raise exception 'not allowed: % %', v_kind, v_op using errcode = '42501';
+    end if;
+    v_n := v_n + 1;
+  end loop;
+  return v_n;
+end $$;
+revoke execute on function public.partner_portal_commit(jsonb) from public, anon;
+grant execute on function public.partner_portal_commit(jsonb) to authenticated;

@@ -7,8 +7,11 @@ const E = (n: number) => major(n);
 describe("cash rounding", () => {
   it("per method step, nearest/down/up", () => {
     const pos = buildPreset("casual").pos;
-    expect(roundingStepFor(pos, "cash")).toBe(0.5);
-    expect(roundingStepFor(pos, "card")).toBe(0);
+    // off by default (no surprise for a running restaurant), then per method
+    expect(roundingStepFor(pos, "cash")).toBe(0);
+    expect(roundingStepFor({ ...pos, roundingByMethod: { cash: 0.5 } }, "cash")).toBe(0.5);
+    expect(roundingStepFor({ ...pos, rounding: 1 }, "cash")).toBe(1);
+    expect(roundingStepFor({ ...pos, roundingByMethod: { cash: 0.5 } }, "card")).toBe(0);
     expect(cashRound(E(186.6), 0.5)).toEqual({ pay: E(186.5), rounding: -E(0.1) });
     expect(cashRound(E(186.6), 1, "up")).toEqual({ pay: E(187), rounding: E(0.4) });
     expect(cashRound(E(186.6), 5, "down")).toEqual({ pay: E(185), rounding: -E(1.6) });

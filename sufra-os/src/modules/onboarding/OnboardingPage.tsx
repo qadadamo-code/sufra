@@ -13,6 +13,7 @@ import { cn } from "@/lib/cn";
 import { PageHeader } from "@/shell/PageHeader";
 import { Badge, Card, CardHeader, HoldToConfirm, KpiStrip, Segmented, useToast } from "@/ui";
 import { applyPlan, planApply } from "./apply";
+import { applyChartTemplate } from "./chartTemplate";
 import { BUSINESS_TYPES, SIZE_TIERS, buildPreset } from "./presets";
 import { profileOf } from "./profile";
 
@@ -43,7 +44,9 @@ export default function OnboardingPage() {
     setBusy(true);
     try {
       await applyPlan(db, plan, { settingsId: settings?.id ?? null, branchId, existingStations: stations });
-      toast({ tone: "success", title: L("المطعم اتجهز", "Setup applied"), description: L(`${plan.summary.categories} فئة، ${plan.summary.stations} محطة، ${plan.summary.groups} مجموعة إضافات`, `${plan.summary.categories} categories, ${plan.summary.stations} stations, ${plan.summary.groups} option groups`) });
+      // شجرة الحسابات حسب النوع: حسابات إضافية فوق قالب الحسابات (من غير ما نغيّر حاجة فيه)
+      const accounts = await applyChartTemplate(db, preset.chartTemplate, { multiCurrency: preset.pos.multiCurrency.on }).catch(() => [] as string[]);
+      toast({ tone: "success", title: L("المطعم اتجهز", "Setup applied"), description: L(`${plan.summary.categories} فئة، ${plan.summary.stations} محطة، ${plan.summary.groups} مجموعة إضافات${accounts.length ? `، ${accounts.length} حساب` : ""}`, `${plan.summary.categories} categories, ${plan.summary.stations} stations, ${plan.summary.groups} option groups${accounts.length ? `, ${accounts.length} accounts` : ""}`) });
     } catch (e) {
       toast({ tone: "error", title: L("حصلت مشكلة", "Something went wrong"), description: String((e as Error)?.message ?? e) });
     } finally {

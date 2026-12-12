@@ -7,7 +7,8 @@ import type { LgxDoc } from "@/data/logisticsTypes";
 import { ACTIVE, ON_ROAD, isChilled } from "../lib/lifecycle";
 import { codReconciliation } from "../lib/billing";
 import { num } from "../lib/settings";
-import { ddata, edata, sdata, tdata, termsFor } from "../ops";
+import { zonesServed, type Zone } from "../lib/zones";
+import { cdata, ddata, edata, sdata, tdata, termsFor } from "../ops";
 import { ShipMap, StatusBadge, useFmt } from "../ui";
 import type { LgxView } from "../useLgx";
 
@@ -59,6 +60,14 @@ export default function OverviewPage({ v }: { v: LgxView }) {
     ...m.openDisputes.map((d): Alert => ({ id: `d:${d.id}`, tone: "info", icon: <Gavel />, title: L(`شكوى ${d.code} على ${ddata(d).shipmentCode}`, `Dispute ${d.code} on ${ddata(d).shipmentCode}`), body: L(`الرد مطلوب قبل ${hm(ddata(d).responseDueAt)} · ${money(ddata(d).claim)}`, `Reply due ${hm(ddata(d).responseDueAt)} · ${money(ddata(d).claim)}`), to: "/logistics/terms" })),
   ];
 
+  // a carrier sees its coverage under its trucks (and the map fits both); others see the trucks only
+  const zones: Zone[] = useMemo(() => {
+    if (v.perspective !== "carrier") return [];
+    const seen = new Map<string, Zone>();
+    for (const id of v.myCarrierIds) { const c = v.carrierById.get(id); if (c) for (const z of zonesServed(cdata(c))) seen.set(z.id, z); }
+    return [...seen.values()];
+  }, [v.perspective, v.myCarrierIds, v.carrierById]);
+
   const upcoming = [...m.active].sort((a, b) => sdata(a).window.from.localeCompare(sdata(b).window.from)).slice(0, 8);
 
   return (
@@ -68,7 +77,7 @@ export default function OverviewPage({ v }: { v: LgxView }) {
         <Card className="min-w-0">
           <CardHeader icon={<MapPinned />} title={L("على الطريق دلوقتي", "On the road now")} subtitle={L("الشاحنة على مسارها، والخط المتقطع للباقي لحد المطعم", "Each truck on its trail; dashed is what is left to the restaurant")} />
           <div className="px-5 pb-5">
-            {m.road.length ? <ShipMap rows={m.road} selectedId={sel} onSelect={setSel} className="h-80" /> : <EmptyState compact icon={<Truck />} title={L("مفيش عربيات على الطريق", "Nothing on the road")} />}
+            {m.road.length || zones.length ? <ShipMap rows={m.road} zones={zones} selectedId={sel} onSelect={setSel} className="h-80" /> : <EmptyState compact icon={<Truck />} title={L("مفيش عربيات على الطريق", "Nothing on the road")} />}
           </div>
         </Card>
         <Card className="min-w-0">

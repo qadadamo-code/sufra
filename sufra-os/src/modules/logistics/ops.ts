@@ -19,6 +19,8 @@ import { applyMove, isChilled, LgxError } from "./lib/lifecycle";
 import { compareQuotes, loadOf, type CarrierStats } from "./lib/pricing";
 import { bookingEntries, buildStatement, codEntry, SUFRA, type EntryDraft } from "./lib/billing";
 import { defaultTerms, shipmentCharges, damageLiability, minutesAfter } from "./lib/terms";
+import { journalForEntry } from "./lib/posting";
+import { saveDoc } from "@/modules/cc/backoffice/ops";
 import { etaNow, ETA_NOTIFY_MIN, otpFor } from "./lib/track";
 import { num, type LogisticsSettings } from "./lib/settings";
 import { canQuote, driverAllowed, partnerHooks, partnerStanding, TIER_BONUS } from "./lib/partners";
@@ -434,17 +436,26 @@ export async function saveCarrier(db: Db, row: LgxDoc | null, data: CarrierData,
 }
 
 /** Suspends through the Partners hook when there is one, else on the row. */
-export async function suspendCarrier(db: Db, c: LgxDoc, reason: { ar: string; en: string }, auto: boolean, actor: Actor) {
+export async function suspendCarrier(db: Db, c: LgxDoc, reason: { ar: string; en: string }, auto: boolean, actor: Actor): Promise<"suspended" | "warned"> {
   const h = partnerHooks();
-  if (h?.suspend) await h.suspend(c.id, reason, auto);
+  const cd = cdata(c);
+  const outcome = h?.suspend ? await h.suspend(c.id, reason, auto, { kind: cd.kind, by: actor.name, evidence: auto ? "scorecard" : "manual" }) : "unknown";
+  if (outcome === "warned") {
+    // Partners' warning policy: a warning first, the suspension when the warnings run out
+    await db.update("lgxDocs", c.id, { data: { ...c.data, warnings: [...((c.data as { warnings?: unknown[] }).warnings ?? []), { at: nowIso(), reason: reason.ar, by: actor.name, auto }] } });
+    await db.audit("logistics.carrier.warn", "lgxDocs", c.id, { reason: reason.ar, auto });
+    return "warned";
+  }
   await db.update("lgxDocs", c.id, { status: "suspended", data: { ...c.data, suspension: { at: nowIso(), reason: reason.ar, by: actor.name, auto } } });
-  await db.audit("logistics.carrier.suspend", "lgxDocs", c.id, { reason: reason.ar, auto });
+  await db.audit("logistics.carrier.suspend", "lgxDocs", c.id, { reason: reason.ar, auto, partners: outcome });
+  return "suspended";
 }
 export async function reinstateCarrier(db: Db, c: LgxDoc, note: string, actor: Actor) {
   const h = partnerHooks();
-  if (h?.reinstate) await h.reinstate(c.id, note);
+  const outcome = h?.reinstate ? await h.reinstate(c.id, note, { kind: cdata(c).kind, by: actor.name }) : "unknown";
+  if (outcome === "banned") throw new LgxError("banned");
   await db.update("lgxDocs", c.id, { status: "active", data: { ...c.data, suspension: null, notes: note } });
-  await db.audit("logistics.carrier.reinstate", "lgxDocs", c.id, { note, by: actor.name });
+  await db.audit("logistics.carrier.reinstate", "lgxDocs", c.id, { note, by: actor.name, partners: outcome });
 }
 
 /** Suspends every active carrier whose scorecard breaks the thresholds. Returns who was suspended. */
@@ -455,7 +466,7 @@ export async function runAutoSuspend(db: Db, carriers: LgxDoc[], cards: Map<stri
     const sc = cards.get(c.id);
     if (!sc) continue;
     const r = suspendReason(sc, rule);
-    if (r) { await suspendCarrier(db, c, r, true, actor); out.push(c.id); }
+    if (r && (await suspendCarrier(db, c, r, true, actor)) === "suspended") out.push(c.id);
   }
   return out;
 }
@@ -516,4 +527,30 @@ export async function offerBackhaul(db: Db, carrier: LgxDoc, b: Omit<BackhaulDat
 export async function takeBackhaul(db: Db, bh: LgxDoc, ids: string[]) {
   const x = bh.data as unknown as BackhaulData;
   return db.update("lgxDocs", bh.id, { status: ids.length ? "matched" : "open", data: { ...x, matchedShipmentIds: [...new Set([...x.matchedShipmentIds, ...ids])] } as unknown as Record<string, unknown> });
+}
+
+/* ───────── the restaurant's books (Back-office finance) ───────── */
+
+/**
+ * Posts every logistics entry of this restaurant that is not on its books yet as a Back-office journal
+ * (kind "journal", code = je-lgx-<entry id>, so re-running updates instead of duplicating) and stamps the entry's
+ * journalId. Entries that are not this restaurant's money are skipped. Returns how many journals were written.
+ */
+export async function postEntriesToBooks(
+  db: Db,
+  f: { restaurantId: string; entries: LgxDoc[]; shipments: LgxDoc[]; boDocs: import("@/data/backOfficeTypes").BoDocRow[]; periods: import("@/data/backOfficeTypes").Period[]; role: string; today: string; force?: boolean },
+): Promise<number> {
+  let n = 0;
+  for (const e of f.entries) {
+    const d = edata(e);
+    if (d.journalId && !f.force) continue;
+    const ship = d.shipmentId ? f.shipments.find((s) => s.id === d.shipmentId) : null;
+    const j = journalForEntry({ id: e.id, amount: e.amount, date: (e.date ?? e.createdAt).slice(0, 10), branchId: e.branchId, data: d, sourceType: ship ? sdata(ship).sourceType : null }, f.restaurantId, { periods: f.periods, today: f.today, role: f.role });
+    if (!j) continue;
+    const debit = j.lines.reduce((a, l) => a + l.debit, 0);
+    await saveDoc(db, { boDocs: f.boDocs }, "journal", j.id, j, { branchId: j.branchId === "all" ? null : j.branchId, status: j.status, date: j.date, amount: debit, action: "logistics.post", auditData: { entry: e.id, type: d.type } });
+    await db.update("lgxDocs", e.id, { data: { ...e.data, journalId: j.id } });
+    n++;
+  }
+  return n;
 }

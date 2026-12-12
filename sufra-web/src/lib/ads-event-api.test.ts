@@ -32,7 +32,10 @@ describe("POST /api/ads-event", () => {
     const f = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(null, { status: 204 }));
     const res = await handler(post({ type: "click", adId: "ad-7", slug }, "10.0.0.3"));
     expect(await res.json()).toMatchObject({ ok: true, recorded: true });
-    const [url, init] = f.mock.calls[0] as [string, RequestInit];
+    // security (0170): the shared rate limiter (rpc/rate_hit) is asked first; the event is recorded after it
+    const calls = f.mock.calls as [string, RequestInit][];
+    expect(calls.map((c) => c[0])).toContain("https://proj.supabase.co/rest/v1/rpc/rate_hit");
+    const [url, init] = calls.find((c) => c[0].endsWith("/rpc/lg_record_ad_event"))!;
     expect(url).toBe("https://proj.supabase.co/rest/v1/rpc/lg_record_ad_event");
     expect(JSON.parse(String(init.body))).toEqual({ p_ad: "ad-7", p_slug: slug, p_type: "click" });
     // same click again within the window → counted once
