@@ -3,7 +3,7 @@
  * per line in the restaurant's unit, partial quantities, brand / grade, the supplier's own minimums (lines / value), delivery
  * hours, validity; the smart win-probability against the market index; its rank in open auctions; counter-offers.
  */
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { FileQuestion, Gavel, Lock, MessageSquareReply, Send, Undo2 } from "lucide-react";
 import { useLive, useRepo } from "@/data/hooks";
 import type { BidLine, MarketBid, MarketRfq, MarketSupplier } from "@/data/marketTypes";
@@ -16,17 +16,42 @@ import { roadKm } from "@/modules/market/lib/geo";
 import { pref } from "@/modules/market/settings";
 import { submitBid, withdrawBid, type SupplierActor } from "@/modules/market/ops";
 import { dayStr, dt, errText, useMoney } from "@/modules/market/ui/shared";
+import { supplierRpc } from "../session";
 
 export default function Inbox({ supplier, actor }: { supplier: MarketSupplier; actor: SupplierActor }) {
   const { L, lang } = useT();
   const money = useMoney();
   const rfqs = useLive("marketRfqs", { orderBy: [{ field: "deadline", dir: "asc" }] }, { unscoped: true }).data;
   const mine = useLive("marketBids", { where: { supplierId: supplier.id } }, { unscoped: true }).data;
-  const allBids = useLive("marketBids", undefined, { unscoped: true }).data; // used only for counts and open-auction rank (never prices)
+  const repo = useRepo();
+  // cloud: other suppliers' bids are never readable (RLS) — counts and rank come from market_bid_rank();
+  // local demo: computed here from the bids (counts and open-auction rank only, never prices)
+  const rpc = supplierRpc(repo);
+  const allBids = useLive("marketBids", undefined, { unscoped: true, enabled: !rpc }).data;
+  const [remote, setRemote] = useState<Record<string, { rank?: number; bidders?: number }>>({});
   const [view, setView] = useState<"open" | "bid" | "done">("open");
   const [sel, setSel] = useState<MarketRfq | null>(null);
   const now = Date.now();
   const matching = rfqs.filter((r) => rfqMatches(r, supplier) || mine.some((b) => b.rfqId === r.id));
+  const matchKey = matching.map((r) => `${r.id}:${r.round}`).join(",") + "|" + mine.map((b) => `${b.id}:${b.updatedAt}`).join(",");
+  useEffect(() => {
+    if (!rpc) return;
+    let live = true;
+    void Promise.all(matching.map((r) => Promise.resolve(rpc.rpc("market_bid_rank", { p_rfq: r.id })).then((x) => [r.id, (x.data ?? {}) as { rank?: number; bidders?: number }] as const)))
+      .then((es) => { if (live) setRemote(Object.fromEntries(es)); })
+      .catch(() => {});
+    return () => { live = false; };
+  }, [rpc, matchKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  const statOf = (r: MarketRfq, b: MarketBid | null): { count: number; rank: { rank: number; of: number } | null } => {
+    if (rpc) {
+      const x = remote[r.id] ?? {};
+      return { count: x.bidders ?? 0, rank: r.mode === "open" && b && x.rank ? { rank: x.rank, of: x.bidders ?? 0 } : null };
+    }
+    return {
+      count: allBids.filter((x) => x.rfqId === r.id && x.status !== "withdrawn").length,
+      rank: r.mode === "open" && b ? rankOf(supplier.id, allBids.filter((x) => x.rfqId === r.id && x.round === r.round), r) : null,
+    };
+  };
   const bidOf = (r: MarketRfq) => mine.filter((b) => b.rfqId === r.id).sort((a, b) => b.round - a.round)[0] ?? null;
   const rows = matching.filter((r) => {
     const b = bidOf(r);
@@ -41,8 +66,7 @@ export default function Inbox({ supplier, actor }: { supplier: MarketSupplier; a
           {rows.map((r) => {
             const b = bidOf(r);
             const mineLines = linesFor(r, supplier);
-            const count = allBids.filter((x) => x.rfqId === r.id && x.status !== "withdrawn").length;
-            const rank = r.mode === "open" && b ? rankOf(supplier.id, allBids.filter((x) => x.rfqId === r.id && x.round === r.round), r) : null;
+            const { count, rank } = statOf(r, b);
             return (
               <button key={r.id} type="button" onClick={() => setSel(r)} className="grid gap-1.5 rounded-2xl border border-line bg-surface p-4 text-start hover:bg-surface-2 md:grid-cols-[1fr_auto] md:items-center">
                 <span className="grid gap-1">

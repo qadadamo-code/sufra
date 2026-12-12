@@ -273,7 +273,7 @@ Double-sided entries, statements, payouts, COD reconciliation; posted to finance
 | 7 | COD remittance | توريد التحصيل / COD remittance | accountant, platform, carrier office | cod_remit entry | — | — | — | logistics.view | — | logistics.cod.remit | Remitted | Std (see §0) | — |
 | 8 | Penalty credits | خصم الغرامات / Penalty credits | accountant, platform, carrier office | penalty entries | — | — | Also into Partners ledger | logistics.view | — | — | Penalties | Std (see §0) | — |
 | 9 | Hold for claims | حجز لحين الشكاوى / Hold for claims | accountant, platform, carrier office | hold | — | wallet.claimHoldBp | max(open claims, %) | logistics.view | — | — | Held | Std (see §0) | — |
-| 10 | Finance posting | ترحيل للحسابات / Finance posting | accountant, platform, carrier office | journal | — | — | Pending: via cc finance postSystem | logistics.view | — | — | — | Std (see §0) | — |
+| 10 | Finance posting | ترحيل للحسابات / Finance posting | accountant, platform, carrier office | journal | — | — | Done: lib/posting.ts journalForEntry + ops.postEntriesToBooks → back-office journals je-lgx-<entryId> (idempotent, balanced) | logistics.view | — | — | — | Std (see §0) | — |
 
 ### Settings (10)
 
