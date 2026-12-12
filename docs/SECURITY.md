@@ -34,7 +34,11 @@ Control catalogue (spec): `docs/spec/security.md`.
 `WHATSAPP_DEFAULT_RESTAURANT_ID`, `D360_API_KEY`, `RESEND_API_KEY`, `SUPPORT_EMAIL_FROM`, `SUPPORT_EMAIL_TO`,
 `SUPPORT_WEBHOOK_URL`, `SUPPORT_WEBHOOK_SECRET`, `PTT_PROVIDER`, `LIVEKIT_URL`, `LIVEKIT_API_KEY`,
 `LIVEKIT_API_SECRET`, `AGORA_APP_ID`, `AGORA_APP_CERTIFICATE`, `ZELLO_API_KEY`, `ZELLO_NETWORK`, `VOICE_STT_PROVIDER`,
-`ZATCA_ENV`, `PARTNERS_BUCKET`.
+`ZATCA_ENV`, `PARTNERS_BUCKET`, `RATE_LIMIT_BACKEND` (`supabase` = shared counter in the database through
+`rpc/rate_hit`, service key only; anything else / unset = per-instance), `AI_WAITER_GLOBAL_PER_MINUTE` (default 20 per
+IP across instances), `ADS_EVENT_GLOBAL_PER_MINUTE` (default 120 per IP). The shared limiter falls back to the
+per-instance one when the database is slow (800 ms) or down. PIN endpoints are limited globally in the database
+itself (`pin_gate`).
 
 Rule for every feature: a missing key must not crash it — the endpoint answers `501 …_not_configured` (as the AI,
 payments, WhatsApp and ZATCA endpoints already do) and the screen shows "needs owner setup: <ENV_NAME>". Rotate any key that was ever pasted into chat, a ticket or a commit. The repo and
@@ -64,8 +68,18 @@ its full git history were scanned on 2026-12-12: no live secrets (see audit "Che
 - **New phone**: `link_device` (mobile + PIN), per phone 5 misses/24 h, per IP 10/24 h, global breaker 200/10 min.
 - **Devices**: every browser has a random `x-sufra-device` id; Settings → Security lists devices; "need approval"
   makes unknown devices wait; "block" stops PIN use on a device immediately.
-- **Step-up**: discounts, remote approvals and card refunds need a manager PIN on this device
-  (`verify_approver_pin` → grant valid `stepUpTtlMin`, max 5 uses) or the manager's own signed-in account.
+- **Acting person (0170)**: the device login is not the actor. A PIN (or a password typed in the last 10 minutes)
+  returns a short-lived random actor token, bound to the login + device + person (hash stored, `maxSessionHours`,
+  next PIN ends the previous one). The app sends it as `x-sufra-actor`; voids, comps/discount increases, prices below
+  the menu floor, refunds and cash movements are refused on the server (`actor_required`, `step_up_required`,
+  `price_override`, `actor_mismatch`) unless that person's role — with the owner-edited matrix applied — allows it.
+- **Step-up**: otherwise a manager types their PIN on this device; the grant is bound to the person who asked and to
+  this device (`step_up_grants.for_actor`), valid `stepUpTtlMin`. Remote approvals are bound to the requester. The
+  manager's signed-in account alone no longer counts.
+- **Offline**: writes queued offline replay with the token they were made with; anything the server cannot verify is
+  held in Settings → Security → "Waiting for your review" (owner/admin apply or reject), never applied silently.
+- **Sessions**: Settings → Security → "Signed-in sessions" lists every login with device, IP and last activity; sign
+  out one session, a person everywhere, or a device. Devices check every 2 minutes and sign out when revoked.
 - **Idle lock**: PIN sessions pause after `autoLockMinutes`; email sessions lock after `idleLockMin` (default 120).
 - **Sign-out** clears the PIN session, the biometric PIN cache, the service worker's token copy and API caches.
 - **Fingerprint sign-in**: only with WebAuthn PRF (the key never leaves the authenticator).
@@ -102,7 +116,8 @@ permissions or money.
 
 ## 8. Incident playbook (short)
 
-1. **Contain**: Settings → Security → block the device(s); Supabase → Auth → sign the user out / ban; rotate the
+1. **Contain**: Settings → Security → sign out the session / person / device and block the device(s); Supabase → Auth
+   → ban the user; rotate the
    affected key in Vercel; Vercel Attack Challenge Mode for floods.
 2. **Assess**: Settings → Security → Verify the log; read `audit_chain` for the window (actor, device, before/after);
    `pin_attempts` for sign-in patterns; Vercel runtime logs for `/api/*`.
