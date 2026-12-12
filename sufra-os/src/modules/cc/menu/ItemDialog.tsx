@@ -45,6 +45,8 @@ export function ItemDialog({ item, cats, items = [], defaultCat, sort, onClose, 
     offBranches: item?.offBranches ?? ([] as string[]),
     active: item?.active ?? true,
     recommended: item?.recommended ?? false,
+    // سعر مفتوح: الكاشير بيكتب السعر وقت البيع (ملف المطعم > الكاشير > أصناف بسعر مفتوح)
+    openPrice: item?.openPrice ?? false,
     // أصناف داخل الصنف (عرض أو بوكس بيشمل أصناف من المنيو): بتظهر تحته في الفاتورة وبتتحسب في مبيعاتها
     comboOf: item?.comboOf ?? ([] as { itemId: string; qty: number }[]),
   }));
@@ -70,6 +72,7 @@ export function ItemDialog({ item, cats, items = [], defaultCat, sort, onClose, 
         offBranches: d.offBranches,
         active: d.active,
         recommended: d.recommended,
+        openPrice: d.openPrice,
         comboOf: d.comboOf.filter((c) => c.itemId),
       };
       const row = item
@@ -78,7 +81,7 @@ export function ItemDialog({ item, cats, items = [], defaultCat, sort, onClose, 
             cost: null, sku: null, stationId: null, modifierGroupIds: [], tags: [], available: true, vatExempt: false, sort,
             channelPrices: {}, branchPrices: {}, schedule: [], allergens: [], calories: fields.calories ?? null,
             ...(fields as Required<Pick<MenuItem, "name" | "description" | "price" | "prepMinutes" | "categoryId" | "active">>),
-            imageUrl: d.imageUrl, branchId: menuBranch, hiddenOn: d.hiddenOn, offChannels: d.offChannels, offBranches: d.offBranches, discount: fields.discount, recommended: d.recommended, comboOf: fields.comboOf ?? [],
+            imageUrl: d.imageUrl, branchId: menuBranch, hiddenOn: d.hiddenOn, offChannels: d.offChannels, offBranches: d.offBranches, discount: fields.discount, recommended: d.recommended, openPrice: d.openPrice, comboOf: fields.comboOf ?? [],
           });
       toast({ tone: "success", title: "اتحفظ الصنف" });
       onClose();
@@ -91,7 +94,7 @@ export function ItemDialog({ item, cats, items = [], defaultCat, sort, onClose, 
   };
   return (
     <Dialog open onClose={onClose} size="lg" title={item ? "تعديل الصنف" : "إضافة صنف"}
-      footer={<div className="flex justify-end gap-2"><Button variant="ghost" onClick={onClose}>إلغاء</Button><Button loading={busy} disabled={!d.ar.trim() || !d.categoryId || price <= 0} onClick={save}>حفظ</Button></div>}>
+      footer={<div className="flex justify-end gap-2"><Button variant="ghost" onClick={onClose}>إلغاء</Button><Button loading={busy} disabled={!d.ar.trim() || !d.categoryId || (price <= 0 && !d.openPrice)} onClick={save}>حفظ</Button></div>}>
       <div className="grid gap-3">
         <div className="grid gap-3 sm:grid-cols-2">
           <Input label="الاسم بالعربي" value={d.ar} onChange={(e) => set({ ar: e.target.value })} />
@@ -141,6 +144,7 @@ export function ItemDialog({ item, cats, items = [], defaultCat, sort, onClose, 
         <div className="grid gap-2 sm:grid-cols-2">
           <div className="rounded-xl border border-line px-3"><Switch checked={d.active} onChange={(active) => set({ active })} label="ظاهر" description="الصنف المخفي ما بيظهرش للكاشير" /></div>
           <div className="rounded-xl border border-line px-3"><Switch checked={d.recommended} onChange={(recommended) => set({ recommended })} label="مميز" description="بيظهر في المميزة عند الكاشير" /></div>
+          <div className="rounded-xl border border-line px-3"><Switch checked={d.openPrice} onChange={(openPrice) => set({ openPrice })} label="سعر مفتوح" description="الكاشير يكتب السعر وملاحظة وقت البيع (لازم تفعيلها في ملف المطعم)" /></div>
         </div>
       </div>
     </Dialog>
