@@ -1,9 +1,10 @@
 /**
  * Public voice page: /r/:slug/voice (online) and /r/:slug/t/:code/voice (at a table) — the audible menu, the voice
- * waiter and the device accessibility panel. Uses the restaurant's defaults for the dialect (Egyptian unless the menu
- * is priced in riyals) and the guest's own device preferences; nothing about the guest is stored.
+ * waiter and the device accessibility panel. Uses the restaurant's saved voice settings (public allow-list, branch dialect
+ * for the table; currency defaults otherwise) and the guest's own device preferences. Sessions are logged as counts only
+ * (transcript only when the restaurant enabled guest transcripts); no audio, nothing that identifies the guest.
  */
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { ArrowRight, BookOpenText, Mic } from "lucide-react";
 import type { Dialect } from "@/data/voiceTypes";
@@ -12,7 +13,8 @@ import { Tabs } from "@/ui";
 import { GuestProvider, useGuest } from "@/modules/guest/ui/context";
 import { GuestToggles } from "@/modules/guest/ui/bits";
 import { useGuestSettings } from "@/modules/guest/waiter/SmartWaiter";
-import { guestVoiceDefaults } from "../lib/settings";
+import { useRepo } from "@/data/hooks";
+import { logGuestSession, useGuestVoiceSettings } from "../ui/guestVoice";
 import { useA11y, useDevicePrefs } from "../ui/prefs";
 import { A11yPanel, AudibleMenu } from "./AudibleMenu";
 import { VoiceWaiter } from "./VoiceWaiter";
@@ -30,7 +32,9 @@ function VoiceGuestView() {
   const { L, loc, lang } = useT();
   const { slug, tableCode, menu, svc } = useGuest();
   const guestSettings = useGuestSettings(svc, slug);
-  const settings = useMemo(() => guestVoiceDefaults(menu.restaurant.currency), [menu.restaurant.currency]);
+  const repo = useRepo();
+  // the restaurant's saved voice settings (guest_voice_settings, 0113), currency defaults until they load
+  const settings = useGuestVoiceSettings(slug, tableCode, menu.restaurant.currency);
   const [dev] = useDevicePrefs();
   const [a11y, setA11y] = useA11y(settings.a11y.defaultOn);
   const dialect: Dialect = dev.dialect ?? (lang === "en" ? "en" : settings.dialect);
@@ -67,7 +71,7 @@ function VoiceGuestView() {
           { value: "menu", label: L("المنيو المسموع", "Audible menu"), icon: <BookOpenText /> },
         ]}
       />
-      {tab === "talk" ? <VoiceWaiter mode={tableCode ? "table" : "online"} settings={settings} waiter={guestSettings.waiter} /> : <AudibleMenu settings={settings} dialect={dialect} />}
+      {tab === "talk" ? <VoiceWaiter mode={tableCode ? "table" : "online"} settings={settings} waiter={guestSettings.waiter} onSessionEnd={(st) => logGuestSession(repo, slug, tableCode, st, settings.chat.guestTranscripts)} /> : <AudibleMenu settings={settings} dialect={dialect} />}
       <A11yPanel settings={settings} />
     </div>
   );

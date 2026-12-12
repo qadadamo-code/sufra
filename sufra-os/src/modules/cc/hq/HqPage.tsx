@@ -1,6 +1,6 @@
 /** برج المراقبة: every branch live on one screen, alerts and anomalies, comparison, league, health, policy push, staffing. */
-import { useMemo, useState } from "react";
-import { Activity, AlertTriangle, Gauge, Megaphone, Radar, Trophy, Users } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { Activity, AlertTriangle, Gauge, History, Megaphone, Radar, Scale, Trophy, Users } from "lucide-react";
 import { Badge, Button, EmptyState, Input, KpiStrip, Segmented, Select, Sheet, Switch, Table, useToast, type KpiItem } from "@/ui";
 import { PageHeader } from "@/shell/PageHeader";
 import { useLive } from "@/data/hooks";
@@ -8,7 +8,9 @@ import type { BranchRole, PolicyPush, RuleKey, RuleValue } from "@/data/branchTy
 import { major } from "@/lib/money";
 import { AreaGate } from "../useAccess";
 import { Meter, Panel } from "../branches/bits";
-import { ackPolicy, addDoc, putDoc } from "../branches/docs";
+import { ackPolicy, addDoc, putDoc, removeDoc } from "../branches/docs";
+import { overrideNotices, prunable } from "../branches/governance";
+import { liveBoard, type LiveRows } from "../branches/live";
 import { addDays, hm } from "../branches/geo";
 import { LEAGUE_METRICS, ackStatus, alerts, applyPolicy, compare, healthScore, league, totals, type LeagueMetric } from "../branches/hq";
 import { RULES, ruleValue } from "../branches/rules";
@@ -36,7 +38,48 @@ function Tower() {
   const [planBranch, setPlanBranch] = useState(outlets[0]?.id ?? "");
   const rota = useLive("rotaShifts", { where: { date: today } }).data;
   const ids = outlets.map((b) => b.id);
-  const live = state.live.filter((l) => ids.includes(l.branchId));
+  // «تحديث البرج كل (ثانية)»: the clock-driven figures (late tickets, who is due on shift) recompute on this beat and
+  // the rows are re-read; the rows also stream in live between beats
+  const [tick, setTick] = useState(() => Date.now());
+  const since = `${addDays(today, -1)}T00:00:00.000Z`;
+  const q = {
+    checks: useLive("checks", { gte: { openedAt: since } }),
+    orders: useLive("orders", { gte: { openedAt: since } }),
+    items: useLive("orderItems", { gte: { updatedAt: since } }),
+    tables: useLive("tables"),
+    payments: useLive("payments", { gte: { createdAt: since } }),
+    shifts: useLive("shifts", { where: { status: "open" } }),
+    moves: useLive("cashMovements", { gte: { createdAt: since } }),
+    punches: useLive("attendancePunches", { gte: { at: since } }),
+    rotaY: useLive("rotaShifts", { where: { date: addDays(today, -1) } }),
+  };
+  useEffect(() => {
+    const t = setInterval(() => {
+      if (document.visibilityState !== "visible") return;
+      setTick(Date.now());
+      for (const l of Object.values(q)) l.refresh();
+    }, Math.max(5, s.hq.refreshSec) * 1000);
+    return () => clearInterval(t);
+  }, [s.hq.refreshSec]); // eslint-disable-line react-hooks/exhaustive-deps
+  const rows: LiveRows = {
+    checks: q.checks.data, orders: q.orders.data, items: q.items.data, tables: q.tables.data, payments: q.payments.data, shifts: q.shifts.data, cashMoves: q.moves.data,
+    rota: [...rota, ...q.rotaY.data], punches: q.punches.data,
+    waiting: Object.fromEntries(ids.map((id) => [id, state.waitlist.filter((w) => w.branchId === id && (w.data.status === "waiting" || w.data.status === "notified")).length])),
+  };
+  const board = liveBoard(ids, rows, state.live, { now: tick, tz: s.org.timezone, kitchenLateMin: s.hq.kitchenLateMin });
+  const live = board.filter((l) => l.source !== "none");
+  const notices = overrideNotices(state.rows.filter((d) => d.kind === "rules").map((d) => ({ ...d, data: d.data as never })), s, new Date(tick - 86_400_000).toISOString());
+  const old = perm("branches.lock") ? prunable(state.rows, s.rules.keepHistoryDays, today) : [];
+  const [pruning, setPruning] = useState(false);
+  const prune = async () => {
+    setPruning(true);
+    try {
+      for (const id of old) await removeDoc(db, id, "branches.history.prune");
+      toast({ title: `اتمسح ${old.length} سجل أقدم من ${s.rules.keepHistoryDays} يوم`, tone: "success" });
+    } finally {
+      setPruning(false);
+    }
+  };
   const tot = totals(live);
   const yesterday = addDays(today, -1);
   const anomalies = useMemo(() => detectAnomalies(state.dayStats, yesterday, s.hq.anomalyZ), [state.dayStats, yesterday, s.hq.anomalyZ]);
@@ -93,10 +136,11 @@ function Tower() {
     <>
       <KpiStrip items={kpis} />
       <div className="grid gap-5 xl:grid-cols-[2fr_1fr]">
-        <Panel title="الفروع دلوقتي" subtitle={`بيتحدث كل ${s.hq.refreshSec} ثانية`} icon={<Activity />}>
+        <Panel title="الفروع دلوقتي" subtitle={`من الكاشير والمطبخ والصالة · بيتحدث كل ${s.hq.refreshSec} ثانية`} icon={<Activity />}>
           <ul className="grid gap-3 sm:grid-cols-2">
             {outlets.map((b) => {
               const l = live.find((x) => x.branchId === b.id);
+              const src = board.find((x) => x.branchId === b.id)?.source;
               const h = health.find((x) => x.branchId === b.id);
               const n = all.filter((a) => a.branchId === b.id && a.severity !== "info").length;
               return (
@@ -105,6 +149,7 @@ function Tower() {
                     <b className="flex-1 truncate">{name(b.id)}</b>
                     {h ? <Badge size="sm" tone={h.grade === "A" ? "ok" : h.grade === "B" ? "primary" : h.grade === "C" ? "warn" : "danger"}>{h.score} · {h.grade}</Badge> : null}
                     {n ? <Badge size="sm" tone="danger">{n} تنبيه</Badge> : null}
+                    {src === "snapshot" ? <Badge size="sm" tone="neutral">آخر لقطة</Badge> : null}
                   </div>
                   {l ? (
                     <dl className="mt-2 grid grid-cols-3 gap-2 text-[12.5px]">
@@ -138,6 +183,29 @@ function Tower() {
           )}
         </Panel>
       </div>
+
+      {notices.length || old.length ? (
+        <div className="grid gap-5 lg:grid-cols-2">
+          {notices.length ? (
+            <Panel title="تعديلات الفروع على القواعد" subtitle={s.rules.notifyOnOverride ? "آخر 24 ساعة، والطلبات المستنية موافقتك" : "الطلبات المستنية موافقتك"} icon={<Scale />} action={<a className="text-[13px] font-semibold text-primary" href={`${import.meta.env.BASE_URL.replace(/\/$/, "")}/branches/rules`}>افتح القواعد</a>}>
+              <ul className="grid gap-2 text-[13px]">
+                {notices.map((n) => (
+                  <li key={n.id} className={n.pending ? "rounded-xl bg-info-soft p-2.5" : "rounded-xl bg-surface-2 p-2.5"}>
+                    {n.pending ? <Badge size="sm" tone="info" className="me-1">مستني موافقة</Badge> : null}
+                    <b>{name(n.branchId)}</b>{n.by ? ` (${n.by})` : ""}: {n.keys.map((k) => RULES.find((r) => r.key === k)?.label.ar ?? k).join("، ")}
+                  </li>
+                ))}
+              </ul>
+            </Panel>
+          ) : null}
+          {old.length ? (
+            <Panel title="سجل قديم" subtitle={`${old.length} سجل تشغيل أقدم من ${s.rules.keepHistoryDays} يوم (الإعدادات ← الاحتفاظ بالسجل)`} icon={<History />}>
+              <p className="mb-3 text-[13px] text-muted">إحصائيات الأيام ولقطات البرج وحالات الترابيزات وقائمة الانتظار المقفولة والطلبات اللي اتقفلت. التحويلات والسلف والسياسات مش بتتمسح.</p>
+              <Button size="sm" variant="secondary" loading={pruning} onClick={prune}>امسح السجل القديم</Button>
+            </Panel>
+          ) : null}
+        </div>
+      ) : null}
 
       <div className="grid gap-5 lg:grid-cols-2">
         <Panel title="ترتيب الفروع" subtitle={`آخر ${s.hq.compareDays} يوم`} icon={<Trophy />} action={<Select size="sm" aria-label="ترتيب حسب" value={metric} onChange={(e) => setMetric(e.target.value as LeagueMetric)} options={LEAGUE_METRICS.map((m) => ({ value: m.id, label: loc(m.label) }))} />}>

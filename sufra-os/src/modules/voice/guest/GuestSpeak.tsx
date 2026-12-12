@@ -8,15 +8,16 @@ import { Mic } from "lucide-react";
 import { useT } from "@/i18n/i18n";
 import { useGuest } from "@/modules/guest/ui/context";
 import { fromGuestMenu } from "../lib/menuMatch";
-import { guestVoiceDefaults } from "../lib/settings";
 import { speakableCategory, speakableItem } from "../lib/tts";
 import { SpeakButton } from "../ui/SpeakButton";
+import { useGuestVoiceSettings } from "../ui/guestVoice";
 
 function useGuestVoice() {
-  const { menu, venue } = useGuest();
+  const { menu, venue, slug, tableCode } = useGuest();
   const { lang } = useT();
   const vmenu = useMemo(() => fromGuestMenu(menu), [menu]);
-  const settings = useMemo(() => guestVoiceDefaults(menu.restaurant.currency), [menu.restaurant.currency]);
+  // the restaurant's saved voice settings (public allow-list), currency defaults until they load
+  const settings = useGuestVoiceSettings(slug, tableCode, menu.restaurant.currency);
   const dialect = lang === "en" ? ("en" as const) : settings.dialect;
   return { vmenu, settings, dialect, restaurantId: venue.restaurantId };
 }
@@ -24,6 +25,7 @@ function useGuestVoice() {
 export function CategorySpeak({ categoryId, className }: { categoryId: string; className?: string }) {
   const { L } = useT();
   const { vmenu, settings, dialect, restaurantId } = useGuestVoice();
+  if (!settings.menu.enabled) return null;
   return <SpeakButton size="sm" className={className} speakKey={`cat:${categoryId}`} label={L("اسمع القسم", "Hear this section")} text={() => speakableCategory(vmenu, categoryId, { dialect, readPrices: settings.menu.readPrices })} dialect={dialect} settings={settings} restaurantId={restaurantId} />;
 }
 
@@ -31,7 +33,7 @@ export function ItemSpeak({ itemId, className }: { itemId: string; className?: s
   const { L } = useT();
   const { vmenu, settings, dialect, restaurantId } = useGuestVoice();
   const item = vmenu.items.find((i) => i.id === itemId);
-  if (!item) return null;
+  if (!item || !settings.menu.enabled) return null;
   return <SpeakButton variant="chip" className={className} speakKey={`item:${itemId}`} itemId={itemId} label={L("اسمع", "Listen")} text={() => speakableItem(item, vmenu.currency, { dialect, readPrices: settings.menu.readPrices, readDescriptions: settings.menu.readDescriptions, readAllergens: settings.menu.readAllergens })} dialect={dialect} settings={settings} restaurantId={restaurantId} />;
 }
 
