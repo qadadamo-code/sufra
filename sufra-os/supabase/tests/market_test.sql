@@ -140,6 +140,13 @@ do $$ declare ok boolean := false; begin
   if not ok then raise exception 'S2 bid on an RFQ outside its zone'; end if;
 end $$;
 reset role;
+-- S2 (Giza, not invited) cannot see the Maadi RFQ: its rank RPC answers nothing (no bidder count leaks)
+select pg_temp.act('eeeeeeee-0000-4000-8000-0000000000b2') \g /dev/null
+set role authenticated;
+do $$ begin
+  if public.market_bid_rank('eeeeeeee-0000-4000-8000-0000000000f1') <> '{}'::jsonb then raise exception 'rank leaks for an RFQ the supplier cannot see'; end if;
+end $$;
+reset role;
 -- invite S2 → it sees and bids; rank works
 update public.market_rfqs set invited = '["eeeeeeee-0000-4000-8000-0000000000c2"]' where id = 'eeeeeeee-0000-4000-8000-0000000000f1';
 select pg_temp.act('eeeeeeee-0000-4000-8000-0000000000b2') \g /dev/null

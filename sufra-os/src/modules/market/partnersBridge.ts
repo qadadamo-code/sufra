@@ -6,7 +6,6 @@
 import { creditLimitFor, getStanding, holdEscrowFor, onStandingChange, openDisputeFor, releaseEscrow, tierLabel, type PartnerRef, type SourceRef } from "@/modules/partners/api";
 import type { DisputeKind, MarketDispute, MarketOrder } from "@/data/marketTypes";
 import type { DisputeReason } from "@/data/partnerTypes";
-import type { Units } from "@/lib/money";
 import { registerMarketPartnerHooks } from "./hooks";
 import type { SupplierTrust } from "./lib/trust";
 
