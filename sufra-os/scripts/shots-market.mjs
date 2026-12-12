@@ -54,6 +54,17 @@ async function staffLogin(page, pin) {
   await page.waitForURL((u) => !u.pathname.includes("/login"), { timeout: 10000 });
   await page.waitForTimeout(500);
 }
+/** other modules' pop-ups (e.g. purchase requests waiting) */
+async function dismiss(page) {
+  await page.waitForTimeout(500);
+  const later = page.getByRole("button", { name: "لاحقاً" });
+  if (await later.count()) await later.first().click().catch(() => {});
+  await page.waitForTimeout(200);
+}
+const go = async (page, path) => {
+  await page.goto(BASE + path, { waitUntil: "networkidle" });
+  await dismiss(page);
+};
 const rows = (page) => page.locator("main button.rounded-2xl.text-start");
 
 for (const width of WIDTHS) {
@@ -65,7 +76,7 @@ for (const width of WIDTHS) {
 
     await step(`${tag} login`, () => staffLogin(page, "1000"));
     await step(`${tag} search`, async () => {
-      await page.goto(BASE + "market", { waitUntil: "networkidle" });
+      await go(page, "market");
       await page.locator("main input").first().fill("فراخ");
       await shot(page, `01-search-${tag}`);
     });
@@ -78,13 +89,13 @@ for (const width of WIDTHS) {
       await closeDialogs(page);
     });
     await step(`${tag} rfq compose`, async () => {
-      await page.goto(BASE + "market/rfq", { waitUntil: "networkidle" });
+      await go(page, "market/rfq");
       await page.getByRole("button", { name: "طلب عروض جديد" }).first().click();
       await shot(page, `03-rfq-compose-${tag}`);
       await closeDialogs(page);
     });
     await step(`${tag} bid matrix`, async () => {
-      await page.goto(BASE + "market/rfq", { waitUntil: "networkidle" });
+      await go(page, "market/rfq");
       const n = await rows(page).count();
       for (let i = 0; i < n; i++) {
         await rows(page).nth(i).click();
@@ -100,7 +111,7 @@ for (const width of WIDTHS) {
       await closeDialogs(page);
     });
     await step(`${tag} orders`, async () => {
-      await page.goto(BASE + "market/orders", { waitUntil: "networkidle" });
+      await go(page, "market/orders");
       await shot(page, `06-orders-${tag}`);
       const n = Math.min(await rows(page).count(), 12);
       for (let i = 0; i < n; i++) {

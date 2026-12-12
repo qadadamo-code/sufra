@@ -111,7 +111,10 @@ export function collusionFlags(txns: TrustTxn[], partners: Partner[], ratings: T
 export function refreshFlags(prev: RiskFlag[], partners: Partner[], txns: TrustTxn[], ratings: TrustRating[], policy: PlatformPolicy, now: string): RiskFlag[] {
   const fresh = [...duplicateFlags(partners, now), ...ratingFlags(ratings, partners, policy, now), ...collusionFlags(txns, partners, ratings, policy, now)];
   const old = new Map(prev.map((f) => [f.id, f]));
-  return fresh.map((f) => (old.has(f.id) ? { ...f, status: old.get(f.id)!.status, at: old.get(f.id)!.at } : f));
+  // one flag per id (a pair can trip the same rule twice, e.g. a rating burst seen from both sides)
+  const seen = new Set<string>();
+  const once = fresh.filter((f) => !seen.has(f.id) && !!seen.add(f.id));
+  return once.map((f) => (old.has(f.id) ? { ...f, status: old.get(f.id)!.status, at: old.get(f.id)!.at } : f));
 }
 
 /* ───────── churn ───────── */

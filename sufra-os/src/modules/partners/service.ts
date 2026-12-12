@@ -588,6 +588,19 @@ export function runDaily(by = "system"): RunReport {
     }
     // dispute clocks
     s = { ...s, disputes: s.disputes.map((d) => { const n = tickDispute(d, at); if (n !== d) r.disputesEscalated++; return n; }) };
+    // what partners recorded in the cloud without moving money (they never write escrow / ledger rows):
+    //   a dispute opened by the buyer → freeze the claim; a confirmed receipt → schedule / make the release
+    for (const d of s.disputes.filter((x) => x.status === "open" || x.status === "responded" || x.status === "escalated")) {
+      const t = s.txns.find((x) => x.id === d.txnId);
+      const e = t?.escrowId ? s.escrows.find((x) => x.id === t.escrowId) : null;
+      if (t && e && sameRef(d.openedBy, t.buyer) && (e.state === "held" || e.state === "release_scheduled")) {
+        try { s = setEscrow(s, freeze(e, d.claimed, by, at)); } catch { /* nothing left to freeze */ }
+      }
+    }
+    for (const t of s.txns.filter((x) => x.receipt && (x.status === "received" || x.status === "disputed"))) {
+      const e = t.escrowId ? s.escrows.find((x) => x.id === t.escrowId) : null;
+      if (e && e.state === "held" && !e.releaseAt) s = setEscrow(s, onReceipt(e, t.receipt!, t.seller.kind, partnerByRef(s, t.seller)?.tier ?? null, policy, at));
+    }
     // settlements agreed in the partner portal (cloud: the partner cannot move money) → escrow + ledger now
     for (const d of s.disputes.filter((x) => x.status === "resolved" && x.settlement !== null)) {
       const t = s.txns.find((x) => x.id === d.txnId);

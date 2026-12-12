@@ -156,7 +156,11 @@ export function fromRows(rows: Pick<PartnerDocRow, "id" | "kind" | "data" | "cre
   };
 }
 
-/** the kinds a partner (not the platform) may write through partner_portal_commit — the database checks each field */
-export const PARTY_WRITABLE: ReadonlySet<PartnerDocKind> = new Set(["partner", "txn", "escrow", "dispute", "rating", "meta", "audit"]);
+/**
+ * the kinds a partner (not the platform) may write through partner_portal_commit — the database checks each field.
+ * Never escrow or ledger: money only moves by the platform (the daily run applies receipts, freezes and agreed
+ * settlements that partners recorded on their txn / dispute rows).
+ */
+export const PARTY_WRITABLE: ReadonlySet<PartnerDocKind> = new Set(["partner", "txn", "dispute", "rating", "meta", "audit"]);
 export const partyDiff = (d: RowDiff): RowDiff => ({ inserts: d.inserts.filter((r) => PARTY_WRITABLE.has(r.kind)), updates: d.updates.filter((r) => PARTY_WRITABLE.has(r.kind)), removes: [] });
 

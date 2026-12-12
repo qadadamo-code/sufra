@@ -1,5 +1,5 @@
-import { beforeEach, describe, expect, it } from "vitest";
-import { burnDiscount, loyaltyAttach, loyaltyChannel, loyaltyLines, refundBp } from "./loyaltyTill";
+import { describe, expect, it } from "vitest";
+import { attachOf, burnDiscount, loyaltyChannel, loyaltyLines, refundBp, toCheckLoyalty } from "./loyaltyTill";
 import type { Units } from "@/lib/money";
 
 const U = (n: number) => n as Units;
@@ -25,14 +25,16 @@ describe("loyalty at the till", () => {
     expect(refundBp(1000, 1000)).toBe(10_000);
     expect(refundBp(5, 0)).toBe(10_000);
   });
-  describe("attach store", () => {
-    beforeEach(() => { try { localStorage.clear(); } catch { /* node */ } });
-    it("set/get/drop", () => {
+  describe("attach on the check row", () => {
+    it("round-trips and hides once committed", () => {
       const a = { checkId: "c1", customerId: "m1", name: "x", burnPoints: 10, burnValue: U(1000), rewardId: null, rewardName: null, at: "2026-01-01T00:00:00Z" };
-      loyaltyAttach.set(a);
-      expect(loyaltyAttach.get("c1")?.customerId).toBe(typeof localStorage === "undefined" ? undefined : "m1");
-      loyaltyAttach.drop("c1");
-      expect(loyaltyAttach.get("c1")).toBeNull();
+      const stored = toCheckLoyalty(a);
+      expect("checkId" in stored).toBe(false);
+      expect(attachOf({ id: "c1", loyalty: stored })).toEqual({ ...a, committedAt: null });
+      expect(attachOf({ id: "c1", loyalty: toCheckLoyalty(a, "2026-01-01T01:00:00Z") })).toBeNull();
+      expect(attachOf({ id: "c1", loyalty: null })).toBeNull();
+      expect(attachOf(null)).toBeNull();
     });
   });
+
 });

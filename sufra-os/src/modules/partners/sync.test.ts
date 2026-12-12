@@ -73,12 +73,12 @@ describe("rows ⇄ state", () => {
     expect(diffRows(getState(), capped).removes.filter((r) => APPEND_ONLY.has(r.kind))).toEqual([]);
   });
 
-  it("the partner writer never sends ledger, flags, policy or applications", () => {
+  it("the partner writer never sends escrow, ledger, flags, policy or applications", () => {
     const a = getState();
     const dsp = a.disputes.find((x) => x.status === "responded" && x.timeline.some((t) => t.action === "offer"));
     if (dsp) svc.acceptOffer(dsp.id, dsp.openedBy);
     const d = partyDiff(diffRows(a, getState()));
-    for (const r of [...d.inserts, ...d.updates]) expect(["partner", "txn", "escrow", "dispute", "rating", "meta", "audit"]).toContain(r.kind);
+    for (const r of [...d.inserts, ...d.updates]) expect(["partner", "txn", "dispute", "rating", "meta", "audit"]).toContain(r.kind);
   });
 });
 
@@ -156,8 +156,9 @@ describe("the partner writer (cloud): one RPC, snake_case, re-checked by the dat
 describe("settlements agreed in the portal", () => {
   it("the daily run moves the money for a resolved dispute exactly once", () => {
     const s = getState();
-    const t = s.txns.find((x) => x.escrowId && s.escrows.find((e) => e.id === x.escrowId)?.state === "held")!;
-    const d = svc.openDispute({ txnId: t.id, openedBy: t.buyer, against: t.seller, reason: "short_qty", claimed: major(100), description: "ناقص" }, "buyer");
+    const t = s.txns.find((x) => ["delivered", "received"].includes(x.status) && !s.disputes.some((y) => y.txnId === x.id) && ["held", "release_scheduled"].includes(s.escrows.find((e) => e.id === x.escrowId)?.state ?? ""))!;
+    expect(t).toBeTruthy();
+    const d = svc.openDispute({ txnId: t.id, openedBy: t.buyer, against: t.seller, reason: "short_qty", claimed: Math.min(major(100), getState().txns.find((x) => x.id === t.id)!.amount), description: "الكمية ناقصة كرتونة" }, "buyer");
     svc.respondDispute(d.id, t.seller, "نعوّض", major(60));
     // the portal (cloud) only writes the dispute row: simulate that by resolving without the money step
     commit((x) => ({ ...x, disputes: x.disputes.map((y) => (y.id === d.id ? { ...y, status: "resolved" as const, settlement: major(60) } : y)) }));

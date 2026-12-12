@@ -26,7 +26,7 @@ import { MenuPanel } from "./components/MenuPanel";
 import { ModifierSheet, type ModifierChoice } from "./components/ModifierSheet";
 import { OrderNoteDialog } from "./components/OrderNoteDialog";
 import { LoyaltyDialog } from "./components/LoyaltyDialog";
-import { LOYALTY_REASON, burnDiscount, loyaltyAttach, loyaltyChannel, loyaltyLines, refundBp, type LoyaltyAttach } from "./loyaltyTill";
+import { LOYALTY_REASON, attachOf, burnDiscount, loyaltyChannel, loyaltyLines, refundBp, toCheckLoyalty, type LoyaltyAttach } from "./loyaltyTill";
 import { posCommit, posReverse } from "@/modules/loyalty/posBridge";
 import { growthStore } from "@/modules/loyalty/store";
 import { useProfile } from "@/modules/onboarding/useProfile";
@@ -216,7 +216,6 @@ export default function Register() {
   const [noteOpen, setNoteOpen] = useState(false);
   // الولاء على الكاشير (posBridge): العضو المربوط بالشيك واللي هيتستبدل، والنقط بتتسجل لما الفاتورة تتدفع
   const [loyOpen, setLoyOpen] = useState(false);
-  const [loyTick, setLoyTick] = useState(0);
   const [lineItem, setLineItem] = useState<OrderItem | null>(null);
   const [lineTab, setLineTab] = useState<"edit" | "discount" | "void">("edit");
   // a line reopened in the options sheet to change its size, extras or notes
@@ -789,7 +788,7 @@ export default function Register() {
     const r = reason.trim();
     // faster cancel: the screen moves on at once, the voids, refund and stock finish behind it
     toast({ title: L("الطلب اتلغى", "Order cancelled"), tone: "success" });
-    loyaltyAttach.drop(t.check.id);
+    if (t.check.loyalty) void db.update("checks", t.check.id, { loyalty: null }).catch(() => undefined);
     newTicket(kind);
     void (async () => {
       try {
@@ -880,8 +879,8 @@ export default function Register() {
     setDlg(null);
   };
   /* ── الولاء على الكاشير ── */
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  const loy = useMemo(() => loyaltyAttach.get(check?.id), [check?.id, loyTick]);
+  // the attachment is on the check row (checks.loyalty): another till or a reload sees it too
+  const loy = useMemo(() => attachOf(check), [check]);
   const catOf = (itemId: string) => menu.items.find((m) => m.id === itemId)?.categoryId ?? null;
   const loyLines = loyaltyLines(items, catOf);
   /** ربط العضو؛ النقط أو المكافأة المستبدلة بتنزل خصم على الفاتورة (من غير PIN مدير: العميل بيدفع بنقطه) */
@@ -890,21 +889,19 @@ export default function Register() {
     const due = (check.total + (loy?.burnValue ?? 0)) as Units;
     const d = burnDiscount(a.burnValue, due);
     if (d || loy?.burnValue) await run(() => setBillDiscount(db, check.id, d, d ? `${LOYALTY_REASON}: ${a.rewardName ?? a.burnPoints} · ${a.name}` : null, d ? session.staff?.id ?? null : null));
-    loyaltyAttach.set({ ...a, burnValue: (d && d.kind === "amount" ? d.value : 0) as Units });
-    setLoyTick((n) => n + 1);
+    if (!(await run(() => db.update("checks", check.id, { loyalty: toCheckLoyalty({ ...a, burnValue: (d && d.kind === "amount" ? d.value : 0) as Units }) })))) return;
     setLoyOpen(false);
     toast({ tone: "success", title: L(`${a.name} اتربط بالشيك`, `${a.name} attached`) });
   };
   const detachLoyalty = async () => {
     if (!check || !loy) return;
     if (loy.burnValue) await run(() => setBillDiscount(db, check.id, null, null, null));
-    loyaltyAttach.drop(check.id);
-    setLoyTick((n) => n + 1);
+    await run(() => db.update("checks", check.id, { loyalty: null }));
     setLoyOpen(false);
   };
   /** الفاتورة اتدفعت: اكسب واستبدل وسجّل الزيارة في برنامج الولاء (idempotent per check) */
-  const commitLoyalty = (checkId: string, total: Units, branchId: string, mode: OrderMode | undefined, aggregator: boolean) => {
-    const a = loyaltyAttach.get(checkId);
+  const commitLoyalty = async (checkId: string, total: Units, branchId: string, mode: OrderMode | undefined, aggregator: boolean) => {
+    const a = attachOf(await db.get("checks", checkId).catch(() => null));
     if (!a) return;
     try {
       let earned = 0;
@@ -913,7 +910,7 @@ export default function Register() {
         earned = r.earned.restaurant + r.earned.network;
         return r.state;
       });
-      loyaltyAttach.drop(checkId);
+      await db.update("checks", checkId, { loyalty: toCheckLoyalty(a, new Date().toISOString()) }).catch(() => undefined);
       if (earned) toast({ tone: "success", title: L(`${a.name} كسب ${earned} نقطة`, `${a.name} earned ${earned} points`) });
     } catch (e) {
       toast({ tone: "warn", title: L("النقاط ما اتسجلتش", "Points not recorded"), description: String((e as Error)?.message ?? e) });
@@ -1022,7 +1019,7 @@ export default function Register() {
     const res = await run(() => closeCheck(db, check.id, { shift, device, background: true, kitchen: sendingNew }));
     // paid by any other method with the staff price on: the day's meal and discount are kept on the employee
     if (res && buyer && staffCalc && isStaffDiscount(check)) void recordStaffMeal(db, { memberId: buyer.memberId, checkId: check.id, branchId: check.branchId, data: { name: buyer.profile.name, cashier: session.staff?.name ?? "", cashierId: session.staff?.id ?? null, gross: staffCalc.gross, meal: staffCalc.meal, discount: staffCalc.discount, pct: buyer.profile.pct, lines: staffCalc.lines, finEmployeeId: buyer.profile.finEmployeeId, receiptRef: res.receipt.receiptNo } }).then(() => setStaffUsed(null)).catch(() => undefined);
-    if (res && profile.pos.loyaltyAtPos) commitLoyalty(check.id, check.total, check.branchId, order?.mode, channel?.kind === "aggregator");
+    if (res && profile.pos.loyaltyAtPos) void commitLoyalty(check.id, check.total, check.branchId, order?.mode, channel?.kind === "aggregator");
     if (!res || !receiptSrc) return;
     const fresh = res.ticket ?? (await loadTicket(db, check.id));
     const pays = res.payments ?? (await db.list("payments", { where: { checkId: check.id } }));

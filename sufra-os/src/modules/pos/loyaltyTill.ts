@@ -1,9 +1,10 @@
 /**
  * الولاء على الكاشير: يربط الشيك بعضو برنامج الولاء ويحوّل اللي جاي من posBridge لخصم على الفاتورة.
- * Pure helpers + a tiny per-device attachment store (checkId → member + what will be burned).
+ * Pure helpers; the attachment (member + what will be burned) is saved on the check row itself.
  * The loyalty module stays the owner of points: this file only calls its public posBridge.
  */
 import type { Discount, OrderItem, OrderMode } from "@/data/types";
+import type { CheckLoyalty } from "@/data/posMenuTypes";
 import type { Units } from "@/lib/money";
 import type { EarnLine } from "@/modules/loyalty/points";
 import type { OrderChannel } from "@/modules/loyalty/points";
@@ -56,34 +57,16 @@ export function refundBp(refunded: number, saleTotal: number): number {
   return Math.max(0, Math.min(10_000, Math.round((Math.abs(refunded) / saleTotal) * 10_000)));
 }
 
-/* ── per-device attachment store (localStorage; survives a reload while the bill is open) ── */
-const KEY = "sufra-os.loyaltyAttach";
-const read = (): Record<string, LoyaltyAttach> => {
-  try {
-    return JSON.parse(localStorage.getItem(KEY) || "{}") as Record<string, LoyaltyAttach>;
-  } catch {
-    return {};
-  }
-};
-const write = (m: Record<string, LoyaltyAttach>) => {
-  try {
-    localStorage.setItem(KEY, JSON.stringify(m));
-  } catch {
-    /* private mode: the attachment lives only in memory for this bill */
-  }
-};
-export const loyaltyAttach = {
-  get: (checkId: string | null | undefined): LoyaltyAttach | null => (checkId ? read()[checkId] ?? null : null),
-  set(a: LoyaltyAttach) {
-    const m = read();
-    m[a.checkId] = a;
-    // keep the last 50 only: paid bills are removed on commit, abandoned ones age out
-    const keep = Object.values(m).sort((x, y) => y.at.localeCompare(x.at)).slice(0, 50);
-    write(Object.fromEntries(keep.map((x) => [x.checkId, x])));
-  },
-  drop(checkId: string) {
-    const m = read();
-    delete m[checkId];
-    write(m);
-  },
-};
+/* ── the attachment lives on the check row (checks.loyalty, 0117): it follows the bill to any device ── */
+/** the check's open attachment (null once committed) */
+export function attachOf(c: { id: string; loyalty?: CheckLoyalty | null } | null | undefined): LoyaltyAttach | null {
+  const l = c?.loyalty;
+  if (!c || !l || l.committedAt) return null;
+  return { ...l, checkId: c.id, burnValue: l.burnValue as Units };
+}
+/** what is stored on the check */
+export function toCheckLoyalty(a: LoyaltyAttach, committedAt: string | null = null): CheckLoyalty {
+  const { checkId: _drop, ...rest } = a;
+  void _drop;
+  return { ...rest, committedAt };
+}
