@@ -12,6 +12,7 @@
  */
 import { places } from "../src/lib/data";
 import { AdRateLimiter, clientKey, missingAdEventEnv, parseAdEvent } from "../src/lib/ads-event";
+import { makeGlobalLimiter } from "../src/lib/global-ratelimit";
 
 export const config = { runtime: "edge" };
 
@@ -36,6 +37,9 @@ export default async function handler(req: Request): Promise<Response> {
   const verdict = limiter.check(key, ev, Date.now());
   if (verdict === "limited") return json(429, { ok: false, error: "rate_limited" });
   if (verdict === "duplicate") return json(202, { ok: true, recorded: false, reason: "duplicate" });
+  // security: one shared counter across every instance (Supabase rate_hit) when configured; per-instance otherwise
+  const global = makeGlobalLimiter({ name: "ads-event", limit: Number(env.ADS_EVENT_GLOBAL_PER_MINUTE) || 120, windowSec: 60, env });
+  if (!(await global.hit(key)).ok) return json(429, { ok: false, error: "rate_limited" });
 
   const missing = missingAdEventEnv(env);
   if (missing.length) {

@@ -16,6 +16,7 @@
  */
 import { ANTHROPIC_URL, ANTHROPIC_VERSION, DEFAULT_MODEL, FALLBACK_BETA, json, type AiEnv } from "./ai-core";
 import { RateLimiter } from "./wa-ratelimit";
+import { makeGlobalLimiter, type GlobalLimiter } from "../../sufra-web/src/lib/global-ratelimit";
 import { DEFAULT_RULES, ERR_MSG, LIMITS, clean, parseRequest, validateSuggestions, type WaiterError, type WaiterReply, type WaiterRequest } from "../../sufra-os/src/modules/guest/waiter/protocol";
 import { TOOL_DEFS, runTool } from "../../sufra-os/src/modules/guest/waiter/tools";
 
@@ -26,6 +27,8 @@ export interface WaiterDeps {
   limiter: RateLimiter;
   /** per IP: an hourly ceiling */
   hourly: RateLimiter;
+  /** security: shared counter across instances (Supabase `rate_hit`); absent = per-instance only */
+  global?: GlobalLimiter;
   log: (msg: string, data?: Record<string, unknown>) => void;
 }
 
@@ -38,6 +41,7 @@ export function makeWaiterDeps(env: AiEnv = process.env): WaiterDeps {
     fetch: globalThis.fetch.bind(globalThis),
     limiter: perMin > 0 ? new RateLimiter(perMin, perMin / 60) : burst,
     hourly,
+    global: makeGlobalLimiter({ name: "ai-waiter", limit: Number(env.AI_WAITER_GLOBAL_PER_MINUTE) || 20, windowSec: 60, env: env as Record<string, string | undefined> }),
     log: (m, d) => console.log(`[ai-waiter] ${m}`, d ? JSON.stringify(d) : ""),
   };
 }
@@ -196,6 +200,10 @@ export async function handleWaiter(req: Request, d: WaiterDeps): Promise<Respons
   const a = d.limiter.take(key);
   const b = a.ok ? d.hourly.take(ip) : a;
   if (!a.ok || !b.ok) return fail(429, "rate_limited", { "retry-after": String(Math.max(a.retryAfterSec, b.retryAfterSec, 1)) });
+  if (d.global) {
+    const g = await d.global.hit(ip);
+    if (!g.ok) return fail(429, "rate_limited", { "retry-after": String(g.retryAfterSec) });
+  }
   try {
     const started = Date.now();
     const out = await converse(r, d);

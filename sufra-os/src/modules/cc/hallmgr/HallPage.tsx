@@ -367,8 +367,8 @@ function AlignTools({ zoneId, tables, tight, editable }: { zoneId: string; table
             <g key={t.id} transform={`translate(${t.x} ${t.y}) rotate(${t.rotation ?? 0})`} className={editable ? "cursor-pointer" : ""} role={editable ? "checkbox" : undefined} aria-checked={editable ? on : undefined} aria-label={`ترابيزة ${t.label}`} tabIndex={editable ? 0 : undefined}
               onClick={() => editable && setSel(on ? sel.filter((x) => x !== t.id) : [...sel, t.id])}
               onKeyDown={(e) => { if (editable && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); setSel(on ? sel.filter((x) => x !== t.id) : [...sel, t.id]); } }}>
-              {t.shape === "round" ? <ellipse rx={t.w / 2} ry={t.h / 2} fill={on ? "var(--sf-primary-soft, #dbeafe)" : "var(--sf-surface, #fff)"} stroke={bad.has(t.id) ? "var(--sf-danger, #dc2626)" : on ? "var(--sf-primary, #2563eb)" : "currentColor"} strokeWidth={on ? 6 : 3} />
-                : <rect x={-t.w / 2} y={-t.h / 2} width={t.w} height={t.h} rx={8} fill={on ? "var(--sf-primary-soft, #dbeafe)" : "var(--sf-surface, #fff)"} stroke={bad.has(t.id) ? "var(--sf-danger, #dc2626)" : on ? "var(--sf-primary, #2563eb)" : "currentColor"} strokeWidth={on ? 6 : 3} />}
+              {t.shape === "round" || t.shape === "oval" ? <ellipse rx={t.w / 2} ry={t.h / 2} fill={on ? "var(--sf-primary-soft)" : "var(--sf-surface)"} stroke={bad.has(t.id) ? "var(--sf-danger)" : on ? "var(--sf-primary)" : "currentColor"} strokeWidth={on ? 6 : 3} />
+                : <rect x={-t.w / 2} y={-t.h / 2} width={t.w} height={t.h} rx={8} fill={on ? "var(--sf-primary-soft)" : "var(--sf-surface)"} stroke={bad.has(t.id) ? "var(--sf-danger)" : on ? "var(--sf-primary)" : "currentColor"} strokeWidth={on ? 6 : 3} />}
               <text textAnchor="middle" dominantBaseline="central" fontSize={Math.max(18, Math.min(t.w, t.h) / 3)} fill="currentColor" transform={`rotate(${-(t.rotation ?? 0)})`}>{t.label}</text>
             </g>
           );
