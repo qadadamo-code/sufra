@@ -60,16 +60,27 @@ Status: **Fixed** (code + test), **Mitigated** (detective control / partial), **
 - Fix: `sufra_security.guard_revert` (`0120:747`) injected into `_revert_change`: sensitive tables need owner/admin
   with `mfa_ok`. Proof: §6 (manager undo of memberships refused).
 
-### [HIGH] F6 — Shared-device model: the acting person is a client-side choice — **Mitigated (residual)**
+### [HIGH] F6 — Shared-device model: the acting person is a client-side choice — **Fixed (0170)**
 - A POS device signs in once as a Supabase account (often a manager's). Who is "acting" after a PIN is chosen on the
   client, so RLS sees the device account's role, not the cashier's.
 - Mitigations shipped: PIN RPCs are server-side and throttled; every approval that matters (discount, remote approval,
   card refund) needs a server-verified step-up grant; device registry with optional owner approval/block; the
   hash-chained audit log (`0121`) records `actor_membership` + `device_id` for money/people/settings tables; fraud
   signals (`src/auth/fraudSignals.ts`) score void/discount anomalies.
-- Remaining: voids, comps, price overrides and cash movements are still authorised on the device (see
-  `src/auth/enforcementMatrix.ts` residual rows). Recommended next step: hidden per-device `pin-…@devices.sufra.local`
-  accounts with the **lowest** role on the device and server-minted short-lived actor JWTs.
+- Fixed in `0170_security_sessions.sql`: a PIN sign-in (`verify_staff_pin` / `verify_any_pin`) or a password typed in
+  the last 10 minutes (`actor_from_password`, JWT `amr`) mints a random **actor token** (only its sha-256 is stored in
+  `actor_sessions`), bound to the device's login, the device id and the person, expiring after `maxSessionHours`
+  (1–72 h, default 12). The client sends it as `x-sufra-actor`; `sufra_security.actor_id()` accepts it only for the
+  same login + device, unexpired, unrevoked, with an active membership. Triggers `order_items_sensitive`,
+  `payments_sensitive`, `cash_movements_sensitive` (`public.sensitive_guard`) refuse a void, comp/discount increase,
+  price below the menu floor, refund or cash movement without an actor whose role (owner-edited matrix applied,
+  `sufra_security.role_perms`) allows it, or a manager's step-up grant **bound to that actor and device**
+  (`step_up_grants.for_actor`). The device login's own role no longer counts (`step_up_ok` lost its own-login shortcut).
+- Offline: queued writes replay with the token they were made with; a write the server refuses as unverifiable is
+  stored in `security_unverified` (Settings → Security → "Waiting for your review") for an owner/admin to apply or
+  reject — never silently applied.
+- Behaviour changes: a cashier cancelling an accepted POS-source line now needs a manager PIN; an email user needs a
+  fresh password or PIN after 10 minutes to act on sensitive rows; the local demo (LocalAdapter) is unchanged.
 
 ### [MEDIUM] F7 — PIN brute force and lockout laundering — **Fixed**
 - Before: one counter per member, reset by any success; `verify_any_pin` (PIN-only sign-in) let a device guess
@@ -122,10 +133,12 @@ Status: **Fixed** (code + test), **Mitigated** (detective control / partial), **
 
 ### [LOW] F17 — `api/push-relay` without rate limit / timeouts / body cap — **Fixed** (`api/push-relay.ts:10`).
 
-### [LOW] F18 — Public growth-ads RPC exposes bids and targeting — **Open (owner of 0150)**
+### [LOW] F18 — Public growth-ads RPC exposes bids and targeting — **Fixed**
 - `0150_loyalty_growth.sql:300` `lg_public_sponsored` returns `bid_model`, `bid` and `targeting` of every live
   campaign to anonymous callers: competitors read each other's bids (bid-shading / collusion aid). Vetted into the
-  allowlist so the feature keeps working; recommended change: return only `ad_id, slug, placement, creative`.
+  allowlist so the feature keeps working. Fixed: `lg_public_sponsored` now returns only ad id, place slug, placement,
+  creative text/image and label; `loyalty_growth_test.sql` asserts no bid/budget/targeting key; the sufra-web reader
+  (`src/lib/sponsored-remote.ts`) was narrowed to match.
 
 ### [LOW] F19 — `react-router-dom@6.30.6` advisories — **Open**
 - npm audit (prod deps): open redirect via backslash/tab in `<Link>`/`redirect()`, ReDoS in `matchPath`, SSR
@@ -133,9 +146,32 @@ Status: **Fixed** (code + test), **Mitigated** (detective control / partial), **
   (grep of `navigate(`/`params.get`), and does not use SSR → not exploitable today. Fix needs v7 (major); schedule it.
   `sufra-web`: 0 vulnerabilities.
 
-### [LOW] F20 — Void / comp / price-override / cash movements authorised on the device — **Mitigated**
-- No server check of *who* pressed void (see F6). All such writes are in the audit chain (watched columns) and feed
-  the cashier anomaly score. Listed as residual rows in `src/auth/enforcementMatrix.ts`.
+### [LOW] F20 — Void / comp / price-override / cash movements authorised on the device — **Fixed (0170)**
+- Now checked on the server against the actor token (see F6); `src/auth/enforcementMatrix.ts` rows point at the 0170
+  triggers instead of residuals. Still chained in `audit_chain` and scored by the fraud signals.
+
+### [MEDIUM] F22 — "Delete never-sent bill" policies (0115) were wider than their name — **Fixed (0170)**
+- `orders_delete_unsent` / `checks_delete_unsent` checked "unsent" loosely, and the older permissive `orders_delete`
+  (manager login) / `checks_delete` (owner/admin) let a manager-signed-in till delete fired or paid bills. 0170
+  recreates both policies (actor or login permission `orders.edit`, same branch, no line ever sent or fired, no paid
+  check, no payments/receipts) and adds RESTRICTIVE `orders_delete_guard` / `checks_delete_guard`: deleting anything
+  sent or paid needs an actor with `orders.void`. Order deletes are now chained (`zz_orders_delete_chain`).
+  `security_test.sql` §17.
+
+### [MEDIUM] F23 — No way to see or end other sign-ins — **Fixed (0170)**
+- Settings → Security lists every signed-in session of the restaurant's people (device, IP, last activity, two-step,
+  acting tokens) with sign-out per session, per person ("sign out everywhere") and per device
+  (`security_sessions`, `security_revoke_session`, `security_revoke_member_sessions`, `security_revoke_device`; owner/
+  admin + aal2 when MFA is required; an admin can't sign the owner out; a login shared with another restaurant is
+  refused with `account_shared`). Revocation kills actor tokens at once and the device signs out on its next poll
+  (≤ 2 min). If the platform refuses deletion of the `auth.sessions` row, the revocation list still blocks actor tokens
+  and the client signs out; the refresh token then expires on its own.
+
+### [LOW] F24 — Owner-edited permission matrix was display-only — **Fixed**
+- The `bo_docs` record (`kind 'matrix'`, `code 'roles'`) is applied over the built-in matrix by `can()`
+  (`applyOverrides`) and on the server (`sufra_security.role_perms`) for the 9 keys the database enforces. Guardrails:
+  owner keeps settings/staff/audit (and every server key); `platform.admin` and platform roles can't be granted;
+  unknown keys ignored; no record = built-in. Changes are chained (`zz_bo_docs_matrix_chain`).
 
 ### [LOW] F21 — `audit_log` rows are client-written — **Mitigated**
 - `audit_log` insert is open to every staff role (by design, the app writes its own breadcrumbs). It is not evidence;
@@ -162,10 +198,12 @@ Status: **Fixed** (code + test), **Mitigated** (detective control / partial), **
 - Could not test live Supabase Auth (leaked-password protection, MFA factor enforcement, session timebox) — owner
   settings, see `docs/SECURITY.md#owner-actions`.
 - Browser CSP was verified against the built HTML hashes; re-verify after changing any inline `<script>`.
-- Edge rate limiters are per instance; production needs Vercel Firewall rules (listed in SECURITY.md).
+- Edge rate limiters are per instance unless `RATE_LIMIT_BACKEND=supabase` (shared `rate_hit` counter, falls back to
+  per-instance when the database is slow or down); Vercel Firewall rules are still recommended (SECURITY.md).
 
 ## Do this first
 
 1. Owner: enable leaked-password protection + TOTP MFA in Supabase Auth; set `mfaRequired` in Settings → Security.
 2. Deploy 0120/0121 with `supabase/apply.sh` (re-runs `lockdown()` and `attach_chain()`), then run the advisors again.
-3. Plan the per-device least-privilege login (F6) — it closes the largest residual class.
+3. Deploy 0170 and ship the matching app build together (older builds send no actor token and their sensitive writes
+   are refused with `actor_required`, then queued for review).

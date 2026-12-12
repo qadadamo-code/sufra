@@ -15,6 +15,8 @@ import { partnerStanding, canQuote, registerPartnerHooks, driverAllowed, TIER_BO
 import { partnerKindOf } from "./partnersBridge";
 import { LGX_CARRIERS, LGX_BUYERS, LGX_SUPPLIERS, addLogisticsDemo } from "@/data/logisticsSeed";
 import type { SeedData } from "@/data/seed";
+import { suspendCarrier, reinstateCarrier } from "./ops";
+import type { LgxDoc } from "@/data/logisticsTypes";
 
 const E = major;
 const z = (id: string) => DEFAULT_ZONES.find((x) => x.id === id)!;
