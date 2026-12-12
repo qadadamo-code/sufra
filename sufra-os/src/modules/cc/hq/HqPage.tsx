@@ -1,5 +1,6 @@
 /** برج المراقبة: every branch live on one screen, alerts and anomalies, comparison, league, health, policy push, staffing. */
 import { useEffect, useMemo, useState } from "react";
+import { Link } from "react-router-dom";
 import { Activity, AlertTriangle, Gauge, History, Megaphone, Radar, Scale, Trophy, Users } from "lucide-react";
 import { Badge, Button, EmptyState, Input, KpiStrip, Segmented, Select, Sheet, Switch, Table, useToast, type KpiItem } from "@/ui";
 import { PageHeader } from "@/shell/PageHeader";
@@ -187,7 +188,7 @@ function Tower() {
       {notices.length || old.length ? (
         <div className="grid gap-5 lg:grid-cols-2">
           {notices.length ? (
-            <Panel title="تعديلات الفروع على القواعد" subtitle={s.rules.notifyOnOverride ? "آخر 24 ساعة، والطلبات المستنية موافقتك" : "الطلبات المستنية موافقتك"} icon={<Scale />} action={<a className="text-[13px] font-semibold text-primary" href={`${import.meta.env.BASE_URL.replace(/\/$/, "")}/branches/rules`}>افتح القواعد</a>}>
+            <Panel title="تعديلات الفروع على القواعد" subtitle={s.rules.notifyOnOverride ? "آخر 24 ساعة، والطلبات المستنية موافقتك" : "الطلبات المستنية موافقتك"} icon={<Scale />} action={<Link className="text-[13px] font-semibold text-primary" to="/branches/rules">افتح القواعد</Link>}>
               <ul className="grid gap-2 text-[13px]">
                 {notices.map((n) => (
                   <li key={n.id} className={n.pending ? "rounded-xl bg-info-soft p-2.5" : "rounded-xl bg-surface-2 p-2.5"}>

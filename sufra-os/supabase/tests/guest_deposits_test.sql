@@ -12,7 +12,7 @@ begin
     raise exception 'pay_booking_deposit_quote must be security definer with empty search_path';
   end if;
 
-  select r.id into rid from public.restaurants r where r.active limit 1;
+  select r.id into rid from public.restaurants r join public.settings s on s.restaurant_id = r.id where r.active limit 1;
   if rid is null then raise notice 'guest_deposits: no seeded restaurant, skipping'; return; end if;
   select b.id into bid from public.branches b where b.restaurant_id = rid limit 1;
   update public.settings set guest = jsonb_build_object('booking', jsonb_build_object('deposit', 'large_parties', 'depositMinParty', 6, 'depositPerGuest', 100, 'refundHours', 24)) where restaurant_id = rid;
@@ -22,7 +22,7 @@ begin
   if public.guest_deposit_amount(rid, 2, now() + interval '3 days') <> 0 then raise exception 'small party should be free'; end if;
   update public.settings set guest = jsonb_set(guest, '{booking,deposit}', '"peak"') where restaurant_id = rid;
   -- next Friday 20:00 Cairo is peak (default peakDays 4,5 from 19:00)
-  fri := (date_trunc('week', (now() at time zone 'Africa/Cairo')::date + 7) + interval '4 days 20 hours') at time zone 'Africa/Cairo';
+  fri := ((date_trunc('week', (now() at time zone 'Africa/Cairo')::date + 7))::date + 4 + time '20:00') at time zone 'Africa/Cairo';
   if public.guest_deposit_amount(rid, 2, fri) <> 20000000 then raise exception 'peak deposit wrong: %', public.guest_deposit_amount(rid, 2, fri); end if;
   if public.guest_deposit_amount(rid, 2, fri - interval '3 days') <> 0 then raise exception 'off-peak should be free'; end if;
   update public.settings set guest = jsonb_set(guest, '{booking,deposit}', '"large_parties"') where restaurant_id = rid;

@@ -3,7 +3,7 @@
  * quotes and the SMS / WhatsApp slot, seating suggestions, balanced waiter sections, hall KPIs and layout checks.
  */
 import { useMemo, useState } from "react";
-import { Armchair, BarChart3, Clock, Grid3x3, ListOrdered, MessageCircle, Plus, Shuffle, Sparkles, UserPlus, Users } from "lucide-react";
+import { AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignHorizontalDistributeCenter, AlignStartHorizontal, AlignStartVertical, AlignVerticalDistributeCenter, Armchair, BarChart3, Clock, Grid3x3, ListOrdered, MessageCircle, Plus, Shuffle, Sparkles, Undo2, UserPlus, Users } from "lucide-react";
 import { Badge, Button, EmptyState, Input, KpiStrip, Segmented, Select, Sheet, Switch, useToast, type KpiItem } from "@/ui";
 import { PageHeader } from "@/shell/PageHeader";
 import { ViewBranchPicker } from "@/shell/ViewBranchPicker";
@@ -16,7 +16,7 @@ import { addDoc, patchDoc, putDoc } from "../branches/docs";
 import { hoursFor, openMinutes, tableSeats } from "../branches/org";
 import { useBranches, pct } from "../branches/useBranches";
 import {
-  HALL_STATES, OCCUPIED, autoNumber, balanceSections, canMerge, canMove, canMoveParty, canWaitMove, crowded, deriveState, hallKpis, isNoShow, minutesIn, nextStates, notifyLink, quoteWait,
+  HALL_STATES, OCCUPIED, align, autoNumber, balanceSections, canMerge, canMove, canMoveParty, canWaitMove, crowded, deriveState, distribute, hallKpis, isNoShow, minutesIn, nextStates, notifyLink, quoteWait,
   readyMessage, seatSuggestions, snap, splitPlan, stateAlerts, stateInfo, toTableStatus, turnMinutes, waiterLoads, type SeatOption,
 } from "./hall";
 
@@ -276,6 +276,7 @@ function Hall() {
                     <Button size="sm" variant="secondary" icon={<Grid3x3 />} disabled={!off.length} onClick={async () => { for (const t of off) await db.update("tables", t.id, { x: snap(t.x, s.hall.gridCm), y: snap(t.y, s.hall.gridCm) } as Partial<DiningTable>); await db.audit("hall.layout.snap", "zones", zid, { n: off.length }); }}>ظبط {off.length} ترابيزة على الشبكة</Button>
                   </div>
                 ) : null}
+                <AlignTools key={zid} zoneId={zid} tables={ts} tight={tight} editable={canEdit && perm_layout(role)} />
               </div>
             );
           })()}
@@ -297,6 +298,91 @@ function Hall() {
         />
       ) : null}
     </>
+  );
+}
+
+type Edge = Parameters<typeof align>[1];
+const EDGES: { edge: Edge; label: string; icon: React.ReactNode }[] = [
+  // the plan is drawn as stored (x grows to the right), so «يمين» is the larger x
+  { edge: "right", label: "حافة يمين", icon: <AlignEndVertical /> },
+  { edge: "centerX", label: "وسط بالطول", icon: <AlignCenterVertical /> },
+  { edge: "left", label: "حافة شمال", icon: <AlignStartVertical /> },
+  { edge: "top", label: "حافة فوق", icon: <AlignStartHorizontal /> },
+  { edge: "centerY", label: "وسط بالعرض", icon: <AlignCenterHorizontal /> },
+  { edge: "bottom", label: "حافة تحت", icon: <AlignEndHorizontal /> },
+];
+
+/** تصميم الصالة: pick tables on the plan, line them up on an edge or centre, space them evenly, with one-step undo */
+function AlignTools({ zoneId, tables, tight, editable }: { zoneId: string; tables: DiningTable[]; tight: [string, string][]; editable: boolean }) {
+  const { db } = useBranches();
+  const { toast } = useToast();
+  const [sel, setSel] = useState<string[]>([]);
+  const [undo, setUndo] = useState<{ id: string; x: number; y: number }[] | null>(null);
+  const [busy, setBusy] = useState(false);
+  if (!tables.length) return null;
+  const picked = tables.filter((t) => sel.includes(t.id));
+  const bad = new Set(tight.flat());
+  const pad = 40;
+  const minX = Math.min(...tables.map((t) => t.x - t.w / 2)) - pad;
+  const minY = Math.min(...tables.map((t) => t.y - t.h / 2)) - pad;
+  const maxX = Math.max(...tables.map((t) => t.x + t.w / 2)) + pad;
+  const maxY = Math.max(...tables.map((t) => t.y + t.h / 2)) + pad;
+  const apply = async (next: DiningTable[], what: string) => {
+    const moved = next.filter((n) => { const t = tables.find((x) => x.id === n.id)!; return t.x !== n.x || t.y !== n.y; });
+    if (!moved.length) return toast({ title: "الترابيزات متظبطة أصلاً", tone: "info" });
+    setBusy(true);
+    try {
+      setUndo(moved.map((n) => { const t = tables.find((x) => x.id === n.id)!; return { id: t.id, x: t.x, y: t.y }; }));
+      for (const n of moved) await db.update("tables", n.id, { x: Math.round(n.x), y: Math.round(n.y) } as Partial<DiningTable>);
+      await db.audit(`hall.layout.${what}`, "zones", zoneId, { tables: moved.map((n) => n.id) });
+    } finally {
+      setBusy(false);
+    }
+  };
+  const back = async () => {
+    if (!undo) return;
+    setBusy(true);
+    try {
+      for (const u of undo) await db.update("tables", u.id, { x: u.x, y: u.y } as Partial<DiningTable>);
+      await db.audit("hall.layout.undo", "zones", zoneId, { tables: undo.map((u) => u.id) });
+      setUndo(null);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="grid gap-3 rounded-xl border border-line p-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <b className="text-[13.5px]">ترتيب الترابيزات</b>
+        <span className="text-[12.5px] text-muted">{picked.length ? `مختار ${picked.length}` : "دوس على الترابيزات اللي عايز تظبطها"}</span>
+        <span className="ms-auto flex gap-1.5">
+          <Button size="sm" variant="ghost" onClick={() => setSel(sel.length === tables.length ? [] : tables.map((t) => t.id))}>{sel.length === tables.length ? "شيل الاختيار" : "اختار الكل"}</Button>
+          {undo ? <Button size="sm" variant="ghost" icon={<Undo2 />} disabled={busy} onClick={back}>تراجع</Button> : null}
+        </span>
+      </div>
+      <svg viewBox={`${minX} ${minY} ${maxX - minX} ${maxY - minY}`} className="h-56 w-full rounded-lg bg-surface-2" role="group" aria-label="مسقط الصالة">
+        {tables.map((t) => {
+          const on = sel.includes(t.id);
+          return (
+            <g key={t.id} transform={`translate(${t.x} ${t.y}) rotate(${t.rotation ?? 0})`} className={editable ? "cursor-pointer" : ""} role={editable ? "checkbox" : undefined} aria-checked={editable ? on : undefined} aria-label={`ترابيزة ${t.label}`} tabIndex={editable ? 0 : undefined}
+              onClick={() => editable && setSel(on ? sel.filter((x) => x !== t.id) : [...sel, t.id])}
+              onKeyDown={(e) => { if (editable && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); setSel(on ? sel.filter((x) => x !== t.id) : [...sel, t.id]); } }}>
+              {t.shape === "round" ? <ellipse rx={t.w / 2} ry={t.h / 2} fill={on ? "var(--sf-primary-soft, #dbeafe)" : "var(--sf-surface, #fff)"} stroke={bad.has(t.id) ? "var(--sf-danger, #dc2626)" : on ? "var(--sf-primary, #2563eb)" : "currentColor"} strokeWidth={on ? 6 : 3} />
+                : <rect x={-t.w / 2} y={-t.h / 2} width={t.w} height={t.h} rx={8} fill={on ? "var(--sf-primary-soft, #dbeafe)" : "var(--sf-surface, #fff)"} stroke={bad.has(t.id) ? "var(--sf-danger, #dc2626)" : on ? "var(--sf-primary, #2563eb)" : "currentColor"} strokeWidth={on ? 6 : 3} />}
+              <text textAnchor="middle" dominantBaseline="central" fontSize={Math.max(18, Math.min(t.w, t.h) / 3)} fill="currentColor" transform={`rotate(${-(t.rotation ?? 0)})`}>{t.label}</text>
+            </g>
+          );
+        })}
+      </svg>
+      {editable ? (
+        <div className="flex flex-wrap gap-1.5">
+          {EDGES.map((e) => <Button key={e.edge} size="sm" variant="secondary" icon={e.icon} disabled={busy || picked.length < 2} onClick={() => apply(align(picked, e.edge), `align.${e.edge}`)}>{e.label}</Button>)}
+          <Button size="sm" variant="secondary" icon={<AlignHorizontalDistributeCenter />} disabled={busy || picked.length < 3} onClick={() => apply(distribute(picked, "x"), "distribute.x")}>وزّع بالعرض</Button>
+          <Button size="sm" variant="secondary" icon={<AlignVerticalDistributeCenter />} disabled={busy || picked.length < 3} onClick={() => apply(distribute(picked, "y"), "distribute.y")}>وزّع بالطول</Button>
+        </div>
+      ) : null}
+      {editable ? <p className="text-[12px] text-muted">المحاذاة محتاجة ترابيزتين على الأقل، والتوزيع بالتساوي ٣. اللي بالأحمر لازق في ترابيزة تانية.</p> : null}
+    </div>
   );
 }
 

@@ -19,11 +19,11 @@ function useSponsored(placement: SponsoredPlacement, city: string, now: Date, fi
   const [ads, setAds] = useState<SponsoredAd[]>(SPONSORED_ADS);
   useEffect(() => {
     let alive = true;
-    loadSponsoredFeed().then((list) => alive && setAds(list), () => undefined);
+    loadSponsoredFeed({ city, area: filters.area, cuisine: filters.cuisine }).then((list) => alive && setAds(list), () => undefined);
     return () => {
       alive = false;
     };
-  }, []);
+  }, [city, filters.area, filters.cuisine]);
   const picked = useMemo(() => {
     const st = load<{ date: string; seen: Record<string, number> } | null>(KEY, null);
     return pickSponsored(ads, { placement, city, area: filters.area, cuisine: filters.cuisine, date }, { known: KNOWN, seen: st && st.date === date ? st.seen : {}, exclude: new Set(filters.exclude ?? []) });

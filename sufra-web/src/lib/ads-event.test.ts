@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { AdRateLimiter, clientKey, missingAdEventEnv, parseAdEvent } from "./ads-event";
 import { _events, fetchPublicSponsored, fromPublicRow, reportAdEvent, rowQuality, type PublicSponsoredRow } from "./sponsored-remote";
+import { pickSponsored } from "./sponsored";
 
 const known = new Set(["neema", "duck-house"]);
 const body = (o: unknown) => JSON.stringify(o);
@@ -54,17 +55,18 @@ describe("clientKey / env", () => {
 });
 
 const row: PublicSponsoredRow = {
-  ad_id: "ad-9", slug: "neema", placement: "search_top", bid_model: "cpc", bid: 400_000, daily_budget: "15000000", spent_today: 0,
-  starts_on: "2026-01-01", ends_on: "2026-12-31", targeting: { cities: ["cairo"] }, headline: { ar: "أكل بيتي" }, rating: 4.5, impressions: 0, clicks: 0, bookings: 0,
+  ad_id: "ad-9", slug: "neema", placement: "search_top", headline: { ar: "أكل بيتي" }, body: null, image_url: null, label: { ar: "مُموَّل", en: "Sponsored" }, rank: 1,
 };
 
 describe("lg_public_sponsored mapping", () => {
-  it("converts units → piastres and fills defaults", () => {
+  it("maps public fields only and keeps the server order", () => {
     const a = fromPublicRow(row)!;
-    expect(a).toMatchObject({ id: "ad-9", bid: 400, dailyBudget: 15_000, status: "live", targeting: { cities: ["cairo"], areas: [], cuisines: [] }, headline: { ar: "أكل بيتي", en: "أكل بيتي" } });
-    expect(a.quality).toBeCloseTo(0.9);
+    expect(a).toMatchObject({ id: "ad-9", status: "live", targeting: { cities: [], areas: [], cuisines: [] }, headline: { ar: "أكل بيتي", en: "أكل بيتي" } });
+    expect(Object.keys(row)).not.toEqual(expect.arrayContaining(["bid"]));
+    const second = fromPublicRow({ ...row, ad_id: "ad-10", slug: "zooba", rank: 2 })!;
+    const picked = pickSponsored([second, a], { placement: "search_top", city: "cairo", date: "2026-06-01" }, { known: new Set(["neema", "zooba"]) });
+    expect(picked.map((x) => x.id)).toEqual(["ad-9", "ad-10"]);
     expect(fromPublicRow({ ...row, placement: "popup" })).toBeNull();
-    expect(fromPublicRow({ ...row, bid_model: "cpm" })).toBeNull();
   });
   it("quality uses CTR once there is traffic", () => {
     expect(rowQuality(5, 100, 0)).toBe(1);
@@ -75,8 +77,8 @@ describe("lg_public_sponsored mapping", () => {
     expect(await fetchPublicSponsored({})).toBeNull();
     const failing = vi.fn(async () => new Response("no", { status: 500 })) as unknown as typeof fetch;
     expect(await fetchPublicSponsored({ url: "https://x.supabase.co", anonKey: "anon" }, failing)).toBeNull();
-    const ok = vi.fn(async (_u: unknown, init?: RequestInit) => new Response(JSON.stringify(JSON.parse(String(init?.body)).p_placement === "search_top" ? [row] : []), { status: 200 })) as unknown as typeof fetch;
-    const live = await fetchPublicSponsored({ url: "https://x.supabase.co/", anonKey: "anon" }, ok);
+    const ok = vi.fn(async (_u: unknown, init?: RequestInit) => new Response(JSON.stringify(JSON.parse(String(init?.body)).p_placement === "search_top" && JSON.parse(String(init?.body)).p_city === "cairo" ? [row] : []), { status: 200 })) as unknown as typeof fetch;
+    const live = await fetchPublicSponsored({ url: "https://x.supabase.co/", anonKey: "anon" }, ok, { city: "cairo" });
     expect(live?.map((a) => a.id)).toEqual(["ad-9"]);
     expect(ok).toHaveBeenCalledWith("https://x.supabase.co/rest/v1/rpc/lg_public_sponsored", expect.objectContaining({ method: "POST" }));
   });

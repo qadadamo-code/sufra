@@ -130,24 +130,51 @@ revoke execute on function public.lg_member_balance(uuid, text) from public, ano
 grant execute on function public.lg_member_balance(uuid, text) to authenticated;
 
 -- ───────────── public sponsored feed ─────────────
--- The only anon entry point: live, in-date ads of a placement. Slug, creative, targeting, bid and a quality hint —
--- no budgets spent, no customers, no PII. Read by sufra-web (src/lib/sponsored-remote.ts) when configured.
-create or replace function public.lg_public_sponsored(p_placement text)
-returns table (ad_id text, slug text, placement text, bid_model text, bid bigint, daily_budget bigint, spent_today bigint,
-               starts_on text, ends_on text, targeting jsonb, headline jsonb, rating numeric, impressions bigint, clicks bigint, bookings bigint)
+-- The only anon entry point: live, in-date ads of a placement, already filtered and ORDERED on the server.
+-- Security 2026-12-12: public fields only (ad id, place slug, placement, creative text/image, the fixed label, rank).
+-- Bids, budgets, spend, targeting, dates and traffic stats stay private, so a competitor can't read anyone's bid.
+-- Eligibility mirrors sufra-web src/lib/sponsored.ts `eligible` (budget left, quality ≥ 0.3, targeting) and the order
+-- is the GSP score effective-CPC × quality. Read by sufra-web (src/lib/sponsored-remote.ts) when configured.
+drop function if exists public.lg_public_sponsored(text);
+create or replace function public.lg_public_sponsored(p_placement text, p_city text default null, p_area text default null, p_cuisine text default null)
+returns table (ad_id text, slug text, placement text, headline jsonb, body jsonb, image_url text, label jsonb, rank int)
 language sql stable security definer set search_path = '' as $$
-  select d.key, d.data->>'slug', d.data->>'placement', d.data->>'bidModel', (d.data->>'bid')::bigint,
-         (d.data->>'dailyBudget')::bigint, coalesce((d.data->'stats'->>'spentToday')::bigint, 0),
-         d.data->>'startsOn', d.data->>'endsOn', coalesce(d.data->'targeting', '{}'::jsonb), d.data->'creative'->'headline',
-         coalesce((d.data->>'rating')::numeric, 4), coalesce((d.data->'stats'->>'impressions')::bigint, 0),
-         coalesce((d.data->'stats'->>'clicks')::bigint, 0), coalesce((d.data->'stats'->>'bookings')::bigint, 0)
-    from public.lg_docs d
-   where d.kind = 'ad' and d.status = 'live' and d.data->>'placement' = p_placement
-     and (now() at time zone 'Africa/Cairo')::date::text between d.data->>'startsOn' and d.data->>'endsOn'
-   limit 50;
+  with live as (
+    select d.key, d.data,
+           coalesce((d.data->>'rating')::numeric, 4) as rating,
+           coalesce((d.data->'stats'->>'impressions')::numeric, 0) as imp,
+           coalesce((d.data->'stats'->>'clicks')::numeric, 0) as clk,
+           coalesce((d.data->'stats'->>'bookings')::numeric, 0) as bkg,
+           coalesce(d.data->'targeting'->'cities', '[]'::jsonb) as cities,
+           coalesce(d.data->'targeting'->'areas', '[]'::jsonb) as areas,
+           coalesce(d.data->'targeting'->'cuisines', '[]'::jsonb) as cuisines
+      from public.lg_docs d
+     where d.kind = 'ad' and d.status = 'live' and d.data->>'placement' = p_placement
+       and (now() at time zone 'Africa/Cairo')::date::text between d.data->>'startsOn' and d.data->>'endsOn'
+       and coalesce((d.data->'stats'->>'spentToday')::bigint, 0) < coalesce((d.data->>'dailyBudget')::bigint, 0)
+  ), scored as (
+    select l.*,
+           case when l.imp < 200 then least(1, greatest(0, l.rating / 5))
+                else 0.6 * least(1, greatest(0, l.rating / 5)) + 0.4 * least(1, greatest(0, l.clk / l.imp / 0.025)) end as quality,
+           case when l.data->>'bidModel' = 'cpb'
+                then coalesce((l.data->>'bid')::numeric, 0) * (case when l.clk >= 20 then least(1, l.bkg / l.clk) else 0.1 end)
+                else coalesce((l.data->>'bid')::numeric, 0) end as ecpc
+      from live l
+     where (jsonb_array_length(l.cities) = 0 or (p_city is not null and l.cities ? p_city))
+       and (jsonb_array_length(l.areas) = 0 or p_area is null or l.areas ? p_area)
+       and (jsonb_array_length(l.cuisines) = 0 or p_cuisine is null or l.cuisines ? p_cuisine)
+       and not (p_placement = 'search_top' and jsonb_array_length(l.areas) > 0 and p_area is null and p_cuisine is null)
+  )
+  select s.key, s.data->>'slug', s.data->>'placement', s.data->'creative'->'headline', s.data->'creative'->'body',
+         nullif(s.data->'creative'->>'imageUrl', ''), jsonb_build_object('ar', 'مُموَّل', 'en', 'Sponsored'),
+         (row_number() over (order by s.ecpc * s.quality desc, s.key))::int
+    from scored s
+   where s.quality >= 0.3
+   order by s.ecpc * s.quality desc, s.key
+   limit 20;
 $$;
-revoke execute on function public.lg_public_sponsored(text) from public;
-grant execute on function public.lg_public_sponsored(text) to anon, authenticated;
+revoke execute on function public.lg_public_sponsored(text, text, text, text) from public;
+grant execute on function public.lg_public_sponsored(text, text, text, text) to anon, authenticated;
 
 -- ───────────── ad events (impressions / clicks from the marketplace) ─────────────
 -- Written only by the service role from api/ads-event (rate-limited, no personal data). Billing reads the daily totals.

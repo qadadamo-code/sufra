@@ -120,6 +120,8 @@ export interface VoiceNote extends TenantRow {
   durationSec: number;
   /** storage path or data URL (demo) — null unless voice.staff.notesKeepAudio */
   audioPath: string | null;
+  /** when kept audio is deleted (server trigger from staff.notesAudioRetentionDays) */
+  audioExpiresAt?: string | null;
   authorId: string | null;
   lang: "ar" | "en";
   status: "open" | "done";

@@ -16,22 +16,20 @@ const PLACEMENTS: SponsoredPlacement[] = ["search_top", "home_banner", "suggeste
 /** sufra-os money units (1 EGP = 100 000) → piastres (1 EGP = 100). */
 const UNITS_PER_PIASTRE = 1000;
 
+/**
+ * One row of the public feed. Security (2026-12-12): the RPC returns public fields only — no bid, budget, spend,
+ * targeting or traffic. Eligibility (budget, quality, targeting) and the auction order are decided on the server;
+ * `rank` is that order (1 = first).
+ */
 export interface PublicSponsoredRow {
   ad_id: string;
   slug: string;
   placement: string;
-  bid_model: string;
-  bid: number | string;
-  daily_budget: number | string;
-  spent_today: number | string;
-  starts_on: string;
-  ends_on: string;
-  targeting: { cities?: string[]; areas?: string[]; cuisines?: string[] } | null;
   headline: { ar?: string; en?: string } | null;
-  rating: number | string;
-  impressions: number | string;
-  clicks: number | string;
-  bookings: number | string;
+  body?: { ar?: string; en?: string } | null;
+  image_url?: string | null;
+  label?: { ar?: string; en?: string } | null;
+  rank: number | string;
 }
 
 const num = (v: number | string | null | undefined) => {
@@ -41,8 +39,8 @@ const num = (v: number | string | null | undefined) => {
 const clamp01 = (n: number) => Math.max(0, Math.min(1, n));
 
 /**
- * Quality score for the marketplace ranking: rating until there is enough traffic, then a blend with CTR
- * (2.5% CTR ≈ full marks) and booking rate.
+ * Quality score for the marketplace ranking (used by the static demo list; the live feed is ranked on the server):
+ * rating until there is enough traffic, then a blend with CTR (2.5% CTR ≈ full marks).
  */
 export function rowQuality(rating: number, impressions: number, clicks: number): number {
   const r = clamp01(rating / 5);
@@ -51,31 +49,38 @@ export function rowQuality(rating: number, impressions: number, clicks: number):
   return clamp01(0.6 * r + 0.4 * ctr);
 }
 
+/** Max rank the server returns (its LIMIT); the synthetic bid keeps the server order inside pickSponsored. */
+const MAX_RANK = 1000;
+
 export function fromPublicRow(row: PublicSponsoredRow): SponsoredAd | null {
   if (!PLACEMENTS.includes(row.placement as SponsoredPlacement)) return null;
-  if (row.bid_model !== "cpc" && row.bid_model !== "cpb") return null;
   if (!row.slug || !row.ad_id) return null;
-  const impressions = num(row.impressions);
-  const clicks = num(row.clicks);
-  const bookings = num(row.bookings);
-  const t = row.targeting ?? {};
+  const rank = Math.max(1, Math.round(num(row.rank)) || MAX_RANK);
   const h = row.headline;
   return {
     id: row.ad_id,
     slug: row.slug,
     placement: row.placement as SponsoredPlacement,
     status: "live",
-    bidModel: row.bid_model,
-    bid: Math.round(num(row.bid) / UNITS_PER_PIASTRE),
-    quality: rowQuality(num(row.rating), impressions, clicks),
-    bookingRate: clicks >= 20 ? clamp01(bookings / clicks) : 0.1,
-    dailyBudget: Math.round(num(row.daily_budget) / UNITS_PER_PIASTRE),
-    spentToday: Math.round(num(row.spent_today) / UNITS_PER_PIASTRE),
-    startsOn: row.starts_on,
-    endsOn: row.ends_on,
-    targeting: { cities: t.cities ?? [], areas: t.areas ?? [], cuisines: t.cuisines ?? [] },
+    // already eligible and ordered by the server: neutral values that keep that order and pass `eligible`
+    bidModel: "cpc",
+    bid: MAX_RANK + 1 - rank,
+    quality: 1,
+    bookingRate: 0,
+    dailyBudget: 1,
+    spentToday: 0,
+    startsOn: "0000-01-01",
+    endsOn: "9999-12-31",
+    targeting: { cities: [], areas: [], cuisines: [] },
     ...(h && (h.ar || h.en) ? { headline: { ar: h.ar || h.en || "", en: h.en || h.ar || "" } } : {}),
   };
+}
+
+/** What the guest is looking at: the server filters targeting with it (targeting itself is never sent). */
+export interface FeedQuery {
+  city?: string | null;
+  area?: string | null;
+  cuisine?: string | null;
 }
 
 export interface FeedConfig {
@@ -85,7 +90,7 @@ export interface FeedConfig {
 const envConfig = (): FeedConfig => ({ url: import.meta.env?.VITE_SUPABASE_URL, anonKey: import.meta.env?.VITE_SUPABASE_ANON_KEY });
 
 /** Read all placements from lg_public_sponsored; null when not configured or anything fails (→ static list). */
-export async function fetchPublicSponsored(cfg: FeedConfig = envConfig(), f: typeof fetch = fetch): Promise<SponsoredAd[] | null> {
+export async function fetchPublicSponsored(cfg: FeedConfig = envConfig(), f: typeof fetch = fetch, q: FeedQuery = {}): Promise<SponsoredAd[] | null> {
   if (!cfg.url || !cfg.anonKey || typeof f !== "function") return null;
   const base = cfg.url.replace(/\/$/, "");
   try {
@@ -94,7 +99,7 @@ export async function fetchPublicSponsored(cfg: FeedConfig = envConfig(), f: typ
         const res = await f(`${base}/rest/v1/rpc/lg_public_sponsored`, {
           method: "POST",
           headers: { "content-type": "application/json", apikey: cfg.anonKey!, authorization: `Bearer ${cfg.anonKey}` },
-          body: JSON.stringify({ p_placement: p }),
+          body: JSON.stringify({ p_placement: p, p_city: q.city ?? null, p_area: q.area ?? null, p_cuisine: q.cuisine ?? null }),
         });
         if (!res.ok) throw new Error(String(res.status));
         const rows = (await res.json()) as PublicSponsoredRow[];
@@ -107,10 +112,15 @@ export async function fetchPublicSponsored(cfg: FeedConfig = envConfig(), f: typ
   }
 }
 
-let feed: Promise<SponsoredAd[]> | null = null;
-/** Cached once per page load. */
-export function loadSponsoredFeed(): Promise<SponsoredAd[]> {
-  feed ??= fetchPublicSponsored().then((live) => live ?? SPONSORED_ADS);
+const feeds = new Map<string, Promise<SponsoredAd[]>>();
+/** Cached per (city, area, cuisine) for the page load. */
+export function loadSponsoredFeed(q: FeedQuery = {}): Promise<SponsoredAd[]> {
+  const key = `${q.city ?? ""}|${q.area ?? ""}|${q.cuisine ?? ""}`;
+  let feed = feeds.get(key);
+  if (!feed) {
+    feed = fetchPublicSponsored(envConfig(), fetch, q).then((live) => live ?? SPONSORED_ADS);
+    feeds.set(key, feed);
+  }
   return feed;
 }
 export const isLiveFeedConfigured = () => !!(envConfig().url && envConfig().anonKey);

@@ -1,11 +1,13 @@
 /**
- * Manager voice notes on staff tasks (spec 3.8–3.9): the manager speaks, the note is saved as text (audio is never
- * kept by this screen), attached to a hall task or free-standing; staff of the branch hear it with «اسمع» and mark it done.
+ * Manager voice notes on staff tasks (spec 3.8–3.9): the manager speaks, the note is saved as text, attached to a hall
+ * task or free-standing; staff of the branch hear it with «اسمع» and mark it done. With staff.notesKeepAudio the recording
+ * is kept too (private bucket, signed 10-minute links) and deleted after staff.notesAudioRetentionDays.
  */
-import { useMemo, useRef, useState } from "react";
-import { CheckCircle2, Mic, NotebookPen, Square, Trash2 } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { CheckCircle2, Mic, NotebookPen, Play, Square, Trash2 } from "lucide-react";
 import { useBranch, useSession } from "@/auth/session";
-import { useDb, useLive } from "@/data/hooks";
+import { useDb, useLive, useRepo } from "@/data/hooks";
+import type { VoiceNote } from "@/data/voiceTypes";
 import { useT } from "@/i18n/i18n";
 import { cn } from "@/lib/cn";
 import { Badge, Button, Card, CardHeader, EmptyState, Segmented, Select, Textarea, useToast } from "@/ui";
@@ -14,6 +16,8 @@ import { listsOf } from "@/modules/cc/lib";
 import { SpeakButton } from "../ui/SpeakButton";
 import { listen, sttSupported, type ListenSession } from "../ui/speech";
 import { useVoiceSettings } from "../ui/useVoice";
+import { audioExpiresAt, canKeep, isAudioExpired } from "../lib/noteAudio";
+import { noteAudioUrl, removeNoteAudio, startRecorder, uploadNoteAudio, type Recorder } from "../ui/noteAudio";
 
 export default function VoiceNotesPage() {
   const { L, lang } = useT();
@@ -32,12 +36,34 @@ export default function VoiceNotesPage() {
   const [started, setStarted] = useState(0);
   const [busy, setBusy] = useState(false);
   const session = useRef<ListenSession | null>(null);
+  const recorder = useRef<Recorder | null>(null);
+  const [audio, setAudio] = useState<Blob | null>(null);
+  const repo = useRepo();
+  const { restaurant } = useSession();
   const write = can("staff.manage") && voice.staff.notesEnabled;
+  const keep = voice.staff.notesKeepAudio;
+  const days = voice.staff.notesAudioRetentionDays;
+
+  // demo copy: no server schedule, so a manager's page deletes kept audio past its retention days
+  useEffect(() => {
+    if (repo.kind !== "local" || !can("staff.manage")) return;
+    const now = Date.now();
+    for (const n of notes) if (isAudioExpired(n, now, days)) void db.update("voiceNotes", n.id, { audioPath: null, audioExpiresAt: null }).catch(() => undefined);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [notes.length, days, repo.kind]);
 
   const record = () => {
-    if (on) return session.current?.stop();
+    if (on) {
+      session.current?.stop();
+      const r = recorder.current;
+      recorder.current = null;
+      if (r) void r.stop().then(setAudio);
+      return;
+    }
     setOn(true);
     setStarted(Date.now());
+    setAudio(null);
+    if (keep) void startRecorder(voice.staff.notesMaxSec).then((r) => (recorder.current = r));
     session.current = listen({
       dialect,
       provider: voice.sttProvider,
@@ -46,9 +72,18 @@ export default function VoiceNotesPage() {
       continuous: true,
       onFinal: (t) => setText((x) => `${x} ${t}`.trim().slice(0, 4000)),
       onError: (c) => c !== "no_speech" && toast({ title: L("مسمعتش كويس", "Didn't catch that"), tone: "warn" }),
-      onEnd: () => setOn(false),
+      onEnd: () => {
+        setOn(false);
+        const r = recorder.current;
+        recorder.current = null;
+        if (r) void r.stop().then(setAudio);
+      },
     });
-    if (!session.current) setOn(false);
+    if (!session.current) {
+      setOn(false);
+      recorder.current?.cancel();
+      recorder.current = null;
+    }
   };
 
   const save = async () => {
@@ -56,20 +91,28 @@ export default function VoiceNotesPage() {
     setBusy(true);
     try {
       const task = tasks.find((t) => t.id === taskId);
+      let audioPath: string | null = null;
+      if (canKeep(keep, audio) && restaurant) {
+        const up = await uploadNoteAudio(repo, restaurant.id, audio!);
+        if ("path" in up) audioPath = up.path;
+        else toast({ title: L("الصوت ماتحفظش — الملاحظة اتحفظت مكتوبة", "Audio not kept — the note is saved as text"), tone: "warn" });
+      }
       const row = await db.insert("voiceNotes", {
         branchId: branch?.id ?? null,
         taskId: task?.id ?? null,
         taskTitle: task?.title ?? "",
         transcript: text.trim(),
         durationSec: started ? Math.min(voice.staff.notesMaxSec, Math.round((Date.now() - started) / 1000)) : 0,
-        audioPath: null,
+        audioPath,
+        audioExpiresAt: audioPath ? audioExpiresAt(new Date().toISOString(), days) : null,
         authorId: staff?.id ?? null,
         lang,
         status: "open",
         doneBy: null,
         doneAt: null,
       });
-      await db.audit("voice.note", "voiceNotes", row.id, { task: task?.title ?? null, chars: text.trim().length });
+      await db.audit("voice.note", "voiceNotes", row.id, { task: task?.title ?? null, chars: text.trim().length, audio: !!audioPath });
+      setAudio(null);
       setText("");
       setTaskId("");
       setStarted(0);
@@ -90,7 +133,7 @@ export default function VoiceNotesPage() {
     <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)]">
       {write ? (
         <Card>
-          <CardHeader icon={<NotebookPen />} title={L("ملاحظة صوتية جديدة", "New voice note")} subtitle={L(`لحد ${voice.staff.notesMaxSec} ثانية — بنحفظ الكلام مكتوب بس`, `Up to ${voice.staff.notesMaxSec} s — saved as text only`)} />
+          <CardHeader icon={<NotebookPen />} title={L("ملاحظة صوتية جديدة", "New voice note")} subtitle={keep ? L(`لحد ${voice.staff.notesMaxSec} ثانية — الصوت بيتمسح بعد ${days} يوم`, `Up to ${voice.staff.notesMaxSec} s — audio deleted after ${days} days`) : L(`لحد ${voice.staff.notesMaxSec} ثانية — بنحفظ الكلام مكتوب بس`, `Up to ${voice.staff.notesMaxSec} s — saved as text only`)} />
           <div className="grid gap-3 p-4">
             <Select label={L("على مهمة", "On a task")} value={taskId} onChange={(e) => setTaskId(e.target.value)} options={[{ value: "", label: L("ملاحظة عامة للفرع", "General note for the branch") }, ...tasks.map((t) => ({ value: t.id, label: `${t.title}${t.place ? ` · ${t.place}` : ""}` }))]} />
             <div className="flex items-start gap-3">
@@ -121,6 +164,7 @@ export default function VoiceNotesPage() {
                     <p className="mt-1 text-[15px]">{n.transcript}</p>
                     <p className="num mt-1 text-[12px] text-muted">{new Date(n.createdAt).toLocaleString(lang === "ar" ? "ar-EG" : "en-GB", { dateStyle: "medium", timeStyle: "short" })}</p>
                   </div>
+                  {n.audioPath ? <NoteAudio note={n} /> : null}
                   <SpeakButton speakKey={`note:${n.id}`} text={() => n.transcript} dialect={n.lang === "en" ? "en" : dialect} settings={voice} variant="soft" />
                 </div>
                 <div className="flex gap-2">
@@ -130,7 +174,7 @@ export default function VoiceNotesPage() {
                     </Button>
                   ) : null}
                   {can("staff.manage") ? (
-                    <Button size="sm" variant="ghost" icon={<Trash2 />} aria-label={L("امسح", "Delete")} onClick={() => void db.remove("voiceNotes", n.id)} />
+                    <Button size="sm" variant="ghost" icon={<Trash2 />} aria-label={L("امسح", "Delete")} onClick={() => void removeNoteAudio(repo, n.audioPath).then(() => db.remove("voiceNotes", n.id))} />
                   ) : null}
                 </div>
               </li>
@@ -141,5 +185,27 @@ export default function VoiceNotesPage() {
         )}
       </Card>
     </div>
+  );
+}
+
+/** plays kept audio through a short-lived signed link (fetched on tap, never stored) */
+function NoteAudio({ note }: { note: VoiceNote }) {
+  const { L, lang } = useT();
+  const repo = useRepo();
+  const [url, setUrl] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
+  const until = note.audioExpiresAt ? new Date(note.audioExpiresAt).toLocaleDateString(lang === "ar" ? "ar-EG" : "en-GB", { day: "numeric", month: "short" }) : null;
+  if (url) return <audio src={url} controls autoPlay className="h-9 max-w-[220px]" aria-label={L("صوت الملاحظة", "Note audio")} />;
+  return (
+    <Button
+      size="sm"
+      variant="soft"
+      icon={<Play />}
+      disabled={failed}
+      title={until ? L(`الصوت بيتمسح ${until}`, `Audio deleted on ${until}`) : undefined}
+      onClick={() => void noteAudioUrl(repo, note.audioPath).then((u) => (u ? setUrl(u) : setFailed(true)))}
+    >
+      {failed ? L("الصوت مش متاح", "Audio unavailable") : L("الصوت الأصلي", "Original audio")}
+    </Button>
   );
 }

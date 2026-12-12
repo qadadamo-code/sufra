@@ -8,6 +8,8 @@
 -- Refunds themselves go through the existing /api/pay-refund (managers, gateway refund, audit) — nothing here moves money.
 
 alter table public.reservations add column if not exists deposit_intent_id text;
+-- waitlist desk: when the party was told their table is ready (the hold timer starts here)
+alter table public.reservations add column if not exists notified_at timestamptz;
 alter table public.reservations add column if not exists deposit_outcome text;
 alter table public.reservations drop constraint if exists reservations_deposit_outcome_check;
 alter table public.reservations add constraint reservations_deposit_outcome_check

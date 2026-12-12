@@ -105,6 +105,12 @@ do $$ declare a uuid; begin
   assert (select status from public.lg_docs where id = a) = 'approved', 'platform approves';
   update public.lg_docs set status = 'live', data = jsonb_set(data, '{status}', '"live"') where id = a;
   assert (select count(*) from public.lg_public_sponsored('search_top')) = 1, 'live ad is public';
+  -- security: public fields only (no bid, budget, spend, targeting or stats), fixed label, server rank
+  assert pg_get_function_result('public.lg_public_sponsored(text,text,text,text)'::regprocedure) !~ '(bid|budget|spent|targeting|impressions|clicks|bookings|starts_on|ends_on)',
+    'public feed leaks: ' || pg_get_function_result('public.lg_public_sponsored(text,text,text,text)'::regprocedure);
+  assert (select label->>'en' from public.lg_public_sponsored('search_top')) = 'Sponsored', 'label';
+  assert (select rank from public.lg_public_sponsored('search_top')) = 1, 'rank';
+  assert (select headline->>'en' from public.lg_public_sponsored('search_top')) = 'Fresh grills', 'creative text';
 end $$;
 reset role;
 

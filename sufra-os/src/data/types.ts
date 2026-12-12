@@ -547,6 +547,10 @@ export interface Reservation extends TenantRow {
   /** host stand (0107): pager / ticket number handed to a waiting guest, and allergies shown on the table */
   pager?: string | null;
   allergies?: string | null;
+  /** guest experience (0126_guest_deposits.sql): when the waiting party was told their table is ready, and what happens to a paid deposit */
+  notifiedAt?: string | null;
+  depositOutcome?: "refund_due" | "refunded" | "forfeited" | null;
+  depositIntentId?: string | null;
 }
 
 export interface Customer extends TenantRow {

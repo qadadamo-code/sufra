@@ -95,6 +95,18 @@ loyalty, marketing, HR files, a Riyadh tenant for ZATCA. Guest pages: `/app/r/su
 `/app/r/sufra-zamalek/t/ZM05` (table 5 QR), `/app/r/sufra-zamalek/book`. User menu → "Reset demo data" restores the seed.
 All people, phone numbers and orders in the seed are fictional.
 
+Market suppliers (السوق, `/app/supplier/login`, email + PIN, Enter to sign in; local demo only — listed on the login page):
+
+| Email | Role | PIN |
+| --- | --- | --- |
+| `wadi-elnil@suppliers.sufra.demo` | owner (وادي النيل للدواجن والخضار) | 1111 |
+| `sales@wadi-elnil.demo` | sales | 2222 |
+| `store@wadi-elnil.demo` | warehouse | 3333 |
+| `driver@wadi-elnil.demo` | driver | 4444 |
+| `elwadi-poultry@suppliers.sufra.demo` | owner (second supplier) | 1111 |
+
+New suppliers register at `/app/supplier/join` (pending until a platform admin verifies them in السوق → المنصة).
+
 ## Database
 
 `supabase/migrations/` applies in order on a fresh project: the Sufra schema (0001–0014), then the Cost Control schema
@@ -389,6 +401,31 @@ design + sources: `src/modules/guest/pay/DESIGN.md`; schema `supabase/migrations
 - Hardening TODO (cloud): tablets write `stock_moves`/`stock_levels` directly (RLS allows POS roles; moves are append-only).
   Move the deduction into a SECURITY DEFINER function fired by an `order_items` trigger, and apply channel prices / selling
   hours inside the 0005 guest RPCs (today they use `menu_items.price`).
+
+## السوق — B2B supplier marketplace (`src/modules/market`, `src/modules/supplier`, `supabase/migrations/0111_market.sql`)
+
+Spec: `docs/spec/market.md` (10 headlines, 105 capabilities, 109 settings). Plans follow sufra-web supplier plans
+(`src/modules/inventory/marketplace/plans.ts`: monthly fee + commission per delivered sale).
+
+- **Restaurant** (المخازن → السوق, `/market`): Talabat-style search (Arabic normalisation + synonyms), product groups with
+  every supplier's offer, filters, cart split per supplier, checkout (window, COD / credit / online, delivery mode, standing
+  orders, approval chain above the branch spend limit); RFQs in any unit with visibility nearby / zone / all / invited,
+  sealed or open; per-line and partial bids with supplier minimums, comparison matrix, ranking modes, auto-allocation,
+  award-all, counter-offers, new rounds, award → POs; order lifecycle → receiving QC → GRN → invoice (VAT) → payment →
+  receipt, disputes / credit notes, ratings, journals through the finance APIs. Smart reorder (`/market/reorder`):
+  internal transfer first, then suppliers ranked by zone → distance → earliest slot → price → rating; price index and
+  anomaly alerts. Branch rules (`/market/branches`, `branchPurchaseRules`) and consolidated RFQs per branch or central.
+- **Supplier** (`/supplier/*`, own login): dashboard + capacity calendar, RFQ inbox + bid composer with win probability,
+  orders board, catalogue + CSV import / export, price lists per restaurant and per zone, money (statement, receivables,
+  payouts), team (owner / sales / warehouse / driver), profile and supplier settings.
+- **Platform** (`/market/platform`, platform admin): verification queue, plans / commission overrides / featured, disputes
+  desk, analytics, platform settings.
+- Hooks for other teams: Logistics (`deliveryMode: "sufra"`, `deliveryRef`, `side: "logistics"` events) and Partners
+  (escrow on the order, disputes, onboarding status) — see `src/modules/market/hooks.ts`.
+- Owner setup: online payment needs `PAYMOB_SECRET_KEY` (shown as «needs owner setup»), WhatsApp RFQ alerts need
+  `WHATSAPP_TOKEN` / `WHATSAPP_PHONE_ID`. In Supabase mode supplier staff sign in with their auth user and unlock with
+  `market_supplier_pin_ok` (bcrypt, 5 misses → 5 min lock).
+- SQL check: `su postgres -c "bash supabase/tests/market_run.sh"`.
 
 ## Staff, HR, attendance & payroll (`src/modules/staff`, `src/modules/hr`, `/api/attendance-push`)
 

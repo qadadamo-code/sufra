@@ -11,7 +11,8 @@ no menu items, no recipe data, no manufacturing screens.
 | --- | --- |
 | Types | `sufra-os/src/data/backOfficeTypes.ts` |
 | Pure logic + tests | `src/modules/cc/backoffice/{money,chart,finance,vat,cash,custody,stores,recipes,printing,settings,control,smart}.ts`, tests `*.test.ts` |
-| Demo data (generic Egyptian) | `src/modules/cc/backoffice/seed.ts` (two branches: الزمالك، المعادي), built into screens by `data.ts` |
+| Live data | seven collections in `src/data` (`boDocs`, `boSettings`, `boDrawerSessions`, `boCashMoves`, `boTempReadings`, `boApprovalRules`, `boPeriods`) on both adapters (IndexedDB locally, Postgres + realtime in the cloud); `store.ts` maps rows ⇄ the screen set (`toRows` / `fromRows`), `ops.ts` writes (each write adds an `audit_log` entry with before/after), `live.tsx` (`BoProvider` / `useBo`) feeds every tab, `data.ts → build(set, today, branch)` computes the screens |
+| Demo data (generic Egyptian) | `src/modules/cc/backoffice/seed.ts` (two branches: الزمالك، المعادي): first-run data — the local demo restaurant is seeded by `src/data/backOfficeSeed.ts`; an empty restaurant shows the owner «ابدأ ببيانات تجريبية» (`ops.startDemo`; drawers only on a local device) |
 | Screens | `/backoffice/*` — tabs نظرة عامة · المالية · الصندوق والنقدية · العهد · المخازن · معادلات الوصفات · الطباعة · لوحة التحكم |
 | Module registration | `src/modules/cc/backoffice/module.tsx` (auto-discovered by `registry.tsx`), area gates in `cc/access.ts` (`bo.*`) |
 | SQL | `supabase/migrations/0133_back_office.sql` + `supabase/tests/back_office_test.sql` (run by `supabase/tests/run.sh`) |
@@ -632,7 +633,8 @@ Print-job state machine: `queued → sending → printed | failed`; `failed ─r
 
 **P6. Receipt, kitchen and label templates with designer — قوالب الطباعة**
 - Does: AR قوالب للفاتورة وطلبية المطبخ والملصق بمصمم بلوكات · EN block-based templates for receipt, kitchen ticket and label.
-- Who: manager, owner. Data: `PrintTemplate{id, kind, width, name, blocks: TemplateBlock[logo | text{align,bold,size} | line | items | totals | qr{eta|feedback|menu} | field | barcode]}`; `renderTemplate(t, data)`; `templateIssues(t, {etaOn})`.
+- Who: manager, owner. Data: `PrintTemplate{id, kind, width, name, blocks: TemplateBlock[header | logo | text{align,bold,size} | line | items | totals | qr{eta|feedback|menu} | field | barcode | footer{text}]}` stored as `bo_docs` kind `template`; `renderTemplate(t, data)` (header = restaurant bold, branch, address, «رقم التسجيل الضريبي»; footer = `{field}` text per line, centred); `templateIssues(t, {etaOn})`.
+- Designer (`tabs/TemplateDesigner.tsx`): palette (رأس الفاتورة، الشعار، جدول الأصناف، الإجماليات، QR، التذييل، نص حر، حقل، خط فاصل) dragged onto the paper with native drag-and-drop, blocks dragged to reorder, up/down/remove buttons as the keyboard and phone path, inline editing (text, alignment, bold, size, footer lines, field, QR content); pick a printer and the preview is drawn at that printer's paper width (58 mm = 32 chars, 80 mm = 48); each printer's width is saved on the printer (`ops.savePrinter`, audit `bo.printer.save`); save / undo / new template (`ops.saveTemplate`, audit `bo.template.save`).
 - Settings: `prt.logo`, `prt.qr`, `prt.labelExpiry`.
 - Rules: ETA on → receipt must carry the ETA QR and tax id; label template must include expiry when the setting is on.
 - Permissions: `bo.printing:edit`. Audit: template versions. UI: live preview at 58/80 mm. Smart: warns of lines that overflow the width.
@@ -694,7 +696,7 @@ Approval request state machine (`control.ts`): `pending ─decide(step role)→ 
 - States: default → overridden → reset. Settings: n/a (100 settings, tables in each headline).
 - Rules: `searchSettings` normalises Arabic (hamza, taa marbuta, alef maqsura, harakat); `validateSetting` checks type/options/range; `canSetAt` refuses scopes finer than allowed; `resolveSetting` reports where the value came from.
 - Permissions: `settings.view`; write `settings.edit` (accountant lacks it); DB policy: owner/admin/manager write. Notifications: none. Audit: every change before/after.
-- Reports: overridden settings list. UI: search box, headline filter, inline edit, "from: branch" badge; per-device overrides in localStorage until synced. Smart: explains in one line what a change will affect.
+- Reports: overridden settings list. UI: search box, headline filter, inline edit, "from: branch" badge; overrides stored in `bo_settings` (`ops.saveSetting` / `resetSetting`, audit `bo.settings.update` / `bo.settings.reset`), written for the whole company or the current branch; "معدّل للفرع" badge and «رجّع». Smart: explains in one line what a change will affect.
 
 **K2. Permission matrix editor — مصفوفة الصلاحيات**
 - Does: AR جدول الأدوار × الصلاحيات يعدّله المالك بس، مع معاينة الفرق · EN owner-only role × permission editor with a diff preview.
@@ -702,6 +704,7 @@ Approval request state machine (`control.ts`): `pending ─decide(step role)→ 
 - States: draft → saved (owner) → (optional) approved. Settings: `ctl.ownerApprovesPermChanges` (on).
 - Rules: guards: the owner keeps `settings.edit` and `audit.view`; a cashier never gets `accounting.post`; a waiter never gets `accounting.post` or `staff.payroll`; someone besides the owner must be able to post journals.
 - Permissions: owner only. Notifications: all admins notified of a change. Audit: diff. UI: grid with toggles, diff list, guard warnings. Smart: flags risky grants (cash + approvals to the same role).
+- Stored: `bo_docs` kind `matrix`, code `roles` (`ops.saveMatrix`), audit `bo.permissions.save` with the list of grants/revokes; RLS lets only the owner write it.
 
 **K3. Approvals engine thresholds — محرك الموافقات**
 - Does: AR قواعد الموافقة لكل عملية حسب المبلغ وسلسلة الموافقين · EN approval chains per action and amount.
@@ -721,6 +724,7 @@ Approval request state machine (`control.ts`): `pending ─decide(step role)→ 
 **K5. Excel import with dry run — الاستيراد من Excel**
 - Does: AR استيراد الأصناف والحسابات والموردين والرصيد الافتتاحي من Excel بتجربة الأول · EN xlsx import of items, accounts, suppliers, opening stock with a dry run.
 - Who: owner, admin, accountant. Data: `IMPORT_SCHEMAS`, `validateImport(rows, cols)` → {ok[], errors[{row, col, msg}]}; parse via `readTable`.
+- Stored: after the dry run, `ops.applyImport` writes the rows as `bo_docs` (items → `item` with kg/l prices turned into piastres per g/ml; accounts → `account`; suppliers → `supplier`; opening stock → a `stock_move` receipt + a `batch` per row, rows naming an unknown item or store are listed and skipped), adds an `import` run record and an audit `bo.import` entry (schema, file, rows, written).
 - Settings: `ctl.importDryRun` (on).
 - Rules: required columns, types, numbers with Arabic digits accepted, duplicates in file rejected; nothing is saved while errors exist.
 - Permissions: `bo.control:import`. Audit: import with row count. UI: drop zone, errors table. Smart: maps Arabic column headers automatically.
@@ -813,11 +817,18 @@ Alerts are in-app always; WhatsApp/push per `ai.channel` need the provider key. 
 | `bo_temp_readings` | members read and add (own branches); owner/admin delete |
 | `bo_approval_rules` | members read; owner/admin write |
 | `bo_periods` | members read; owner/accountant write; trigger `bo_periods_guard`: only the owner unlocks, a locked month cannot be deleted |
+| `bo_docs` | one row per back-office document: `kind` (journal, budget, safe_move, deposit, petty, people, custody, account, supplier, import, backup, branch, warehouse, item, recipe, batch, stock_move, po, transfer, printer, route, print_job, template, matrix) + `code` (unique per restaurant and kind) + `data jsonb`, with `branch_id`, `status`, `date`, `amount` for filtering. Policies through `bo_docs_can(rid, bid, kind, write)`: the matrix — owner writes, owner/admin read; stores kinds — owner/admin/manager/accountant/chef write, any member reads; printing kinds — owner/admin/manager write, any member reads; the books and everything else — owner/admin/manager/accountant only; all need `in_branch` when the row has a branch |
 
-Functions: `bo_submit_count(uuid, jsonb)` and `bo_periods_guard()` are `security definer`, `set search_path = ''`, EXECUTE revoked
+All seven tables carry `created_at` / `updated_at` (`set_updated_at` trigger), are in `supabase_realtime` with replica identity
+full, are tracked by the history journal (`track_changes`), and grant nothing to `anon`.
+
+Functions: `bo_submit_count(uuid, jsonb)`, `bo_periods_guard()` and `bo_docs_can(...)` (sql, stable) run with, `set search_path = ''`, EXECUTE revoked
 from `public, anon`. Test: `supabase/tests/back_office_test.sql` (anon denied, blind count end-to-end, recount refused,
 direct write of `expected` refused, pay-out without reason refused, two open drawers refused, accountant cannot write settings or
-unlock, owner unlocks).
+unlock, owner unlocks; bo_docs: accountant writes a journal but not the matrix, duplicate code refused, owner saves the matrix,
+chef writes items but not journals or templates and cannot read the books, cashier reads items but writes nothing, anon denied
+on the table and the function). App tests: `store.test.ts` (rows ⇄ set round trip, the screens compute the same figures from
+stored rows, imports, and every write through an in-memory LocalAdapter with its audit entry).
 
 ## Coverage
 
@@ -835,8 +846,9 @@ unlock, owner unlocks).
 
 ## Not yet wired (next steps)
 
-- Screens read the generic demo data from `seed.ts`; the `bo_*` tables exist with RLS but are not yet connected to the sync layer / live collections.
-- Setting overrides are saved per device in localStorage until `bo_settings` is wired; permission-matrix save and import "save" confirm with a toast only.
-- The template designer is a live preview (blocks are edited in code/seed), not a drag-and-drop editor yet.
+- The saved permission matrix (`bo_docs` kind `matrix`) is stored and audited but `auth/permissions.ts` still enforces the built-in `MATRIX`; wiring the stored one into `can()` belongs to the auth owners.
+- The cloud first-run demo leaves drawers out (they need real cashiers); drawers come from the POS shift flow.
+- The local demo keeps 14 days of stock history (enough for par learning) so the first-run seed stays light.
+- Device / user / role-scoped settings are written at company or branch scope from the settings centre; per-device editing belongs on the device's own settings screen.
 - The Sufra Market GRN hook is the `receiveAgainstPo` contract (`marketGrnId` on the PO); the Market team calls it.
 - Owner keys: `ETA_CLIENT_ID`, `ETA_CLIENT_SECRET` (e-receipts), `WHATSAPP_TOKEN` (reminders/alerts), `BACKUP_BUCKET` (backups), `BANK_FEED_KEY` (bank reconciliation).
