@@ -14,6 +14,10 @@ import { useMessagingSettings } from "./useMessaging";
 const Templates = lazy(() => import("./Templates"));
 const Consents = lazy(() => import("./Consents"));
 const MessageLog = lazy(() => import("./MessageLog"));
+// Voice & Conversations team: unified board across branches, conversation analytics, automations + number setting
+const WaBoard = lazy(() => import("@/modules/voice/whatsapp/BoardPage"));
+const WaAnalytics = lazy(() => import("@/modules/voice/whatsapp/AnalyticsPage"));
+const WaAutomations = lazy(() => import("@/modules/voice/whatsapp/AutomationsPage"));
 
 export default function MessagesPage() {
   const { L } = useT();
@@ -37,6 +41,9 @@ export default function MessagesPage() {
     { to: "/messages/templates", icon: <FileText />, label: L("القوالب", "Templates") },
     { to: "/messages/consent", icon: <ShieldCheck />, label: L("الموافقات", "Opt-in") },
     { to: "/messages/log", icon: <ScrollText />, label: L("سجل الرسايل", "Message log") },
+    { to: "/messages/board", icon: <MessageCircle />, label: L("لوحة الفروع", "Branch board") },
+    ...(can("reports.view") ? [{ to: "/messages/analytics", icon: <ScrollText />, label: L("التحليلات", "Analytics") }] : []),
+    { to: "/messages/automations", icon: <Settings2 />, label: L("الأوتوماتيك والرقم", "Automations & number") },
   ];
   return (
     <div className="grid gap-5">
@@ -68,6 +75,9 @@ export default function MessagesPage() {
           <Route path="templates" element={<Templates />} />
           <Route path="consent" element={<Consents />} />
           <Route path="log" element={<MessageLog />} />
+          <Route path="board" element={<WaBoard />} />
+          <Route path="analytics" element={<WaAnalytics />} />
+          <Route path="automations" element={<WaAutomations />} />
           <Route path="*" element={<Inbox />} />
         </Routes>
       </Suspense>

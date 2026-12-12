@@ -9,6 +9,7 @@ import { useGuest } from "./context";
 import { Photo, QtyStepper } from "./bits";
 import { TagChips, useDietMap } from "./Menu";
 import { ALLERGENS } from "../waiter/dietary";
+import { ItemSpeak } from "@/modules/voice/guest/GuestSpeak"; // Voice & Conversations: «اسمع»
 
 /** Item detail: photo, modifiers (radio/checkbox by group rules), notes, quantity → add to cart. */
 export function ItemSheet({ item, onClose, onAdded, facts = { allergens: true, calories: true } }: { item: MenuItemView | null; onClose: () => void; onAdded?: (qty: number) => void; facts?: { allergens: boolean; calories: boolean } }) {
@@ -77,6 +78,7 @@ export function ItemSheet({ item, onClose, onAdded, facts = { allergens: true, c
             <div className="mt-3 flex flex-wrap items-center gap-2">
               <Money value={item.price} compact className="text-[18px] font-bold" />
               <TagChips tags={item.tags} max={3} />
+              <ItemSpeak itemId={item.id} className="ms-auto" />
             </div>
             {(() => {
               const d = dietMap.get(item.id);

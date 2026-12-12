@@ -10,6 +10,7 @@ import { dietOf, fitsDiet, type Diet, type DietInfo } from "../waiter/dietary";
 import type { MenuItemView } from "../cart";
 import { useGuest } from "./context";
 import { Photo } from "./bits";
+import { CategorySpeak } from "@/modules/voice/guest/GuestSpeak"; // Voice & Conversations: «اسمع القسم»
 
 const TAGS: Record<string, { icon: React.ReactNode; ar: string; en: string; tone: "brass" | "ok" | "danger" | "info" }> = {
   popular: { icon: <Star className="fill-current" />, ar: "الأكثر طلبًا", en: "Popular", tone: "brass" },
@@ -223,6 +224,7 @@ export function MenuBrowser({ onOpen, topOffset = 0, header, dietary = true }: {
             >
               <h2 id={`cat-${c.id}`} className="mb-3 text-[22px]">
                 {loc(c.name)}
+                <CategorySpeak categoryId={c.id} className="ms-1 align-middle" />
               </h2>
               <ul className="grid gap-3 sm:grid-cols-2 sm:gap-3.5">
                 {(byCat.get(c.id) ?? []).map((i) => (

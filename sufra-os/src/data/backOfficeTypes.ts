@@ -6,6 +6,8 @@
  * the item's base unit (g, ml, pc). Every record carries orgId and (when it belongs to one) branchId.
  */
 
+import type { TenantRow } from "./types";
+
 export type Pt = number; // piastres
 export type Scope = "platform" | "org" | "branch" | "role" | "user" | "device";
 export type Lang = { ar: string; en: string };
@@ -124,7 +126,11 @@ export type PrintJobState = "queued" | "sending" | "printed" | "failed" | "rerou
 export interface PrintJob { id: string; printerId: string; kind: PrinterKind; ref: string; createdAt: string; state: PrintJobState; attempts: number; reprintOf?: string; reason?: string; by?: string }
 export type TemplateBlock =
   | { t: "logo" } | { t: "text"; text: string; align?: "start" | "center" | "end"; bold?: boolean; size?: 1 | 2 }
-  | { t: "line" } | { t: "items" } | { t: "totals" } | { t: "qr"; field: "eta" | "feedback" | "menu" } | { t: "field"; label: string; field: string } | { t: "barcode"; field: string };
+  | { t: "line" } | { t: "items" } | { t: "totals" } | { t: "qr"; field: "eta" | "feedback" | "menu" } | { t: "field"; label: string; field: string } | { t: "barcode"; field: string }
+  /** the restaurant / branch name, address and tax number, centred */
+  | { t: "header" }
+  /** closing lines (thank-you, returns policy, social handle), centred */
+  | { t: "footer"; text: string };
 export interface PrintTemplate { id: string; kind: PrinterKind; name: string; blocks: TemplateBlock[]; width: 58 | 80 }
 
 // ───────────────────────────── control panel ─────────────────────────────
@@ -144,3 +150,35 @@ export interface BackupRun { id: string; at: string; kind: "auto" | "manual"; ok
 // ───────────────────────────── smart layer ─────────────────────────────
 export type Severity = "info" | "warn" | "critical";
 export interface SmartAlert { id: string; kind: "cash_variance" | "par_suggestion" | "expiry_push" | "food_cost_drift" | "fraud_pattern" | "temperature" | "custody_overdue" | "budget_overrun" | "backup_stale" | "eta_not_ready"; severity: Severity; title: Lang; detail: string; branchId?: string; ref?: string }
+
+// ───────────────────────────── stored rows (migration 0133, src/data adapters) ─────────────────────────────
+/** what a `boDocs` row holds in `data`, by kind */
+export type BoDocKind =
+  | "journal" | "budget" | "safe_move" | "deposit" | "petty" | "people" | "custody" | "account" | "supplier" | "import" | "backup"
+  | "branch" | "warehouse" | "item" | "recipe" | "batch" | "stock_move" | "po" | "transfer"
+  | "printer" | "route" | "print_job" | "template"
+  | "matrix";
+/** bo_docs: one back-office document; `code` is the document's own id, `data` the typed record */
+export interface BoDocRow extends TenantRow {
+  branchId: string | null;
+  kind: BoDocKind;
+  code: string;
+  status: string;
+  date: string | null;
+  amount: Pt;
+  data: Record<string, unknown>;
+  createdBy: string | null;
+}
+/** bo_settings: one override of one setting at one scope */
+export interface BoSettingRow extends TenantRow { key: string; scope: Exclude<Scope, "platform">; scopeId: string; value: unknown; updatedBy: string | null }
+/** bo_drawer_sessions: `expected` / `diff` are written by bo_submit_count only */
+export interface BoDrawerRow extends TenantRow {
+  branchId: string; deviceId: string; memberId: string;
+  state: "open" | "counting" | "counted" | "reconciled";
+  floatAmount: Pt; counted: DenomCount | null; countedTotal: Pt | null; expected: Pt | null; diff: Pt | null;
+  voids: number; openedAt: string; closedAt: string | null;
+}
+export interface BoCashMoveRow extends TenantRow { sessionId: string; kind: Exclude<CashMoveKind, "float">; amount: Pt; reason: string | null; memberId: string; approvedBy: string | null; at: string }
+export interface BoTempRow extends TenantRow { branchId: string | null; warehouseId: string; zone: StorageCondition; celsius: number; memberId: string | null; at: string }
+export interface BoApprovalRuleRow extends TenantRow { branchId: string | null; action: ApprovalAction; minAmount: Pt; chain: ApprovalRule["chain"]; expiresMin: number }
+export interface BoPeriodRow extends TenantRow { branchId: string | null; month: string; state: Period["state"]; lockedBy: string | null; lockedAt: string | null }

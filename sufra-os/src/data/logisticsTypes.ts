@@ -30,7 +30,7 @@ export interface LgxDoc {
   id: string;
   createdAt: string;
   updatedAt: string;
-  /** the tenant the row is stored under in the local demo; in Postgres the rows are cross-tenant (see 0109) */
+  /** the tenant the row is stored under in the local demo; in Postgres the rows are cross-tenant (see 0118_logistics) */
   restaurantId: string;
   kind: LgxKind;
   /** a readable serial: "SH-000123", "T-2", "DSP-4" */

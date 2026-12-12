@@ -1279,6 +1279,14 @@ export interface Collections {
   voiceSessions: import("./voiceTypes").VoiceSession;
   /* الفروع والصالة: org, rules, staff, sourcing, HQ, hall (0114_branch_docs.sql, ./branchTypes.ts) */
   branchDocs: import("./branchTypes").BranchDoc;
+  /* المكتب الخلفي: back office (0133_back_office.sql, ./backOfficeTypes.ts) */
+  boDocs: import("./backOfficeTypes").BoDocRow;
+  boSettings: import("./backOfficeTypes").BoSettingRow;
+  boDrawerSessions: import("./backOfficeTypes").BoDrawerRow;
+  boCashMoves: import("./backOfficeTypes").BoCashMoveRow;
+  boTempReadings: import("./backOfficeTypes").BoTempRow;
+  boApprovalRules: import("./backOfficeTypes").BoApprovalRuleRow;
+  boPeriods: import("./backOfficeTypes").BoPeriodRow;
 }
 export type CollectionName = keyof Collections;
 export type RowOf<C extends CollectionName> = Collections[C];
@@ -1422,6 +1430,13 @@ export const TABLE_NAMES: { [C in CollectionName]: string } = {
   voiceNotes: "voice_notes",
   voiceSessions: "voice_sessions",
   branchDocs: "branch_docs",
+  boDocs: "bo_docs",
+  boSettings: "bo_settings",
+  boDrawerSessions: "bo_drawer_sessions",
+  boCashMoves: "bo_cash_moves",
+  boTempReadings: "bo_temp_readings",
+  boApprovalRules: "bo_approval_rules",
+  boPeriods: "bo_periods",
 };
 export const COLLECTIONS = Object.keys(TABLE_NAMES) as CollectionName[];
 

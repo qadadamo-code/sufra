@@ -212,6 +212,13 @@ export function renderTemplate(t: PrintTemplate, d: TemplateData): RenderedLine[
       case "totals": for (const x of d.totals) out.push(...columns(x.label, x.value, w).map((text) => ({ kind: "text" as const, text, bold: x.bold }))); break;
       case "qr": if (d.qr[b.field]) out.push({ kind: "qr", data: d.qr[b.field]! }); break;
       case "barcode": if (d.fields[b.field]) out.push({ kind: "barcode", data: d.fields[b.field] }); break;
+      case "header":
+        for (const [k, bold] of [["restaurant", true], ["branch", false], ["address", false], ["taxId", false]] as const) {
+          const v = k === "taxId" && d.fields.taxId ? `رقم التسجيل الضريبي ${d.fields.taxId}` : d.fields[k];
+          if (v) out.push({ kind: "text", text: pad(v, w, "center"), bold });
+        }
+        break;
+      case "footer": for (const line of b.text.replace(/\{(\w+)\}/g, (_, k) => d.fields[k] ?? "").split("\n")) if (line.trim()) out.push({ kind: "text", text: pad(line.trim(), w, "center") }); break;
     }
   };
   t.blocks.forEach(push);

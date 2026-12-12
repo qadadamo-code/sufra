@@ -6,13 +6,13 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { ArrowRight, BookOpenText, Mic } from "lucide-react";
-import type { Dialect, VoiceSettings } from "@/data/voiceTypes";
+import type { Dialect } from "@/data/voiceTypes";
 import { useT } from "@/i18n/i18n";
 import { Tabs } from "@/ui";
 import { GuestProvider, useGuest } from "@/modules/guest/ui/context";
 import { GuestToggles } from "@/modules/guest/ui/bits";
 import { useGuestSettings } from "@/modules/guest/waiter/SmartWaiter";
-import { DEFAULT_VOICE } from "../lib/settings";
+import { guestVoiceDefaults } from "../lib/settings";
 import { useA11y, useDevicePrefs } from "../ui/prefs";
 import { A11yPanel, AudibleMenu } from "./AudibleMenu";
 import { VoiceWaiter } from "./VoiceWaiter";
@@ -24,11 +24,6 @@ export default function VoiceGuestPage() {
       <VoiceGuestView />
     </GuestProvider>
   );
-}
-
-/** the restaurant's voice defaults as the public page sees them (owner settings stay private) */
-export function guestVoiceDefaults(currency: string): VoiceSettings {
-  return { ...DEFAULT_VOICE, dialect: currency === "SAR" ? "gulf" : "eg" };
 }
 
 function VoiceGuestView() {

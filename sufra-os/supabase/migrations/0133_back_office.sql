@@ -6,6 +6,9 @@
 --   bo_temp_readings    the storage temperature log per warehouse zone
 --   bo_approval_rules   the approvals engine thresholds (action, min amount, chain, expiry, optional branch)
 --   bo_periods          month close: open → soft_closed → locked; only the owner unlocks (trigger)
+--   bo_docs             every other back-office record, one row per document, `kind` says what `data` holds
+--                       (journals, budget, safe moves, deposits, petty cash, custody, stores, recipes, printers, routes,
+--                       print jobs, templates, the saved permission matrix, imports, backups) — see the section at the end
 -- New tables only: no existing row changes. RLS by restaurant_id (the org) and branch via public.in_branch.
 
 create table if not exists public.bo_settings (
@@ -201,3 +204,90 @@ begin
 end $$;
 revoke execute on function public.bo_submit_count(uuid, jsonb) from public, anon;
 grant execute on function public.bo_submit_count(uuid, jsonb) to authenticated;
+
+-- ─── the sync layer (src/data: LocalAdapter / SupabaseAdapter) ───
+-- Every collection row carries created_at / updated_at; the adapters write both.
+alter table public.bo_settings        add column if not exists created_at timestamptz not null default now();
+alter table public.bo_drawer_sessions add column if not exists created_at timestamptz not null default now();
+alter table public.bo_cash_moves      add column if not exists created_at timestamptz not null default now();
+alter table public.bo_cash_moves      add column if not exists updated_at timestamptz not null default now();
+alter table public.bo_temp_readings   add column if not exists created_at timestamptz not null default now();
+alter table public.bo_temp_readings   add column if not exists updated_at timestamptz not null default now();
+alter table public.bo_approval_rules  add column if not exists created_at timestamptz not null default now();
+alter table public.bo_approval_rules  add column if not exists updated_at timestamptz not null default now();
+alter table public.bo_periods         add column if not exists created_at timestamptz not null default now();
+alter table public.bo_periods         add column if not exists updated_at timestamptz not null default now();
+
+-- the documents
+create table if not exists public.bo_docs (
+  id            uuid primary key default gen_random_uuid(),
+  restaurant_id uuid not null references public.restaurants (id) on delete cascade,
+  branch_id     uuid references public.branches (id) on delete cascade,
+  kind          text not null check (kind in (
+                  'journal', 'budget', 'safe_move', 'deposit', 'petty', 'people', 'custody', 'account', 'supplier', 'import', 'backup',
+                  'branch', 'warehouse', 'item', 'recipe', 'batch', 'stock_move', 'po', 'transfer',
+                  'printer', 'route', 'print_job', 'template',
+                  'matrix')),
+  code          text not null default '',
+  status        text not null default 'active',
+  date          date,
+  amount        bigint not null default 0,
+  data          jsonb not null default '{}',
+  created_by    uuid,
+  created_at    timestamptz not null default now(),
+  updated_at    timestamptz not null default now()
+);
+create index if not exists bo_docs_kind on public.bo_docs (restaurant_id, kind, status);
+create index if not exists bo_docs_branch on public.bo_docs (restaurant_id, branch_id, kind);
+create unique index if not exists bo_docs_code on public.bo_docs (restaurant_id, kind, code) where code <> '';
+
+do $$ declare t text; begin
+  foreach t in array array['bo_docs', 'bo_settings', 'bo_drawer_sessions', 'bo_cash_moves', 'bo_temp_readings', 'bo_approval_rules', 'bo_periods'] loop
+    execute format('drop trigger if exists %I_updated on public.%I', t, t);
+    execute format('create trigger %I_updated before update on public.%I for each row execute function public.set_updated_at()', t, t);
+  end loop;
+end $$;
+
+alter table public.bo_docs enable row level security;
+revoke all on public.bo_docs from anon, authenticated;
+grant select, insert, update, delete on public.bo_docs to authenticated;
+
+-- who reads / writes which kind: the books, cash, custody and people are for management and the accountant; stores,
+-- recipes and printing are readable by every member of the branch; the saved permission matrix is the owner's.
+create or replace function public.bo_docs_can(rid uuid, bid uuid, k text, w boolean) returns boolean
+language sql stable set search_path = '' as $$
+  select (bid is null or public.in_branch(rid, bid)) and case
+    when k = 'matrix' then case when w then public.has_role(rid, '{owner}') else public.has_role(rid, '{owner,admin}') end
+    when k in ('branch', 'warehouse', 'item', 'recipe', 'batch', 'stock_move', 'po', 'transfer') then
+      case when w then public.has_role(rid, '{owner,admin,manager,accountant,chef}') else public.is_member(rid) end
+    when k in ('printer', 'route', 'print_job', 'template') then
+      case when w then public.has_role(rid, '{owner,admin,manager}') else public.is_member(rid) end
+    else public.has_role(rid, '{owner,admin,manager,accountant}')
+  end;
+$$;
+revoke execute on function public.bo_docs_can(uuid, uuid, text, boolean) from public, anon;
+grant execute on function public.bo_docs_can(uuid, uuid, text, boolean) to authenticated;
+
+drop policy if exists bo_docs_read on public.bo_docs;
+drop policy if exists bo_docs_add on public.bo_docs;
+drop policy if exists bo_docs_edit on public.bo_docs;
+drop policy if exists bo_docs_drop on public.bo_docs;
+create policy bo_docs_read on public.bo_docs for select to authenticated using (public.bo_docs_can(restaurant_id, branch_id, kind, false));
+create policy bo_docs_add on public.bo_docs for insert to authenticated with check (public.bo_docs_can(restaurant_id, branch_id, kind, true));
+create policy bo_docs_edit on public.bo_docs for update to authenticated
+  using (public.bo_docs_can(restaurant_id, branch_id, kind, true)) with check (public.bo_docs_can(restaurant_id, branch_id, kind, true));
+create policy bo_docs_drop on public.bo_docs for delete to authenticated using (public.bo_docs_can(restaurant_id, branch_id, kind, true));
+
+-- live updates on every device (the adapters subscribe per table, filtered by restaurant_id)
+do $$ declare t text; begin
+  foreach t in array array['bo_docs', 'bo_settings', 'bo_drawer_sessions', 'bo_cash_moves', 'bo_temp_readings', 'bo_approval_rules', 'bo_periods'] loop
+    execute format('alter table public.%I replica identity full', t);
+    begin
+      execute format('alter publication supabase_realtime add table public.%I', t);
+    exception when duplicate_object then null; when undefined_object then null;
+    end;
+  end loop;
+end $$;
+
+-- keep the new tables in the history journal (السجل والاسترجاع)
+select public.track_changes();

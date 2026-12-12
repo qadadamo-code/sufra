@@ -82,7 +82,7 @@ export default function StaffTab() {
   return (
     <div className="grid gap-5">
       <div className="flex flex-wrap items-center gap-3">
-        <Segmented label="العرض" value={view} onChange={setView} options={[{ value: "people", label: "الموظفين" }, { value: "loans", label: "الإعارة والنقل", badge: state.loans.filter((l) => l.status === "requested").length || undefined }, { value: "headcount", label: "العدد المطلوب" }, { value: "roster", label: "تعارض الجداول", badge: issues.length || undefined }]} />
+        <Segmented label="العرض" value={view} onChange={setView} options={[{ value: "people", label: "الموظفين" }, { value: "loans", label: "الإعارة والنقل", badge: state.loans.filter((l) => l.status === "requested").length || undefined }, { value: "headcount", label: "العدد المطلوب", badge: (s.staff.headcountAlerts && hc.filter((h) => h.status === "critical" || h.status === "under").length) || undefined }, { value: "roster", label: "تعارض الجداول", badge: issues.length || undefined }]} />
         <Select size="sm" aria-label="الفرع" value={branchId} onChange={(e) => setBranchId(e.target.value)} options={[{ value: "", label: "كل الفروع" }, ...branches.map((b) => ({ value: b.id, label: name(b.id) }))]} />
       </div>
 

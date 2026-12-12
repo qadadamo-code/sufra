@@ -20,6 +20,7 @@ import { SEARCH_SETTINGS as SS } from "@/lib/searchConfig";
 import type { Route } from "@/lib/router";
 import { useAccount, useHome } from "@/lib/store";
 import { cn } from "@/lib/utils";
+import { SponsoredRow } from "@/components/sufra/Sponsored";
 
 type Sort = "distance" | "visits" | "foryou" | "google" | "rating" | "price-asc" | "price-desc";
 type ViewMode = "grid" | "list" | "map";
@@ -176,18 +177,38 @@ export default function Explore({ route }: { route: Route }) {
     return true;
   };
 
+  const intent = useMemo(() => parseIntent(f.q), [f.q]);
+  /** the filter set the guest's words mean ("كافيه فيه واي فاي" → cafés + wifi, leftover text stays as text) */
+  const intentF = (x: F): F => ({
+    ...x,
+    q: intent.rest,
+    type: intent.type ?? x.type,
+    open: intent.open || x.open,
+    maxKm: intent.near ? x.maxKm || SS.nearKm : x.maxKm,
+    prices: intent.cheap ? [...SS.cheapLevels] : x.prices,
+    veg: intent.veg || x.veg,
+    delivery: intent.delivery || x.delivery,
+    reservations: intent.reservations || x.reservations,
+    amenities: [...new Set([...x.amenities, ...intent.amenities])],
+  });
+
   const results = useMemo(() => {
     const qs = new Map<string, number>();
     const day = now.getDay();
     const favCuisines = acc ? ([...acc.favourites, ...acc.orders.map((o) => o.rid)].map((id) => restaurants.find((r) => r.id === id)?.cuisine).filter(Boolean) as string[]) : [];
     const ctx = { home, likedMoods: acc?.profile.moods ?? [], favCuisines, favourites: acc?.favourites ?? [], affinity };
-    const list = places
-      .map((r) => ({ r, km: haversineKm(home, r) }))
-      .filter(({ r, km }) => {
-        if (!passes(r, km, f, day)) return false;
-        if (f.q.trim()) qs.set(r.id, matchScore(r, f.q));
-        return true;
-      });
+    const run = (ff: F) =>
+      places
+        .map((r) => ({ r, km: haversineKm(home, r) }))
+        .filter(({ r, km }) => {
+          if (!passes(r, km, ff, day)) return false;
+          if (ff.q.trim()) qs.set(r.id, matchScore(r, ff.q));
+          return true;
+        });
+    let list = run(f);
+    // the literal words matched nothing but we understood them: show what they mean instead of a dead end
+    const fallback = !list.length && intent.chips.length > 0;
+    if (fallback) list = run(intentF(f));
     const cmp: Record<Sort, (a: { r: Restaurant; km: number }, b: { r: Restaurant; km: number }) => number> = {
       // with a text query, relevance first, then distance
       distance: (a, b) => (qs.size ? (qs.get(b.r.id) ?? 0) - (qs.get(a.r.id) ?? 0) || a.km - b.km : a.km - b.km),
@@ -198,24 +219,11 @@ export default function Explore({ route }: { route: Route }) {
       "price-asc": (a, b) => a.r.avg - b.r.avg,
       "price-desc": (a, b) => b.r.avg - a.r.avg,
     };
-    return list.sort(cmp[sort]).map((x) => x.r);
+    return Object.assign(list.sort(cmp[sort]).map((x) => x.r), { viaIntent: fallback });
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [f, sort, now, home, acc, affinity, city]);
+  }, [f, sort, now, home, acc, affinity, city, intent]);
 
-  const intent = useMemo(() => parseIntent(f.q), [f.q]);
-  const applyIntent = () =>
-    setF((x) => ({
-      ...x,
-      q: intent.rest,
-      type: intent.type ?? x.type,
-      open: intent.open || x.open,
-      maxKm: intent.near ? x.maxKm || SS.nearKm : x.maxKm,
-      prices: intent.cheap ? [...SS.cheapLevels] : x.prices,
-      veg: intent.veg || x.veg,
-      delivery: intent.delivery || x.delivery,
-      reservations: intent.reservations || x.reservations,
-      amenities: [...new Set([...x.amenities, ...intent.amenities])],
-    }));
+  const applyIntent = () => setF(intentF);
   const intentLabel: Record<string, string> = {
     cafe: L("كافيهات", "Cafés"), restaurant: L("مطاعم", "Restaurants"), hotel: L("فنادق", "Hotels"), open: L("مفتوح دلوقتي", "Open now"), near: L("قريب", "Nearby"),
     cheap: L("رخيص", "Budget"), veg: L("نباتي", "Veggie"), delivery: L("بيوصّل", "Delivers"), reservations: L("بيقبل حجز", "Reservations"),
@@ -454,6 +462,11 @@ export default function Explore({ route }: { route: Route }) {
             </span>
           ))}
           {intent.rest ? <span className="text-muted-foreground">+ «{intent.rest}»</span> : null}
+          {results.viaIntent ? (
+            <span className="basis-full text-[12.5px] text-muted-foreground sm:basis-auto">
+              {L("الكلام نفسه مش لاقي حاجة، فعرضنا اللي فهمناه.", "No exact text match, so we're showing what we understood.")}
+            </span>
+          ) : null}
           <button type="button" onClick={applyIntent} className="sf-btn sf-btn-primary ms-auto h-8 px-3 text-[13px]">
             {L("طبّق كفلاتر", "Apply as filters")}
           </button>
@@ -545,6 +558,7 @@ export default function Explore({ route }: { route: Route }) {
               </div>
             </div>
           ) : null}
+          {results.length && view !== "map" ? <SponsoredRow city={city} now={now} area={f.areas[0] ?? null} cuisine={f.cuisine || null} exclude={results.slice(0, 3).map((r) => r.slug)} layout={view === "list" ? "list" : "grid"} /> : null}
           {!results.length ? (
             <div className="grid place-items-center rounded-3xl border border-dashed p-12 text-center">
               <p className="font-display text-2xl font-semibold">{L("مفيش أماكن بالفلاتر دي", "No places match these filters")}</p>

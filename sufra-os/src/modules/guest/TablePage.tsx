@@ -25,6 +25,7 @@ import { useTableCalls } from "./ui/useTableCalls";
 import { useLiveFetch } from "./ui/useLiveFetch";
 import { usePayment } from "./ui/usePayment";
 import { SmartWaiter, useGuestSettings } from "./waiter/SmartWaiter";
+import { VoiceChatLink } from "@/modules/voice/guest/GuestSpeak"; // Voice & Conversations: mic → voice waiter
 import { GroupBar, GroupSheet, JoinGroupDialog, useGroupCart } from "./ui/GroupCart";
 import { ReorderStrip } from "./ui/Reorder";
 import { favKey, recordOrder, type FavEntry } from "./favourites";
@@ -235,6 +236,7 @@ function TableView() {
       <SmartWaiter
         mode="table"
         settings={guestSettings}
+        speakSlot={<VoiceChatLink />}
         offset={dockH + (n ? 72 : 0)}
         onService={async (a: ServiceAction) => {
           const r = await calls.send(a === "call_waiter" ? "waiter" : a === "request_bill" ? "bill" : a, L("من الجرسون الذكي", "via the smart waiter"));

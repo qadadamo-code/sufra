@@ -31,13 +31,14 @@ export default function RulesTab() {
   const s = state.settings.rules;
   const mayEdit = area.edit && perm("branches.rules") && (scope === "branch" ? s.allowBranchOverrides : perm("branches.lock"));
   const mayLock = perm("branches.lock") && scope !== "branch";
-  const future = state.layers.filter((l) => l.data.effectiveFrom && l.data.effectiveFrom > today);
+  const future = s.effectiveDating ? state.layers.filter((l) => l.data.effectiveFrom && l.data.effectiveFrom > today) : [];
 
   const save = async (next: RuleLayer, what: string) => {
     await putDoc(db, { kind: "rules", code: `rules:${next.scope}:${next.scopeId}:now`, name: next.note || next.scope, branchId: next.scope === "branch" ? next.scopeId : null, data: next }, layerRow?.id, what);
     toast({ title: s.overrideNeedsApproval && scope === "branch" ? "اتحفظت، ومستنية موافقة الإدارة" : "اتحفظت القاعدة", tone: "success" });
   };
   const setValue = async (key: RuleKey, v: RuleValue | undefined) => {
+    if (key === "price.adjustBp" && scope !== "org" && typeof v === "number" && Math.abs(v) > s.priceAdjustMaxBp) return toast({ title: `أقصى تعديل أسعار للفرع ${pct(s.priceAdjustMaxBp)}`, tone: "warn" });
     const r = setOverride(layer, key, v, above);
     if (!r.ok) return toast({ title: loc(r.reason), tone: "warn" });
     await save(r.layer, v === undefined ? "branches.rules.clear" : "branches.rules.set");
@@ -61,7 +62,7 @@ export default function RulesTab() {
         <Segmented label="العرض" value={view} onChange={setView} options={[{ value: "edit", label: "القواعد" }, { value: "compare", label: "مقارنة الفروع" }]} />
         {view === "edit" ? (
           <>
-            <Segmented label="المستوى" value={scope} onChange={setScope} options={[{ value: "org", label: "الشركة" }, { value: "brand", label: "البراند", disabled: !state.brands.length }, { value: "branch", label: "الفرع" }]} />
+            <Segmented label="المستوى" value={scope} onChange={setScope} options={[{ value: "org", label: "الشركة" }, { value: "brand", label: "البراند", disabled: !state.brands.length || !state.settings.org.multiBrand }, { value: "branch", label: "الفرع" }]} />
             {scope === "brand" ? <Select size="sm" aria-label="البراند" value={brandId} onChange={(e) => setBrandId(e.target.value)} options={state.brands.map((b) => ({ value: b.data.id, label: loc(b.data.name) }))} /> : null}
             {scope === "branch" ? <Select size="sm" aria-label="الفرع" value={branchId} onChange={(e) => setBranchId(e.target.value)} options={outlets.map((b) => ({ value: b.id, label: loc(b.name) }))} /> : null}
           </>

@@ -421,6 +421,10 @@ per headline), `lg_points_txns`, `lg_member_tiers`, `lg_cards`, `lg_stamp_states
 `lg_network_members`, `lg_settlements`. Read: members of the restaurant; write: owner/admin/manager (cashier inserts
 points txns); ad campaigns: restaurant may not set `status` to approved/live (trigger) — only `is_platform_admin()`.
 Security-definer function `lg_member_balance(rid, customer)` with `set search_path = ''`, EXECUTE revoked from anon.
+Points and gift ledgers are append-only (no update/delete policy). One earn per check/wallet/rule (unique index).
+`lg_public_sponsored(placement)` (definer, empty search_path) is the only anon entry point: live + in-date ads, slug,
+creative and targeting only — no budgets, no PII — for the marketplace once it reads from the DB.
+Test: `supabase/tests/loyalty_growth_run.sh` (+ `loyalty_growth_test.sql`).
 
 ## 9. Owner setup needed
 

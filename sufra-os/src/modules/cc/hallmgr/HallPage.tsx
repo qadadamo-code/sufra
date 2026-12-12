@@ -363,7 +363,9 @@ function Waitlist({ tables, branchId, canEdit, onSeat }: { tables: HallTable[]; 
               const waited = Math.floor((now - Date.parse(e.joinedAt)) / 60000);
               const late = isNoShow(e, s, now);
               const msg = loc(readyMessage(e, name(branchId), s.hall.waitlistHoldMin));
-              const opts = seating === r.id ? seatSuggestions(e.party, e.prefs, tables, s) : [];
+              // auto-seat: the best table is offered for every waiting party without asking
+              const auto = s.hall.autoSeat && e.status !== "seated" && seating !== r.id;
+              const opts = seating === r.id || auto ? seatSuggestions(e.party, e.prefs, tables, s, { limit: auto ? 1 : 5 }) : [];
               return (
                 <li key={r.id} className={`rounded-xl border p-3 ${late ? "border-danger" : "border-line"}`}>
                   <div className="flex flex-wrap items-center gap-2">
@@ -397,7 +399,7 @@ function Waitlist({ tables, branchId, canEdit, onSeat }: { tables: HallTable[]; 
                         </li>
                       ))}
                     </ul>
-                  ) : seating === r.id ? <p className="mt-2 text-[13px] text-muted">مفيش ترابيزة فاضية تناسبهم دلوقتي</p> : null}
+                  ) : seating === r.id || auto ? <p className="mt-2 text-[13px] text-muted">مفيش ترابيزة فاضية تناسبهم دلوقتي</p> : null}
                 </li>
               );
             })}

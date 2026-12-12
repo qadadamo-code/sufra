@@ -84,7 +84,7 @@ export default function OrgTab() {
           </ul>
         </Panel>
       ))}
-      {canEdit ? (
+      {canEdit && state.settings.org.multiBrand ? (
         <div>
           <Button variant="secondary" icon={<Plus />} onClick={() => setBrandOpen({ id: `brand-${Date.now().toString(36)}`, name: { ar: "", en: "" }, color: "#9a3412", logo: null, cuisine: "", active: true })}>براند جديد</Button>
         </div>

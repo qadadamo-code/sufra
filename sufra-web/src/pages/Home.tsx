@@ -25,6 +25,7 @@ import { personalScore, type Answer } from "@/lib/recommend";
 import { navigate } from "@/lib/router";
 import { setGuestArea, useAccount, useHome, useStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
+import { SponsoredBanner, SponsoredRail } from "@/components/sufra/Sponsored";
 
 function Rail({ title, kicker, items, now, more, empty, note }: { title: string; kicker?: string; items: Restaurant[]; now: Date; more?: string; empty?: string; note?: (r: Restaurant) => string | null }) {
   const { L, dir } = useLang();
@@ -362,6 +363,7 @@ export default function Home() {
 
       <Rail kicker={L(`للإقامة في ${cityInfo.ar}`, `Stay in ${cityInfo.en}`)} title={L("فنادق", "Hotels")} items={cityHotels} now={now} more="#/explore?type=hotel" empty={L("لسه مفيش فنادق هنا.", "No hotels here yet.")} />
       <Rail kicker={L("الناس رايحة فين", "Where people go")} title={L("الأكثر زيارة", "Most visited")} items={visited} now={now} more="#/explore?sort=visits" />
+      <SponsoredBanner city={city} now={now} />
       {google.length ? <Rail kicker="Google" title={L("الأعلى تقييمًا على جوجل", "Top rated on Google")} items={google} now={now} more="#/explore?sort=google" /> : null}
       <Rail kicker={L("رأي مستخدمين سُفرة", "Sufra diners say")} title={L("الأعلى تقييمًا على سُفرة", "Top rated on Sufra")} items={sufra} now={now} more="#/explore?sort=rating" />
       {acc && !suggestReady ? (
@@ -460,6 +462,7 @@ export default function Home() {
       </section>
 
       <Rail kicker={L("لسه فاتحين", "Just opened")} title={L("جديد في سُفرة", "New on Sufra")} items={fresh} now={now} more="#/explore?new=1" />
+      <SponsoredRail city={city} now={now} />
 
       {/* editor's picks */}
       <section className="mt-20 sm:mt-28" aria-labelledby="picks-title">

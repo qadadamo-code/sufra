@@ -6,7 +6,8 @@ describe("permissions matrix", () => {
   it("owner can do everything in the restaurant; every role has at least one permission", () => {
     expect(permissionsOf("owner")).toEqual(PERMISSIONS.filter((p) => p !== "platform.admin"));
     // Sufra platform staff: the platform console only, nothing inside a restaurant
-    expect(permissionsOf("platform_admin")).toEqual(["platform.admin"]);
+    // …plus logistics oversight (carriers/shipments/disputes span every restaurant)
+    expect(permissionsOf("platform_admin")).toEqual(["platform.admin", "logistics.view"]);
     expect(can("manager", "ads.buy")).toBe(false);
     expect(can("owner", "ads.buy")).toBe(true);
     for (const r of ROLES) expect(MATRIX[r].size).toBeGreaterThan(0);

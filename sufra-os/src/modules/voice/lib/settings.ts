@@ -151,3 +151,8 @@ export const dialectFor = (v: VoiceSettings, branchId: string | null | undefined
 
 /** Suggest a dialect from the restaurant's country. */
 export const suggestDialect = (country: string | null | undefined): Dialect => (country === "SA" || country === "AE" || country === "KW" || country === "QA" ? "gulf" : country === "JO" || country === "LB" || country === "SY" || country === "PS" ? "lev" : "eg");
+
+/** the restaurant's voice defaults as a public guest page sees them (owner settings stay private): Gulf for riyal menus */
+export function guestVoiceDefaults(currency: string): VoiceSettings {
+  return { ...DEFAULT_VOICE, dialect: currency === "SAR" ? "gulf" : "eg" };
+}

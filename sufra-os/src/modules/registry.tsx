@@ -51,6 +51,7 @@ export const SUFRA_CLASSIC_MODULES = [
   "onboarding", // تجهيز المطعم بقالب حسب النوع والحجم (pos-menu team)
   "market", "supplier", // السوق: B2B supplier marketplace (restaurant side) + the supplier workspace /supplier/*
   "loyalty", "ads-admin", // الولاء والنمو /growth/* + مراجعة إعلانات سُفرة /sufra-ads/* (loyalty-growth team)
+  "voice", // المنيو المسموع، الجرسون الصوتي، إملاء الطلبات وتنبيهات المطبخ /voice/* (voice-conversations team)
 ] as const;
 const CC_LEFT_OUT = new Set(["cc-floor"]);
 const inVersion = (file: string, id: string) =>
