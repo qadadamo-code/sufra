@@ -1,13 +1,9 @@
 /**
  * Wires السوق to the Partners & Trust team's stable API (src/modules/partners/api.ts) through the market's partner
  * hooks (./hooks.ts). Imported for its side effect by the market and supplier screens (lazy chunks), so tests and the
- * shell keep the open defaults. Partners internals are never touched — only api.ts.
+ * shell keep the open defaults. Partners internals are never touched — only api.ts (source-keyed: market_order).
  */
-import * as partnersApi from "@/modules/partners/api";
-import { creditLimitFor, getStanding, holdEscrowFor, onStandingChange, releaseEscrow, tierLabel, txnFor, type PartnerRef, type SourceRef } from "@/modules/partners/api";
-// TEMPORARY: api.ts has no dispute opener yet (requested from Partners: `openDisputeFor(src, …)`); until it lands the
-// bridge calls the Partners service directly. It is picked up automatically once api.ts exports `openDisputeFor`.
-import { openDispute as openDisputeSvc } from "@/modules/partners/service";
+import { creditLimitFor, getStanding, holdEscrowFor, onStandingChange, openDisputeFor, releaseEscrow, tierLabel, type PartnerRef, type SourceRef } from "@/modules/partners/api";
 import type { DisputeKind, MarketDispute, MarketOrder } from "@/data/marketTypes";
 import type { DisputeReason } from "@/data/partnerTypes";
 import type { Units } from "@/lib/money";
@@ -20,27 +16,16 @@ const buyerOf = (o: Pick<MarketOrder, "restaurantId">): PartnerRef => ({ kind: "
 const sellerOf = (o: Pick<MarketOrder, "supplierId">): PartnerRef => ({ kind: "supplier", refId: o.supplierId });
 export const DISPUTE_REASON: Record<DisputeKind, DisputeReason> = { missing: "missing", wrong_qty: "short_qty", quality: "quality", damaged: "damaged", price: "price" };
 
-type OpenDisputeFor = (src: SourceRef, x: { openedBy: PartnerRef; against: PartnerRef; reason: DisputeReason; claimed: Units; description: string; by: string }) => unknown;
-
-/** a market dispute → a Partners dispute on the order's trust transaction (freezes the claimed part of the escrow) */
+/**
+ * a market dispute → a Partners dispute on the order's trust transaction (`openDisputeFor`, freezes the claimed part of
+ * the escrow). Idempotent on Partners' side: a short GRN already opened one → that one. false when Partners has no
+ * transaction for the order (not paid through Sufra) or refuses it by its own rules; the market dispute stands anyway.
+ */
 export function openPartnersDispute(d: MarketDispute, order: MarketOrder): boolean {
-  const src = marketSource(order.id);
   const x = { openedBy: buyerOf(order), against: sellerOf(order), reason: DISPUTE_REASON[d.kind] ?? "other", claimed: d.lines.reduce((a, l) => a + l.amount, 0), description: `نزاع السوق (${d.kind})${d.note.trim() ? `: ${d.note.trim()}` : ""}`, by: d.events[0]?.by ?? "restaurant" };
   try {
-    const viaApi = (partnersApi as unknown as { openDisputeFor?: OpenDisputeFor }).openDisputeFor;
-    if (typeof viaApi === "function") {
-      viaApi(src, x);
-      return true;
-    }
-    const t = txnFor(src);
-    // no trust transaction (not paid through Sufra), or not received yet: nothing to dispute in Partners
-    if (!t || !["delivered", "received", "disputed"].includes(t.status)) return false;
-    // a short GRN already opened one in Partners (escrow release with shortAmount): the market dispute rides on it
-    if (t.status === "disputed") return true;
-    openDisputeSvc({ txnId: t.id, openedBy: x.openedBy, against: x.against, reason: x.reason, claimed: x.claimed, description: x.description }, x.by);
-    return true;
+    return !!openDisputeFor(marketSource(order.id), x);
   } catch (e) {
-    // Partners' own rules (dispute window, duplicate) refuse it: the market dispute still stands on its own
     console.warn("[market] Partners dispute not opened:", e instanceof Error ? e.message : e);
     return false;
   }

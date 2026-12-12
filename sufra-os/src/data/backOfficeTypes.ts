@@ -45,10 +45,27 @@ export interface Journal {
 export interface SaleDoc {
   id: string; orgId: string; branchId: string; date: string;
   net: Pt; discount: Pt; service: Pt; vat: Pt; tableTax?: Pt; deliveryFee?: Pt;
-  payments: { method: "cash" | "card" | "wallet" | "instapay" | "aggregator" | "house"; amount: Pt }[];
+  payments: SaleTender[];
   /** theoretical cost of what was sold (recipe roll-up) */
   cogs: Pt;
   channel: "dine_in" | "takeaway" | "delivery" | "aggregator";
+}
+/**
+ * One tender on a sale. `amount` is what it settles of the bill. Cash may carry `rounding` (POS payments.rounding:
+ * + the guest paid more than due, − less; the drawer holds amount + rounding) and a foreign currency (payments.currency,
+ * fx_amount, fx_rate): `tendered` is the EGP value recorded at the till (fx_amount × fx_rate cut to piastres); the change
+ * above `amount` was given back in EGP from the drawer.
+ */
+export interface SaleTender {
+  /** the POS payment id: a tender is posted once however often it is fed in */
+  id?: string;
+  method: "cash" | "card" | "wallet" | "instapay" | "aggregator" | "house";
+  amount: Pt;
+  rounding?: Pt;
+  currency?: string | null;
+  fxAmount?: number | null;
+  fxRate?: number | null;
+  tendered?: Pt | null;
 }
 export interface PurchaseDoc { id: string; orgId: string; branchId: string; date: string; supplierId: string; net: Pt; vat: Pt; paid: Pt; paidFrom?: "cash" | "bank"; category: "food" | "beverage" | "packaging" | "cleaning" }
 export interface PayrollDoc { id: string; orgId: string; branchId: string; month: string; gross: Pt; employeeInsurance: Pt; employerInsurance: Pt; incomeTax: Pt; advancesRecovered: Pt }

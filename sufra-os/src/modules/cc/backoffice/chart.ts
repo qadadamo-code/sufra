@@ -14,7 +14,7 @@ function rows(cls: AccountClass, parent: string, list: Row[]): BoAccount[] {
 }
 
 export const ACC = {
-  cashDrawers: "1101", safe: "1102", petty: "1103", cashInTransit: "1104", bank: "1110",
+  cashDrawers: "1101", safe: "1102", petty: "1103", cashInTransit: "1104", fxCash: "1105", bank: "1110",
   cardClearing: "1120", walletClearing: "1121", aggregatorReceivable: "1122", houseReceivable: "1130",
   invFood: "1140", invBeverage: "1141", invPackaging: "1142", vatInput: "1150", staffAdvances: "1160", staffCustody: "1161", prepaid: "1170",
   equipment: "1210", furniture: "1220", leasehold: "1230", accumDep: "1290",
@@ -35,6 +35,7 @@ export const EGYPT_RESTAURANT_COA: BoAccount[] = [
     ["1102", "الخزينة الرئيسية", "Main safe", { cf: "cash" }],
     ["1103", "صندوق النثرية", "Petty cash", { cf: "cash" }],
     ["1104", "نقدية في الطريق للبنك", "Cash in transit", { cf: "cash" }],
+    ["1105", "نقدية بعملات أجنبية", "Foreign-currency cash", { cf: "cash" }],
     ["1110", "البنوك", "Banks", { cf: "cash" }],
     ["1120", "تسويات الفيزا", "Card clearing", { cf: "operating" }],
     ["1121", "تسويات المحافظ وإنستاباي", "Wallet / InstaPay clearing", { cf: "operating" }],

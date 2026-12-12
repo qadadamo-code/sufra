@@ -1,5 +1,5 @@
 /** The supplier workspace shell: its own header, role-aware navigation and the dashboard (performance, capacity, promotions). */
-import { lazy, Suspense, useMemo, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { Navigate, NavLink, Route, Routes } from "react-router-dom";
 import { BadgeCheck, CalendarDays, ClipboardList, FileQuestion, Gauge, Languages, LogOut, Moon, Package, ShieldAlert, Star, Sun, Tags, Truck, Wallet } from "lucide-react";
 import { useLive, useRepo } from "@/data/hooks";
@@ -15,6 +15,7 @@ import { saveSupplierProfile, supplierCan, type SupplierActor } from "@/modules/
 import { TierBadge, errText, useMoney } from "@/modules/market/ui/shared";
 import type { MarketSupplier } from "@/data/marketTypes";
 import { supplierSignOut, useSupplierRealtime, useSupplierSession } from "./session";
+import { installLogisticsBridge } from "@/modules/market/logisticsBridge";
 
 const Inbox = lazy(() => import("./pages/Inbox"));
 const Board = lazy(() => import("./pages/Board"));
@@ -29,6 +30,9 @@ export default function SupplierApp() {
   const orders = useLive("marketOrders", { where: { supplierId: s.supplier?.id ?? "-" } }, { unscoped: true, enabled: s.status === "in" }).data;
   const myBids = useLive("marketBids", { where: { supplierId: s.supplier?.id ?? "-" } }, { unscoped: true, enabled: s.status === "in" }).data;
   useSupplierRealtime(s.status === "in" ? s.supplier?.id : null);
+  const repo = useRepo();
+  // «لوجستيات سُفرة»: dispatching with a Sufra carrier creates the Logistics shipment for the order
+  useEffect(() => installLogisticsBridge(repo), [repo]);
   if (s.status === "loading") return <div className="grid min-h-dvh place-items-center"><Spinner /></div>;
   if (s.status === "out" || !s.supplier || !s.actor) return <Navigate to="/supplier/login" replace />;
   const sup = s.supplier, actor = s.actor;

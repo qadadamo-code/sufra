@@ -8,6 +8,7 @@
  *   holdEscrow / confirmReceipt / escrowFor                      → Market's MarketOrder.escrow (order id, as before)
  *   holdEscrowFor / releaseEscrow / escrowFor({ sourceType, sourceId }) → escrow by any source: Market order, Logistics
  *                                                                  shipment or delivery (escrowFor/confirmReceipt take it too)
+ *   openDisputeFor(src, { openedBy, against, reason, claimed, description, by }) → a dispute on that source's transaction
  *   requestSuspension(partner, reason, evidence) / reinstate(partner, reason) → through the warning / appeal policy, audited
  *   probationCaps(kind) / checkProbationCaps(ref, { orderValue, openOrders }) → caps while on probation (also standing.limits)
  *   confirmReceipt(src, { method: "grn", grnRef, by })            → Market's Goods Received Note as the receipt proof
@@ -19,7 +20,7 @@
  * Shape is versioned (`version: 1`); fields are only ever added.
  */
 import type { PartnerStanding as LogisticsPartnerStanding, TermsData } from "@/data/logisticsTypes";
-import type { Escrow, Partner, PartnerKind, PartnerRef, PartnerStandingV1, PartnersState, ProbationCaps, RestaurantLevel, SuspensionEvidence, TrustReceipt, TrustTxn } from "@/data/partnerTypes";
+import type { Escrow, Partner, PartnerKind, PartnerRef, PartnerStandingV1, PartnersState, ProbationCaps, RestaurantLevel, DisputeReason, TrustDispute, SuspensionEvidence, TrustReceipt, TrustTxn } from "@/data/partnerTypes";
 import type { Localized } from "@/data/types";
 import { decideAppeal as decideAppealRule, issueWarning, liftSuspension } from "./tiers";
 import type { Units } from "@/lib/money";
@@ -28,8 +29,8 @@ import { getState, now, subscribe, commit } from "./store";
 import { STATUS_LABEL, TIER_LABEL, isRestaurantLevel } from "./policy";
 import { creditLimit } from "./credit";
 import { summarize } from "./ratings";
-import { logisticsLatePenalty, post, sameRef } from "./disputes";
-import { confirmReceipt as confirmReceiptSvc, markDelivered, recordTransaction } from "./service";
+import { isOpen, logisticsLatePenalty, post, sameRef } from "./disputes";
+import { confirmReceipt as confirmReceiptSvc, markDelivered, openDispute as openDisputeSvc, recordTransaction } from "./service";
 import { ESCROW_LABEL, remaining } from "./escrow";
 
 export type { PartnerKind, PartnerRef, PartnerStandingV1, ProbationCaps } from "@/data/partnerTypes";
@@ -225,6 +226,20 @@ export function confirmReceipt(orderId: string | SourceRef, r: ReceiptInput, kin
   if (getState().txns.find((x) => x.id === t.id)?.receipt) return escrowFor(src); // already confirmed (idempotent)
   confirmReceiptSvc(t.id, { method: r.method, by: r.by, shortAmount: r.shortAmount ?? 0, geo: r.geo ?? null, photo: r.photo ?? null, ...(grnRef ? { grnRef } : {}) });
   return escrowFor(src);
+}
+
+/**
+ * A dispute from another module (Market's GRN dispute, a Logistics claim) on the trust transaction of `src`; freezes
+ * the claimed part of the escrow when the buyer opens it. null when there is no trust transaction or nothing was
+ * delivered yet. Idempotent: when the transaction already has an open dispute (e.g. a short GRN opened one) that one is
+ * returned. Partners' rules (window, amount, description) throw like the service does.
+ */
+export function openDisputeFor(src: SourceRef, x: { openedBy: PartnerRef; against: PartnerRef; reason: DisputeReason; claimed: Units; description: string; by: string }): TrustDispute | null {
+  const t = txnOf(src);
+  if (!t || !["delivered", "received", "disputed"].includes(t.status)) return null;
+  const open = getState().disputes.find((d) => d.txnId === t.id && isOpen(d));
+  if (open) return open;
+  return openDisputeSvc({ txnId: t.id, openedBy: x.openedBy, against: x.against, reason: x.reason, claimed: x.claimed, description: x.description }, x.by);
 }
 
 /* ───────── suspension requests from other modules (Logistics, Market) ───────── */

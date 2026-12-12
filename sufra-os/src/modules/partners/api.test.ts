@@ -133,3 +133,21 @@ describe("Market additions: probation caps and GRN receipts", () => {
     expect(api.txnFor({ sourceType: "market_order", sourceId: "MO-OTP" })!.receipt?.grnRef).toBeUndefined();
   });
 });
+
+describe("openDisputeFor (Market's dispute on its order)", () => {
+  it("opens one dispute on the source's transaction, freezes the claim, and is idempotent", () => {
+    const buyer = getState().partners.find((p) => p.kind === "restaurant" && p.status === "active")!;
+    const sup = getState().partners.find((p) => p.kind === "supplier" && p.status === "active")!;
+    const src = { sourceType: "market_order" as const, sourceId: "MO-DSP" };
+    const x = { openedBy: buyer.ref, against: sup.ref, reason: "quality" as const, claimed: major(50), description: "الطماطم بايظة في نص الكرتونة", by: "market" };
+    expect(api.openDisputeFor({ sourceType: "market_order", sourceId: "none" }, x)).toBeNull();
+    const h = api.holdEscrow({ orderId: "MO-DSP", restaurantId: buyer.ref.refId, supplierId: sup.ref.refId, amount: major(300), funded: true });
+    expect(api.openDisputeFor(src, x)).toBeNull(); // nothing delivered yet
+    api.confirmReceipt("MO-DSP", { method: "otp", by: "market" });
+    const d = api.openDisputeFor(src, x)!;
+    expect(d.txnId).toBe(h.txn.id);
+    expect(api.openDisputeFor(src, x)!.id).toBe(d.id);
+    expect(getState().disputes.filter((y) => y.txnId === h.txn.id)).toHaveLength(1);
+    expect(api.txnFor(src)!.status).toBe("disputed");
+  });
+});

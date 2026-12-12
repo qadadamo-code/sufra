@@ -12,6 +12,8 @@ import { splitCart } from "./lib/cart";
 import { marketOrderDeliveryRequest, registerMarketDeliveryProvider, registerMarketPartnerHooks, setMarketOrderDeliveryStatus } from "./hooks";
 import { OPEN_TRUST } from "./lib/trust";
 import { readState } from "@/modules/cc/branches/api";
+import { createShipmentFromSource } from "@/modules/logistics/ops";
+import { installLogisticsBridge, shipmentInput } from "./logisticsBridge";
 
 const boss = { id: null, name: "المدير", canApprove: true };
 const T0 = "2026-11-10T00:00:00.000Z";
@@ -131,10 +133,15 @@ describe("market operations wired into stores & finance", async () => {
     expect(o.status).toBe("preparing");
     const req = marketOrderDeliveryRequest(o, sup);
     expect(req).toMatchObject({ source: "market", collect: o.totals.total, deliveryMode: "sufra", weightKg: 15 });
-    registerMarketDeliveryProvider({ request: async () => "JOB-1" });
+    // the Logistics team's entry point: createShipmentFromSource(db, { sourceType: "market_order", … }), idempotent per order
+    installLogisticsBridge(db.repo);
     o = await supplierAct(db.repo, o, "dispatch", me);
-    expect([o.status, o.deliveryRef]).toEqual(["dispatched", "JOB-1"]);
-    await setMarketOrderDeliveryStatus(db.repo, o.id, "delivered", "JOB-1");
+    expect(o.status).toBe("dispatched");
+    const ship = (await db.list("lgxDocs")).find((d) => d.id === o.deliveryRef)!;
+    expect(ship.data).toMatchObject({ sourceType: "market_order", sourceId: o.id, mode: "carrier", payer: "supplier" });
+    expect((ship.data as { items: unknown[] }).items).toHaveLength(1);
+    expect((await createShipmentFromSource(db, shipmentInput(marketOrderDeliveryRequest(o, sup)))).id).toBe(ship.id);
+    await setMarketOrderDeliveryStatus(db.repo, o.id, "delivered", o.deliveryRef);
     expect((await db.get("marketOrders", o.id))!.status).toBe("delivered");
     registerMarketDeliveryProvider(null);
   });

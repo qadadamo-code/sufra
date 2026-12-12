@@ -3,7 +3,7 @@
  * P&L / balance sheet / cash flow, budgets vs actuals, period close & lock, cost-centre allocation and multi-branch
  * consolidation. Pure functions: the screens and the sync layer pass rows in and store what comes out.
  */
-import type { BoAccount, BudgetLine, Journal, JournalLine, PayrollDoc, Period, PurchaseDoc, Pt, SaleDoc, WasteDoc } from "@/data/backOfficeTypes";
+import type { BoAccount, BudgetLine, Journal, JournalLine, PayrollDoc, Period, PurchaseDoc, Pt, SaleDoc, SaleTender, WasteDoc } from "@/data/backOfficeTypes";
 import { ACC, EGYPT_RESTAURANT_COA, debitNormal } from "./chart";
 import { allocate, pct, sumPt } from "./money";
 
@@ -61,14 +61,54 @@ export const saleTotal = (s: Pick<SaleDoc, "net" | "discount" | "service" | "vat
  * قيد المبيعات: Dr the payment accounts / Cr sales, service, VAT, table tax, delivery fee; Dr discounts.
  * A payment total that differs from the bill by ≤ 1 EGP goes to rounding; more than that refuses to post.
  */
+/** the same POS payment fed twice (a retry, a resync) is one tender */
+export function uniqueTenders(ps: readonly SaleTender[]): SaleTender[] {
+  const seen = new Set<string>();
+  return ps.filter((p) => !p.id || (!seen.has(p.id) && !!seen.add(p.id)));
+}
+
+/**
+ * The lines one tender posts. Foreign cash goes to 1105 at its recorded EGP value and the EGP change leaves the drawer
+ * (1101); cash rounding moves the drawer and 4203 together (a gain when the guest paid more, a loss when less).
+ */
+export function tenderLines(p: SaleTender, cc?: string): JournalLine[] {
+  const memo = p.id ? `pay:${p.id}` : undefined;
+  const out: JournalLine[] = [];
+  if (p.method === "cash" && p.currency && p.fxAmount) {
+    const egp = p.tendered ?? Math.floor(p.fxAmount * (p.fxRate ?? 0) * 100 + 1e-6);
+    if (!(egp > 0) || !Number.isInteger(egp)) throw new PostingError(`foreign cash ${p.currency} has no EGP value`);
+    if (egp < p.amount) throw new PostingError(`foreign cash ${p.currency} worth ${egp} cannot settle ${p.amount}`);
+    out.push(L(ACC.fxCash, egp, 0, cc, `${memo ? memo + " " : ""}${p.currency} ${p.fxAmount} @ ${p.fxRate ?? ""}`.trim()), L(ACC.cashDrawers, 0, egp - p.amount, cc, memo));
+  } else out.push(L(PAY_ACCOUNT[p.method], p.amount, 0, cc, memo));
+  const r = p.method === "cash" ? Math.round(p.rounding ?? 0) : 0;
+  if (r > 0) out.push(L(ACC.cashDrawers, r, 0, cc, memo), L(ACC.rounding, 0, r, cc, memo));
+  if (r < 0) out.push(L(ACC.rounding, -r, 0, cc, memo), L(ACC.cashDrawers, 0, -r, cc, memo));
+  return out;
+}
+
+/** POS payments (src/modules/pos, money in Units = 1/1000 piastre) as sale tenders in piastres */
+export function tendersFromPos(ps: readonly { id?: string; method: string; amount: number; rounding?: number | null; currency?: string | null; fxAmount?: number | null; fxRate?: number | null; tendered?: number | null; status?: string }[]): SaleTender[] {
+  const pt = (u: number) => Math.round(u / 1000);
+  const METHOD: Record<string, SaleTender["method"]> = { cash: "cash", card: "card", wallet: "wallet", instapay: "instapay", online: "card", gift_card: "house", employee: "house", customer: "house" };
+  return ps.filter((p) => !p.status || p.status === "captured").map((p) => {
+    const fx = p.method === "cash" && p.currency && p.fxAmount;
+    return {
+      ...(p.id ? { id: p.id } : {}), method: METHOD[p.method] ?? "house", amount: pt(p.amount),
+      ...(p.rounding ? { rounding: pt(p.rounding) } : {}),
+      ...(fx ? { currency: p.currency, fxAmount: p.fxAmount, fxRate: p.fxRate ?? null, tendered: p.tendered != null ? pt(p.tendered) : null } : {}),
+    };
+  });
+}
+
 export function postSale(s: SaleDoc, o: PostingOptions = DEFAULT_POSTING): Journal {
   const cc = o.costCentreOf?.(s.branchId) ?? s.branchId;
   const total = saleTotal(s);
-  const paid = sumPt(s.payments.map((p) => p.amount));
+  const tenders = uniqueTenders(s.payments);
+  const paid = sumPt(tenders.map((p) => p.amount));
   const diff = paid - total;
   if (Math.abs(diff) > 100) throw new PostingError(`payments ${paid} do not cover the bill ${total}`);
   const lines: JournalLine[] = [
-    ...s.payments.map((p) => L(PAY_ACCOUNT[p.method], p.amount, 0, cc)),
+    ...tenders.flatMap((p) => tenderLines(p, cc)),
     L(ACC.discounts, s.discount, 0, cc),
     L(ACC.salesFood, 0, s.net, cc),
     L(o.serviceTreatment === "revenue" ? ACC.serviceIncome : ACC.serviceStaff, 0, s.service, cc),

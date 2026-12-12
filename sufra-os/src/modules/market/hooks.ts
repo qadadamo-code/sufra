@@ -7,7 +7,8 @@
  *    - `marketOrderDeliveryRequest(order)` turns an order into a pickup → drop job (no restaurant tables needed);
  *    - `registerMarketDeliveryProvider(p)` lets logistics take the job when the supplier dispatches with "sufra";
  *      without a provider the order just waits in "preparing" with a "needs logistics" badge;
- *    - logistics reports progress with `setMarketOrderDeliveryStatus(repo, orderId, "dispatched" | "delivered", ref)`.
+ *    - logistics reports progress with `setMarketOrderDeliveryStatus(repo, orderId, "dispatched" | "delivered", ref)`;
+ *    - ./logisticsBridge.ts is that provider: Logistics' `createShipmentFromSource(db, { sourceType: "market_order" })`.
  *
  *  Partners (src/modules/partners, owns onboarding/KYC/tiers/disputes/escrow):
  *    - `registerMarketPartnerHooks({...})`: KYC status of a supplier, dispute escalation, escrow hold / release.
@@ -39,6 +40,12 @@ export interface MarketDeliveryRequest {
   /** cash to collect on delivery (COD), Units */
   collect: Units;
   deliveryMode: MarketOrder["deliveryMode"];
+  /** goods value (order total), Units */
+  value: Units;
+  /** the lines as goods to move (confirmed quantities) */
+  items: { name: string; qty: number; unit: string; weightKg: number; chilled: boolean }[];
+  restaurantName: string;
+  supplierName: string;
 }
 
 const COLD_KEYS = /chicken|beef|lamb|duck|liver|ossobuco|sausage|steak|milk|butter|cream|yogurt|cheese|roumi|mozzarella|cheddar|labneh|eggs/;
@@ -60,6 +67,10 @@ export function marketOrderDeliveryRequest(order: MarketOrder, supplier: Pick<Ma
     cold: order.lines.some((l) => COLD_KEYS.test(l.key ?? "")),
     collect: order.payment.terms === "cod" ? order.totals.total - order.payment.paid : 0,
     deliveryMode: order.deliveryMode,
+    value: order.totals.total,
+    items: order.lines.filter((l) => qty(l) > 0).map((l) => ({ name: l.name, qty: qty(l), unit: l.packLabel, weightKg: l.baseUnit === "pc" ? 0 : Math.round(((qty(l) * l.base) / 1000) * 10) / 10, chilled: COLD_KEYS.test(l.key ?? "") })),
+    restaurantName: order.restaurantName,
+    supplierName: supplier.name.ar,
   };
 }
 

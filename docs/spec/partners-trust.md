@@ -23,6 +23,7 @@ automatic credit limit, disputes **24h / 48h / 72h**, and **escrow until receipt
 | `reinstate(partnerIdOrRef, reason, { source })` → `{ outcome: reinstated \| already_active \| banned \| not_found, standing }` | api.ts | Logistics, Market |
 | `connectPartners(repo)` — call once before reading standings (loads `partnerDocs`; idempotent) | api.ts | everyone |
 | `PartnerStandingV1.limits` (added) = `{ maxOrderValue: Units \| null, maxOpenOrders: number \| null }` while on probation, else null; `probationCaps(kind)`; `checkProbationCaps(ref, { orderValue, openOrders })` → `{ ok, reason: max_order_value \| max_open_orders \| null, limits }` | api.ts (+ `partner_standing()` in SQL) | Market, Logistics |
+| `openDisputeFor(src, { openedBy, against, reason, claimed, description, by })` → the dispute on that source's transaction (null before delivery / without a transaction; an open one is returned as is) | api.ts | Market, Logistics |
 | `confirmReceipt(src, { method: "grn", grnRef, by })` — the Goods Received Note as the receipt proof (`grnRef` required; stored on the receipt) | api.ts | Market |
 
 `requestSuspension` goes through the warning policy: it is a warning carrying the source and evidence; suspension
