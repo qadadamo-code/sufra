@@ -6,7 +6,10 @@
  *          (partner_users), and RLS shows that partner only its own rows.
  *   setup  (Supabase without SMS): no sign-in — "needs owner setup: SMS_PROVIDER_KEY".
  */
+import type { PartnerKind, PartnerRef, PartnersState, PartnerTier, TrustDispute } from "@/data/partnerTypes";
 import type { Repo } from "@/data/repo";
+import { sameRef } from "./disputes";
+import { getState } from "./store";
 import { serverInfo } from "./docs";
 
 export type PortalAuthMode = { kind: "demo" } | { kind: "otp" } | { kind: "setup"; need: string };
@@ -70,6 +73,15 @@ export async function verifyCode(repo: Repo, e164: string, code: string): Promis
   return orgs;
 }
 
+/** confirm the SMS code only (no partner link) — the /join applicant before resuming a draft on this device */
+export async function verifyPhone(repo: Repo, e164: string, code: string): Promise<void> {
+  const c = clientOf(repo);
+  if (!c) throw new PortalAuthError("setup");
+  if (!/^\d{6}$/.test(code.trim())) throw new PortalAuthError("code");
+  const { error } = await c.auth.verifyOtp({ phone: e164, token: code.trim(), type: "sms" });
+  if (error) throw new PortalAuthError("code");
+}
+
 /** an existing phone session (reload): its orgs, or [] */
 export async function resume(repo: Repo): Promise<string[]> {
   const c = clientOf(repo);
@@ -82,4 +94,37 @@ export async function resume(repo: Repo): Promise<string[]> {
 export async function signOutPortal(repo: Repo) {
   const c = clientOf(repo);
   if (c) await c.auth.signOut();
+}
+
+/* ───────── the other side of a dispute (name instead of an id) ───────── */
+
+export interface Counterparty {
+  name: string | null;
+  kind: PartnerKind | null;
+  tier: PartnerTier | null;
+}
+const seen = new Map<string, Promise<Counterparty | null>>();
+
+/**
+ * Who is on the other side of dispute `d` for the partner `me`: from the local state when that partner row is visible
+ * (demo, platform admin), else through `partner_dispute_counterparty` (display name + kind + tier only; sides only).
+ * null when nothing is known — the screen then shows the reference id.
+ */
+export function counterparty(repo: Repo, d: Pick<TrustDispute, "id" | "openedBy" | "against">, me: PartnerRef, state: Pick<PartnersState, "partners"> = getState()): Promise<Counterparty | null> {
+  const other = sameRef(d.against, me) ? d.openedBy : d.against;
+  const p = state.partners.find((x) => sameRef(x.ref, other));
+  if (p) return Promise.resolve({ name: p.name, kind: p.kind, tier: p.tier });
+  const c = clientOf(repo);
+  if (!c) return Promise.resolve(null);
+  const key = `${d.id}:${me.kind}:${me.refId}`;
+  let hit = seen.get(key);
+  if (!hit) {
+    hit = Promise.resolve(c.rpc("partner_dispute_counterparty", { p_dispute: d.id })).then(({ data, error }) => {
+      if (error || !data || typeof data !== "object") return null;
+      const o = data as Record<string, unknown>;
+      return { name: typeof o.name === "string" ? o.name : null, kind: (typeof o.kind === "string" ? o.kind : other.kind) as PartnerKind, tier: typeof o.tier === "string" ? (o.tier as PartnerTier) : null };
+    }, () => null);
+    seen.set(key, hit);
+  }
+  return hit;
 }

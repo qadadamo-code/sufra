@@ -3,8 +3,9 @@
  * Pure — no React, no storage.
  */
 import type { Localized } from "@/data/types";
-import type { DocSlot, FleetTier, KindPolicy, KpiThresholds, PartnerKind, PartnerStatus, PartnerTier, PlatformPolicy, RejectReason, RestaurantLevel, ScorePart } from "@/data/partnerTypes";
+import type { DocSlot, FleetTier, KindPolicy, KpiThresholds, PartnerKind, PartnerStatus, PartnerTier, PlatformPolicy, ProbationCaps, RejectReason, RestaurantLevel, ScorePart } from "@/data/partnerTypes";
 import { FLEET_TIERS, RESTAURANT_LEVELS } from "@/data/partnerTypes";
+import { major } from "@/lib/money";
 
 export const KIND_LABEL: Record<PartnerKind, Localized> = {
   supplier: { ar: "مورّد", en: "Supplier" },
@@ -71,6 +72,15 @@ export const isRestaurantLevel = (t: PartnerTier): t is RestaurantLevel => (REST
 
 const T = (onTimePct: number, cancelPct: number, rating: number, complaintsPer100: number, jobs: number, months: number): KpiThresholds => ({ onTimePct, cancelPct, rating, complaintsPer100, jobs, months });
 
+/** probation caps by kind: a new partner starts small (restaurants use the trial level, not probation) */
+const PROBATION_CAPS: Record<PartnerKind, ProbationCaps> = {
+  supplier: { maxOrderValue: major(25_000), maxOpenOrders: 5 },
+  shipping_company: { maxOrderValue: major(100_000), maxOpenOrders: 10 },
+  delivery_company: { maxOrderValue: major(20_000), maxOpenOrders: 15 },
+  driver: { maxOrderValue: major(5_000), maxOpenOrders: 2 },
+  restaurant: { maxOrderValue: null, maxOpenOrders: null },
+};
+
 const WEIGHTS: Record<PartnerKind, Record<ScorePart, number>> = {
   supplier: { documents: 30, checks: 25, experience: 15, coverage: 10, capacity: 10, quiz: 0, references: 10 },
   shipping_company: { documents: 25, checks: 25, experience: 15, coverage: 10, capacity: 15, quiz: 0, references: 10 },
@@ -120,9 +130,10 @@ function kindPolicy(kind: PartnerKind): KindPolicy {
       warningsBeforeSuspend: 2,
       suspendDays: 7,
       expiredDocAction: "suspend",
+      probationCaps: PROBATION_CAPS[kind],
     },
     trust: {
-      receiptMethods: ["otp", "photo"],
+      receiptMethods: kind === "supplier" ? ["otp", "photo", "grn"] : ["otp", "photo"],
       escrowEnabled: kind === "supplier",
       releaseDelayHours: { probation: 24, approved: 0, gold: 0 },
     },
@@ -210,7 +221,11 @@ export function withDefaults(stored: Partial<PlatformPolicy> | null | undefined)
   const kinds = { ...d.kinds };
   for (const k of Object.keys(kinds) as PartnerKind[]) {
     const s = stored.kinds?.[k];
-    if (s) kinds[k] = { apply: { ...d.kinds[k].apply, ...s.apply }, review: { ...d.kinds[k].review, ...s.review }, tiers: { ...d.kinds[k].tiers, ...s.tiers }, trust: { ...d.kinds[k].trust, ...s.trust }, portal: { ...d.kinds[k].portal, ...s.portal } };
+    if (s) {
+      kinds[k] = { apply: { ...d.kinds[k].apply, ...s.apply }, review: { ...d.kinds[k].review, ...s.review }, tiers: { ...d.kinds[k].tiers, ...s.tiers, probationCaps: { ...d.kinds[k].tiers.probationCaps, ...s.tiers?.probationCaps } }, trust: { ...d.kinds[k].trust, ...s.trust }, portal: { ...d.kinds[k].portal, ...s.portal } };
+      // a policy stored before GRN receipts existed (no probationCaps either): suppliers get the GRN method by default
+      if (k === "supplier" && !s.tiers?.probationCaps && s.trust?.receiptMethods && !s.trust.receiptMethods.includes("grn")) kinds[k] = { ...kinds[k], trust: { ...kinds[k].trust, receiptMethods: [...kinds[k].trust.receiptMethods, "grn"] } };
+    }
   }
   return {
     ...d,

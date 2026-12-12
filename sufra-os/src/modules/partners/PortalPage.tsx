@@ -19,7 +19,7 @@ import { getState, usePartnersState } from "./store";
 import { useRepo } from "@/data/hooks";
 import { connectPartners, disconnectPartners } from "./connect";
 import { orgOfPartner } from "./rows";
-import { PortalAuthError, portalAuthMode, resume, sendCode, signOutPortal, verifyCode, type PortalAuthMode } from "./portalAuth";
+import { counterparty, PortalAuthError, portalAuthMode, resume, sendCode, signOutPortal, verifyCode, type Counterparty, type PortalAuthMode } from "./portalAuth";
 import { EvidenceBox } from "./EvidenceBox";
 import { normPhone } from "./checks";
 import { KIND_LABEL, SLOT_LABEL, TIER_LABEL } from "./policy";
@@ -337,10 +337,24 @@ function DisputeCard({ p, id }: { p: Partner; id: string }) {
   const [note, setNote] = useState("");
   const [offer, setOffer] = useState("");
   const mine = sameRef(d.against, p.ref);
+  const repo = useRepo();
+  const [other, setOther] = useState<Counterparty | null>(null);
+  useEffect(() => {
+    let live = true;
+    void counterparty(repo, d, p.ref).then((c) => live && setOther(c));
+    return () => { live = false; };
+  }, [repo, d.id, d.openedBy, d.against, p.ref]); // eslint-disable-line react-hooks/exhaustive-deps
+  const otherRef = mine ? d.openedBy : d.against;
   const lastOffer = [...d.timeline].reverse().find((t) => t.action === "offer");
   return (
     <Card className="grid gap-2 p-4 text-[14px]">
       <div className="flex flex-wrap items-center gap-2"><b className="num">{d.code}</b><Badge size="sm" tone={isOpen(d) ? "warn" : "neutral"}>{d.status}</Badge><Badge size="sm" tone="neutral">{loc(REASON_LABEL[d.reason])}</Badge><span className="num ms-auto font-semibold">{money(d.claimed)}</span></div>
+      <div className="flex flex-wrap items-center gap-2 text-[13px]">
+        <span className="text-muted">{mine ? L("فتحه", "Opened by") : L("ضد", "Against")}:</span>
+        <b>{other?.name ?? <span className="num" dir="ltr">{otherRef.refId}</span>}</b>
+        <Badge size="sm" tone="neutral">{loc(KIND_LABEL[other?.kind ?? otherRef.kind])}</Badge>
+        {other?.tier ? <Badge size="sm" tone="neutral">{loc(TIER_LABEL[other.tier])}</Badge> : null}
+      </div>
       <p className="text-muted">{d.description}</p>
       {d.status === "open" ? <span>{L("الرد قبل", "Respond by")} {fmtDateTime(d.respondBy, lang)} · <Countdown deadline={d.respondBy} now={nowIso} /></span> : null}
       {d.decision ? <KV rows={[[L("القرار", "Decision"), d.decision.outcome], [L("التعويض", "Award"), money(d.decision.award)], [L("السبب", "Reason"), d.decision.note]]} /> : null}

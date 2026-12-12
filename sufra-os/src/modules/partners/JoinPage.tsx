@@ -18,11 +18,12 @@ import { getState, hydrate, isHydrated, usePartnersState } from "./store";
 import { EXPIRING_SLOTS, KIND_BLURB, KIND_LABEL, SLOT_LABEL } from "./policy";
 import { DRIVER_QUIZ, GOVERNORATES, inEgypt, needsChilled, plateOk, STEP_LABEL, stepsFor, SUPPLY_CATEGORIES, VEHICLE_LABEL, vehicleTypesFor, suggestKind, type StepId } from "./checklist";
 import { accountOk, completion, hashAccount, maskAccount, stepProblems } from "./checks";
-import { acceptTerms, cooldownUntil, DEMO_OTP, newApplication, putDocument, resumeApplication, saveApplication, submitApplication, takeQuiz, verifyOtp } from "./service";
+import { acceptTerms, adoptApplication, cooldownUntil, DEMO_OTP, newApplication, putDocument, resumeWithPhone, saveApplication, submitApplication, takeQuiz, verifyOtp } from "./service";
 import { useRepo } from "@/data/hooks";
 import { connectPartners } from "./connect";
 import { fromRows } from "./rows";
-import { DOC_ACCEPT, fileProblem, mirrorApplication, uploadDoc, storageMode, type StorageMode } from "./docs";
+import { DOC_ACCEPT, fileProblem, mirrorApplication, resumeFromServer, uploadDoc, storageMode, type StorageMode } from "./docs";
+import { portalAuthMode, sendCode, toE164, verifyPhone, type PortalAuthMode } from "./portalAuth";
 import { useNow, useRun } from "./hooks";
 import { KIND_ICON, StatusBadge, fmtDateTime } from "./ui";
 
@@ -49,6 +50,9 @@ export default function JoinPage() {
   const { kind } = useParams();
   const k = PARTNER_KINDS.includes(kind as PartnerKind) ? (kind as PartnerKind) : null;
   const repo = useRepo();
+  // a "?resume=CODE" link opens the resume card (code prefilled): the mobile + SMS code are still asked
+  const [sp] = useSearchParams();
+  const resumeLink = !!sp.get("resume");
   // local demo: drafts live in IndexedDB like everything else · cloud: the applicant is anonymous (RLS shows nothing),
   // so the draft stays in memory and is saved through /api/partners (mirrorApplication) with its resume code
   const [ready, setReady] = useState(() => repo.kind !== "local" || isHydrated());
@@ -58,7 +62,7 @@ export default function JoinPage() {
     else if (!isHydrated()) hydrate(fromRows([]));
     return () => { live = false; };
   }, [repo]);
-  return <Chrome>{!ready ? <div className="h-40 animate-pulse rounded-2xl bg-surface" /> : k ? <Wizard kind={k} /> : <Picker />}</Chrome>;
+  return <Chrome>{!ready ? <div className="h-40 animate-pulse rounded-2xl bg-surface" /> : k && !resumeLink ? <Wizard kind={k} /> : <Picker />}</Chrome>;
 }
 
 /* ───────── pick a type / resume ───────── */
@@ -68,15 +72,7 @@ function Picker() {
   const nav = useNavigate();
   const policy = usePartnersState((s) => s.policy);
   const [text, setText] = useState("");
-  const [code, setCode] = useState("");
-  const [bad, setBad] = useState(false);
   const guess = text.trim().length > 3 ? suggestKind(text) : null;
-  const resume = () => {
-    const a = resumeApplication(code);
-    if (!a) return setBad(true);
-    remember(a.id);
-    nav(`/join/${a.kind}`);
-  };
   return (
     <>
       <div className="grid gap-1">
@@ -95,14 +91,82 @@ function Picker() {
       <Card className="grid gap-3 p-4">
         <Input label={L("مش متأكد؟ اكتب بتعمل إيه", "Not sure? Say what you do")} placeholder={L("مثلاً: عندي عربية نص نقل", "e.g. I have a pickup truck")} value={text} onChange={(e) => setText(e.target.value)} hint={guess ? L(`الأقرب ليك: ${KIND_LABEL[guess].ar}`, `Closest: ${KIND_LABEL[guess].en}`) : undefined} />
       </Card>
-      <Card className="grid gap-3 p-4">
-        <div className="font-semibold">{L("بدأت قبل كده؟", "Started before?")}</div>
-        <div className="flex gap-2">
-          <Input aria-label={L("كود الاستكمال", "Resume code")} placeholder="ABCD2345" value={code} onChange={(e) => { setCode(e.target.value.toUpperCase()); setBad(false); }} error={bad ? L("الكود مش موجود أو الطلب انتهى", "Unknown code or the draft expired") : undefined} wrapClassName="flex-1" dir="ltr" />
-          <Button onClick={resume}>{L("كمّل", "Resume")}</Button>
-        </div>
-      </Card>
+      <ResumeCard />
     </>
+  );
+}
+
+/**
+ * Resume by code: the resume code + the mobile on the application + an SMS code to that mobile.
+ *   local demo → the demo code (DEMO_OTP) · cloud with SMS → Supabase phone OTP, then /api/partners "resume"
+ *   cloud without SMS → "needs owner setup: SMS_PROVIDER_KEY" (the draft stays on the device that started it)
+ */
+function ResumeCard() {
+  const { L } = useT();
+  const nav = useNavigate();
+  const repo = useRepo();
+  const [sp] = useSearchParams();
+  const [mode, setMode] = useState<PortalAuthMode | null>(null);
+  const [code, setCode] = useState(() => (sp.get("resume") ?? "").toUpperCase());
+  const [phone, setPhone] = useState("");
+  const [otp, setOtp] = useState("");
+  const [sentTo, setSentTo] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    void portalAuthMode(repo).then((m) => live && setMode(m));
+    return () => { live = false; };
+  }, [repo]);
+  const open = (id: string, kind: PartnerKind) => { remember(id); nav(`/join/${kind}`); };
+  const notFound = L("الكود أو الرقم مش مطابقين، أو الطلب انتهى", "Code or mobile do not match, or the draft expired");
+  const send = async () => {
+    setErr(null);
+    if (!/^[A-Z0-9]{8}$/.test(code.trim())) return setErr(L("اكتب كود الاستكمال (8 حروف وأرقام)", "Enter the 8-character resume code"));
+    if (!toE164(phone)) return setErr(L("رقم موبايل مصري صحيح", "A valid Egyptian mobile"));
+    if (mode?.kind !== "otp") return setSentTo(phone);
+    setBusy(true);
+    try { setSentTo(await sendCode(repo, phone)); } catch { setErr(L("مقدرناش نبعت الكود، جرّب تاني", "Could not send the code, try again")); } finally { setBusy(false); }
+  };
+  const confirm = async () => {
+    setErr(null);
+    if (mode?.kind !== "otp") {
+      const a = resumeWithPhone(code, phone, otp);
+      return a ? open(a.id, a.kind) : setErr(notFound);
+    }
+    setBusy(true);
+    try {
+      await verifyPhone(repo, sentTo!, otp);
+      const r = await resumeFromServer(code, repo);
+      if (r.ok) { const a = adoptApplication(r.application); open(a.id, a.kind); }
+      else setErr(r.error === "slow_down" ? L("محاولات كتير، استنى شوية", "Too many tries, wait a little") : r.error === "offline" ? L("مفيش اتصال", "No connection") : notFound);
+    } catch {
+      setErr(L("الكود غلط", "Wrong code"));
+    } finally { setBusy(false); }
+  };
+  return (
+    <Card className="grid gap-3 p-4">
+      <div className="font-semibold">{L("بدأت قبل كده؟", "Started before?")}</div>
+      {mode?.kind === "setup" ? (
+        <p className="text-[13px] text-muted">{L("الاستكمال من جهاز تاني محتاج رسايل SMS (needs owner setup: SMS_PROVIDER_KEY). كمّل من نفس الجهاز اللي بدأت عليه.", "Resuming on another device needs SMS (needs owner setup: SMS_PROVIDER_KEY). Continue on the device you started on.")}</p>
+      ) : !sentTo ? (
+        <div className="grid gap-2 sm:grid-cols-[1fr_1fr_auto]">
+          <Input aria-label={L("كود الاستكمال", "Resume code")} placeholder="ABCD2345" value={code} onChange={(e) => { setCode(e.target.value.toUpperCase()); setErr(null); }} dir="ltr" />
+          <Input aria-label={L("الموبايل اللي في الطلب", "Mobile on the application")} placeholder="01xxxxxxxxx" inputMode="tel" value={phone} onChange={(e) => { setPhone(e.target.value); setErr(null); }} dir="ltr" />
+          <Button disabled={busy || !mode} onClick={() => void send()}>{L("ابعت كود", "Send code")}</Button>
+        </div>
+      ) : (
+        <div className="grid gap-2">
+          <div className="flex gap-2">
+            <Input aria-label={L("كود الرسالة", "SMS code")} placeholder="000000" inputMode="numeric" value={otp} onChange={(e) => { setOtp(e.target.value.replace(/\D/g, "").slice(0, 6)); setErr(null); }} wrapClassName="flex-1" dir="ltr" />
+            <Button disabled={busy || otp.length !== 6} onClick={() => void confirm()}>{L("كمّل", "Resume")}</Button>
+          </div>
+          {mode?.kind === "demo" ? <p className="text-[12px] text-faint">{L(`نسخة تجريبية: الكود ${DEMO_OTP} (needs owner setup: SMS_PROVIDER_KEY)`, `Demo: the code is ${DEMO_OTP} (needs owner setup: SMS_PROVIDER_KEY)`)}</p> : null}
+          <button type="button" className="justify-self-start text-[13px] text-primary" onClick={() => { setSentTo(null); setOtp(""); }}>{L("غيّر الكود أو الرقم", "Change code or mobile")}</button>
+        </div>
+      )}
+      {err ? <p role="alert" className="text-[13px] text-danger">{err}</p> : null}
+    </Card>
   );
 }
 
@@ -110,13 +174,10 @@ function Picker() {
 
 function Wizard({ kind }: { kind: PartnerKind }) {
   const { L, loc, lang } = useT();
-  const [sp] = useSearchParams();
   const nowIso = useNow();
   const run = useRun();
   const policy = usePartnersState((s) => s.policy);
   const [appId, setAppId] = useState<string | null>(() => {
-    const fromUrl = sp.get("resume");
-    if (fromUrl) return resumeApplication(fromUrl)?.id ?? null;
     const id = recall();
     const a = id ? getState().applications.find((x) => x.id === id) : null;
     return a && a.kind === kind ? a.id : null;

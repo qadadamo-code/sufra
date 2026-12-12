@@ -103,11 +103,14 @@ language sql stable security definer set search_path = '' as $$
     (select jsonb_build_object(
         'version', 1, 'partnerId', d.id, 'status', d.status, 'tier', d.data ->> 'tier',
         'suspended', d.status in ('suspended', 'banned'), 'canTransact', d.status = 'active',
-        'suspendedUntil', d.data #>> '{suspensions,0,until}')
+        'suspendedUntil', d.data #>> '{suspensions,0,until}',
+        -- added: the probation caps from the policy while the partner is on probation (Market / Logistics)
+        'limits', case when d.data ->> 'tier' = 'probation'
+                       then (select pol.data #> array['kinds', p_kind, 'tiers', 'probationCaps'] from public.partner_docs pol where pol.kind = 'policy' limit 1) end)
      from public.partner_docs d
      where d.kind = 'partner' and d.partner_kind = p_kind and d.data #>> '{ref,refId}' = p_ref
      order by d.updated_at desc limit 1),
-    jsonb_build_object('version', 1, 'partnerId', null, 'status', 'active', 'tier', null, 'suspended', false, 'canTransact', true));
+    jsonb_build_object('version', 1, 'partnerId', null, 'status', 'active', 'tier', null, 'suspended', false, 'canTransact', true, 'limits', null));
 $$;
 revoke execute on function public.partner_standing(text, text) from public, anon;
 grant execute on function public.partner_standing(text, text) to authenticated;
@@ -399,3 +402,44 @@ begin
 end $$;
 revoke execute on function public.partner_portal_commit(jsonb) from public, anon;
 grant execute on function public.partner_portal_commit(jsonb) to authenticated;
+
+-- ═════════════ the other side of a dispute, for the portal: display name + kind + tier, nothing else ═════════════
+-- RLS hides the other partner's row from a side; this returns only what the dispute screen shows. The caller must act
+-- for one side (partner_users / restaurant membership of the claimant org or one of data->'parties'); otherwise 42501.
+-- A side not onboarded as a partner (e.g. a restaurant): its restaurant name; unknown → name null, kind from the ref.
+create or replace function public.partner_dispute_counterparty(p_dispute uuid) returns jsonb
+language plpgsql stable security definer set search_path = '' as $$
+declare
+  v_org uuid;
+  v_data jsonb;
+  v_parties uuid[];
+  v_mine uuid;
+  v_other uuid;
+  v_ref jsonb;
+  v_out jsonb;
+begin
+  if auth.uid() is null then raise exception 'sign in first' using errcode = '42501'; end if;
+  select d.org_id, d.data into v_org, v_data from public.partner_docs d where d.id = p_dispute and d.kind = 'dispute';
+  if not found then raise exception 'not a side of this dispute' using errcode = '42501'; end if;
+  select array_agg(distinct x.o) into v_parties from (
+    select v_org as o
+    union all
+    select p.org::uuid from jsonb_array_elements_text(coalesce(v_data -> 'parties', '[]'::jsonb)) p(org) where p.org ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+  ) x;
+  select o into v_mine from unnest(v_parties) o where public.partner_member(o) limit 1;
+  if v_mine is null then raise exception 'not a side of this dispute' using errcode = '42501'; end if;
+  select o into v_other from unnest(v_parties) o where o <> v_mine and not public.partner_member(o) limit 1;
+  -- the ref of the other side (the claimant's org is the row's org_id)
+  v_ref := case when v_mine = v_org then v_data -> 'against' else v_data -> 'openedBy' end;
+  if v_other is not null then
+    select jsonb_build_object('name', d.name, 'kind', d.partner_kind, 'tier', d.data ->> 'tier') into v_out
+      from public.partner_docs d where d.kind = 'partner' and d.org_id = v_other order by d.updated_at desc limit 1;
+    if v_out is null then
+      select jsonb_build_object('name', coalesce(r.name ->> 'ar', r.name ->> 'en'), 'kind', 'restaurant', 'tier', null) into v_out
+        from public.restaurants r where r.id = v_other;
+    end if;
+  end if;
+  return coalesce(v_out, jsonb_build_object('name', null, 'kind', v_ref ->> 'kind', 'tier', null));
+end $$;
+revoke execute on function public.partner_dispute_counterparty(uuid) from public, anon;
+grant execute on function public.partner_dispute_counterparty(uuid) to authenticated;

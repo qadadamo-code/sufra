@@ -14,7 +14,7 @@ import { addDays, cairoParts } from "@/modules/market/lib/eta";
 import { saveSupplierProfile, supplierCan, type SupplierActor } from "@/modules/market/ops";
 import { TierBadge, errText, useMoney } from "@/modules/market/ui/shared";
 import type { MarketSupplier } from "@/data/marketTypes";
-import { supplierSignOut, useSupplierSession } from "./session";
+import { supplierSignOut, useSupplierRealtime, useSupplierSession } from "./session";
 
 const Inbox = lazy(() => import("./pages/Inbox"));
 const Board = lazy(() => import("./pages/Board"));
@@ -28,6 +28,7 @@ export default function SupplierApp() {
   const rfqs = useLive("marketRfqs", { where: { status: "open" } }, { unscoped: true, enabled: s.status === "in" }).data;
   const orders = useLive("marketOrders", { where: { supplierId: s.supplier?.id ?? "-" } }, { unscoped: true, enabled: s.status === "in" }).data;
   const myBids = useLive("marketBids", { where: { supplierId: s.supplier?.id ?? "-" } }, { unscoped: true, enabled: s.status === "in" }).data;
+  useSupplierRealtime(s.status === "in" ? s.supplier?.id : null);
   if (s.status === "loading") return <div className="grid min-h-dvh place-items-center"><Spinner /></div>;
   if (s.status === "out" || !s.supplier || !s.actor) return <Navigate to="/supplier/login" replace />;
   const sup = s.supplier, actor = s.actor;

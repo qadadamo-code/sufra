@@ -122,6 +122,29 @@ export function resumeApplication(code: string): PartnerApplication | null {
   return a;
 }
 
+const phoneKey = (x: string) => x.replace(/\D/g, "").slice(-10);
+
+/**
+ * /join "resume by code" in the local demo: the resume code + the applicant's mobile + the demo SMS code (DEMO_OTP).
+ * Anything that does not match → null (same answer for an unknown code, another phone, a wrong code, a closed draft).
+ * In the cloud the same check runs on the server (/api/partners action "resume", real SMS code) → adoptApplication.
+ */
+export function resumeWithPhone(code: string, phone: string, otp: string): PartnerApplication | null {
+  if (otp.trim() !== DEMO_OTP) return null;
+  const c = code.trim().toUpperCase();
+  const a = getState().applications.find((x) => x.resumeCode === c);
+  if (!a || (a.status !== "draft" && a.status !== "info_requested")) return null;
+  const k = phoneKey(phone);
+  if (k.length !== 10 || phoneKey(a.profile.phone ?? "") !== k) return null;
+  return resumeApplication(c);
+}
+
+/** cloud: the draft /api/partners returned after the applicant's phone code → into this device's state */
+export function adoptApplication(a: PartnerApplication): PartnerApplication {
+  commit((s) => ({ ...s, applications: [a, ...s.applications.filter((x) => x.id !== a.id)] }), [{ actor: "applicant", action: "application.resumed", entity: "application", entityId: a.id, after: { via: "server" } }]);
+  return a;
+}
+
 /** H1.9: the code is sent by SMS/WhatsApp in production; the demo code works when no provider is configured */
 export const DEMO_OTP = "000000";
 export function verifyOtp(appId: string, code: string): boolean {

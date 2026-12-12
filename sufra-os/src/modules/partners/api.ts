@@ -9,6 +9,8 @@
  *   holdEscrowFor / releaseEscrow / escrowFor({ sourceType, sourceId }) → escrow by any source: Market order, Logistics
  *                                                                  shipment or delivery (escrowFor/confirmReceipt take it too)
  *   requestSuspension(partner, reason, evidence) / reinstate(partner, reason) → through the warning / appeal policy, audited
+ *   probationCaps(kind) / checkProbationCaps(ref, { orderValue, openOrders }) → caps while on probation (also standing.limits)
+ *   confirmReceipt(src, { method: "grn", grnRef, by })            → Market's Goods Received Note as the receipt proof
  *   recordLatePenalty(...)                                       → Logistics penalties into the trust ledger
  *   onStandingChange(cb)                                         → subscribe to status/tier changes
  *
@@ -17,7 +19,7 @@
  * Shape is versioned (`version: 1`); fields are only ever added.
  */
 import type { PartnerStanding as LogisticsPartnerStanding, TermsData } from "@/data/logisticsTypes";
-import type { Escrow, Partner, PartnerKind, PartnerRef, PartnerStandingV1, PartnersState, RestaurantLevel, SuspensionEvidence, TrustReceipt, TrustTxn } from "@/data/partnerTypes";
+import type { Escrow, Partner, PartnerKind, PartnerRef, PartnerStandingV1, PartnersState, ProbationCaps, RestaurantLevel, SuspensionEvidence, TrustReceipt, TrustTxn } from "@/data/partnerTypes";
 import type { Localized } from "@/data/types";
 import { decideAppeal as decideAppealRule, issueWarning, liftSuspension } from "./tiers";
 import type { Units } from "@/lib/money";
@@ -30,7 +32,7 @@ import { logisticsLatePenalty, post, sameRef } from "./disputes";
 import { confirmReceipt as confirmReceiptSvc, markDelivered, recordTransaction } from "./service";
 import { ESCROW_LABEL, remaining } from "./escrow";
 
-export type { PartnerKind, PartnerRef, PartnerStandingV1 } from "@/data/partnerTypes";
+export type { PartnerKind, PartnerRef, PartnerStandingV1, ProbationCaps } from "@/data/partnerTypes";
 
 const findPartner = (s: PartnersState, ref: PartnerRef): Partner | null => s.partners.find((p) => sameRef(p.ref, ref)) ?? null;
 
@@ -55,6 +57,7 @@ export function standingOf(p: Partner, s: PartnersState = getState()): PartnerSt
     ratingCount: Math.max(sum.count, p.kpis.ratingCount),
     creditLimit: credit,
     since: p.activeSince,
+    limits: p.tier === "probation" ? { ...s.policy.kinds[p.kind].tiers.probationCaps } : null,
   };
 }
 
@@ -78,6 +81,7 @@ export function getStanding(ref: PartnerRef, opts: { strict?: boolean } = {}): P
     ratingCount: 0,
     creditLimit: null,
     since: null,
+    limits: null,
   };
 }
 
@@ -90,6 +94,26 @@ export function standingByPartnerId(id: string): PartnerStandingV1 | null {
 export function canTransact(ref: PartnerRef, opts: { strict?: boolean } = {}): { ok: boolean; reason: PartnerStandingV1["reason"] } {
   const st = getStanding(ref, opts);
   return { ok: st.canTransact, reason: st.reason };
+}
+
+/* ───────── probation caps (Market: order value / open orders; Logistics: shipment value / open jobs) ───────── */
+
+/** the policy's probation caps for a kind (what a partner on probation may take on); null fields = no cap */
+export function probationCaps(kind: PartnerKind): ProbationCaps {
+  return { ...getState().policy.kinds[kind].tiers.probationCaps };
+}
+
+export type CapReason = "max_order_value" | "max_open_orders";
+/**
+ * May this partner take one more order of `orderValue` while it has `openOrders` open? Only partners on probation are
+ * capped; `openOrders` counts the ones already open (not including the new one). Unknown partners follow getStanding.
+ */
+export function checkProbationCaps(ref: PartnerRef, x: { orderValue: Units; openOrders: number }, opts: { strict?: boolean } = {}): { ok: boolean; reason: CapReason | null; limits: ProbationCaps | null } {
+  const limits = getStanding(ref, opts).limits ?? null;
+  if (!limits) return { ok: true, reason: null, limits: null };
+  if (limits.maxOrderValue !== null && x.orderValue > limits.maxOrderValue) return { ok: false, reason: "max_order_value", limits };
+  if (limits.maxOpenOrders !== null && x.openOrders >= limits.maxOpenOrders) return { ok: false, reason: "max_open_orders", limits };
+  return { ok: true, reason: null, limits };
 }
 
 /** Logistics' own shape (src/data/logisticsTypes.ts → PartnerStanding) */
@@ -176,18 +200,30 @@ export function holdEscrowFor(src: SourceRef, x: { buyer: PartnerRef; seller: Pa
  * Release for any source = proof of delivery / receipt confirmed: the money goes to the seller after the delay of its
  * tier (now for gold), a short receipt freezes the short part for a dispute. Same as confirmReceipt(src, …).
  */
-export function releaseEscrow(src: SourceRef, r: { method: TrustReceipt["method"]; by: string; shortAmount?: Units; geo?: TrustReceipt["geo"]; photo?: string | null }): EscrowView | null {
+export function releaseEscrow(src: SourceRef, r: ReceiptInput): EscrowView | null {
   return confirmReceipt(src, r);
 }
 
+/** how the receipt was proven; method "grn" (Market's Goods Received Note) needs `grnRef`, the GRN number */
+export interface ReceiptInput {
+  method: TrustReceipt["method"];
+  by: string;
+  shortAmount?: Units;
+  geo?: TrustReceipt["geo"];
+  photo?: string | null;
+  grnRef?: string | null;
+}
+
 /** Market's GRN / Logistics' proof of delivery → receipt confirmed → escrow release by the seller's tier */
-export function confirmReceipt(orderId: string | SourceRef, r: { method: TrustReceipt["method"]; by: string; shortAmount?: Units; geo?: TrustReceipt["geo"]; photo?: string | null }, kind: TrustTxn["kind"] = "market_order"): EscrowView | null {
+export function confirmReceipt(orderId: string | SourceRef, r: ReceiptInput, kind: TrustTxn["kind"] = "market_order"): EscrowView | null {
+  const grnRef = typeof r.grnRef === "string" ? r.grnRef.trim().slice(0, 64) : "";
+  if (r.method === "grn" && !grnRef) throw new Error("a GRN receipt needs the GRN number (grnRef)");
   const src = srcOf(orderId, kind);
   const t = txnOf(src);
   if (!t) return null;
   if (t.status === "placed" || t.status === "in_transit") markDelivered(t.id, r.by);
   if (getState().txns.find((x) => x.id === t.id)?.receipt) return escrowFor(src); // already confirmed (idempotent)
-  confirmReceiptSvc(t.id, { method: r.method, by: r.by, shortAmount: r.shortAmount ?? 0, geo: r.geo ?? null, photo: r.photo ?? null });
+  confirmReceiptSvc(t.id, { method: r.method, by: r.by, shortAmount: r.shortAmount ?? 0, geo: r.geo ?? null, photo: r.photo ?? null, ...(grnRef ? { grnRef } : {}) });
   return escrowFor(src);
 }
 

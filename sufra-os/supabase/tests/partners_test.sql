@@ -205,6 +205,58 @@ do $$ begin
 end $$;
 reset role;
 
+-- ─── the other side of a dispute: display name + kind + tier only, and only to its sides ───
+insert into public.restaurants (id, slug, name) values ('dddddddd-0000-4000-8000-0000000000e1', 'counterparty-test', '{"ar":"مطعم الاختبار","en":"Test kitchen"}');
+insert into public.partner_docs (id, org_id, kind, code, status, data) values
+  ('dddddddd-0000-4000-8000-0000000000e2', 'dddddddd-0000-4000-8000-0000000000e1', 'dispute', 'D-3', 'open',
+   '{"openedBy":{"kind":"restaurant","refId":"dddddddd-0000-4000-8000-0000000000e1"},"against":{"kind":"supplier","refId":"sup-1"},"parties":["dddddddd-0000-4000-8000-0000000000e1","dddddddd-0000-4000-8000-000000000001"]}'),
+  ('dddddddd-0000-4000-8000-0000000000e3', 'dddddddd-0000-4000-8000-000000000001', 'dispute', 'D-4', 'open',
+   '{"openedBy":{"kind":"supplier","refId":"sup-1"},"against":{"kind":"delivery_company","refId":"lgx-unknown"},"parties":["dddddddd-0000-4000-8000-000000000001"]}');
+select pg_temp.act('dddddddd-0000-4000-8000-0000000000b1') \g /dev/null
+set role authenticated;
+do $$ declare v jsonb; begin
+  v := public.partner_dispute_counterparty('dddddddd-0000-4000-8000-0000000000c3');
+  if v <> '{"name":"مزارع","kind":"supplier","tier":"gold"}'::jsonb then raise exception 'driver sees counterparty %', v; end if;
+end $$;
+reset role;
+select pg_temp.act('dddddddd-0000-4000-8000-0000000000a2') \g /dev/null
+set role authenticated;
+do $$ declare v jsonb; begin
+  v := public.partner_dispute_counterparty('dddddddd-0000-4000-8000-0000000000c3');
+  if v <> '{"name":"عمرو","kind":"driver","tier":"probation"}'::jsonb then raise exception 'supplier sees counterparty %', v; end if;
+  if (select count(*) from public.partner_docs where kind = 'partner' and name = 'عمرو') <> 0 then raise exception 'the other partner row became readable'; end if;
+  -- a restaurant on the other side that is not onboarded as a partner → its restaurant name
+  v := public.partner_dispute_counterparty('dddddddd-0000-4000-8000-0000000000e2');
+  if v <> '{"name":"مطعم الاختبار","kind":"restaurant","tier":null}'::jsonb then raise exception 'restaurant counterparty %', v; end if;
+  -- an unknown other side → no name, kind from the ref
+  v := public.partner_dispute_counterparty('dddddddd-0000-4000-8000-0000000000e3');
+  if v <> '{"name":null,"kind":"delivery_company","tier":null}'::jsonb then raise exception 'unknown counterparty %', v; end if;
+end $$;
+reset role;
+-- not a side (another partner; a stranger; a dispute that does not exist) → refused
+select pg_temp.act('dddddddd-0000-4000-8000-0000000000a3') \g /dev/null
+set role authenticated;
+do $$ declare ok boolean := false; begin
+  begin perform public.partner_dispute_counterparty('dddddddd-0000-4000-8000-0000000000c3'); exception when insufficient_privilege then ok := true; end;
+  if not ok then raise exception 'a non-side read the counterparty'; end if;
+  ok := false;
+  begin perform public.partner_dispute_counterparty('dddddddd-0000-4000-8000-0000000000ff'); exception when insufficient_privilege then ok := true; end;
+  if not ok then raise exception 'missing dispute not refused'; end if;
+end $$;
+reset role;
+
+-- ─── standing: probation caps from the policy, only while on probation ───
+update public.partner_docs set data = data || '{"kinds":{"driver":{"tiers":{"probationCaps":{"maxOrderValue":500000000,"maxOpenOrders":2}}},"supplier":{"tiers":{"probationCaps":{"maxOrderValue":2500000000,"maxOpenOrders":5}}}}}'
+ where id = 'dddddddd-0000-4000-8000-0000000000c5';
+select pg_temp.act('dddddddd-0000-4000-8000-0000000000a2') \g /dev/null
+set role authenticated;
+do $$ begin
+  if (public.partner_standing('driver', 'drv-3') #>> '{limits,maxOpenOrders}') <> '2' then raise exception 'standing: probation caps missing'; end if;
+  if (public.partner_standing('supplier', 'sup-1') -> 'limits') <> 'null'::jsonb then raise exception 'standing: caps on a gold partner'; end if;
+  if (public.partner_standing('supplier', 'unknown') -> 'limits') <> 'null'::jsonb then raise exception 'standing: caps on an unknown partner'; end if;
+end $$;
+reset role;
+
 select pg_temp.act(null) \g /dev/null
 set role anon;
 do $$ declare ok boolean := false; begin
@@ -215,7 +267,11 @@ do $$ declare ok boolean := false; begin
   if not ok then raise exception 'anon executes partner_claim'; end if;
   ok := false;
   begin perform public.partner_policy(); exception when insufficient_privilege then ok := true; end;
-  if not ok then raise exception 'anon executes partner_policy'; end if;
+  if not ok then raise exception 'anon executes partner_policy';
+  end if;
+  ok := false;
+  begin perform public.partner_dispute_counterparty('dddddddd-0000-4000-8000-0000000000c3'); exception when insufficient_privilege then ok := true; end;
+  if not ok then raise exception 'anon executes partner_dispute_counterparty'; end if;
 end $$;
 reset role;
 

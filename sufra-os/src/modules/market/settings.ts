@@ -139,15 +139,17 @@ export const SETTINGS: SettingDef[] = [
   n("fin.closeAfterDays", 8, "اقفل الطلب المدفوع بعد (يوم)", "Close paid orders after (days)", 7, "org", 0, 90),
   // 9 — multi-branch
   b("branch.transferFirst", 9, "اقترح تحويل داخلي قبل الشراء", "Suggest an internal transfer first", true),
-  n("branch.transferRadiusKm", 9, "نطاق التحويل بين الفروع (كم)", "Transfer radius (km)", 12, "org", 0, 200),
   b("branch.consolidate", 9, "تجميع طلبات الفروع", "Consolidate branches' needs", true),
   s("branch.deliverTo", 9, "التوصيل في الطلب المجمع", "Consolidated delivery", "per_branch", [["per_branch", "لكل فرع", "Per branch"], ["central", "للمخزن المركزي", "Central warehouse"]]),
-  m("branch.spendLimit", 9, "حد الشراء بدون موافقة (ج.م)", "Spend without approval (EGP)", 15000, "branch"),
-  m("branch.monthlyBudget", 9, "ميزانية الفرع الشهرية (ج.م)", "Monthly branch budget (EGP)", 250000, "branch"),
-  t("branch.approvalChain", 9, "سلسلة الموافقات", "Approval chain", "manager:15000,owner:50000"),
-  b("branch.budgetHardStop", 9, "امنع الشراء بعد الميزانية", "Block purchases past budget", false),
   t("branch.cutoff", 9, "آخر ميعاد طلب للفرع", "Branch order cut-off", "14:00", "branch", "time"),
   b("branch.seeOtherBranches", 9, "الفرع يشوف مخزون الفروع التانية", "Branch sees other branches' stock", true),
+  // approval chains, budgets (and their hard stop), central warehouse and transfer radius are the Branches team's
+  // settings (الفروع ← التوريد والتحويلات); these only decide how the market uses them
+  b("branch.useBudgets", 9, "راجع ميزانية الفرع (من الفروع) قبل الطلب", "Check the branch budget (from Branches) before ordering", true),
+  s("branch.budgetScope", 9, "الطلب يتحسب على", "An order counts against", "category", [["category", "ميزانية الصنف ثم الفرع", "Category budget, then branch"], ["*", "ميزانية الفرع كلها", "Whole branch budget"]]),
+  b("branch.approvalWithoutPerm", 9, "طلب من غير صلاحية شراء يروح للموافقة", "Orders by staff without purchasing permission go for approval", true),
+  b("branch.nearestHub", 9, "الطلب المجمّع يروح لأقرب مخزن مركزي (من الفروع)", "Consolidated orders go to the nearest hub (from Branches)", true),
+  b("branch.showInternalSources", 9, "اعرض مصادر التوريد الداخلية قبل الموردين", "Show internal sources before suppliers", true),
   // 10 — supplier workspace
   b("sup.autoConfirm", 10, "تأكيد الطلبات تلقائي", "Auto-confirm orders", false, "supplier"),
   n("sup.ordersPerDay", 10, "أقصى طلبات في اليوم", "Max orders per day", 40, "supplier", 1, 10_000),
@@ -181,9 +183,5 @@ export function pref<T extends string | number | boolean>(values: Record<string,
   if (d.type === "number" || d.type === "money") return Number(v) as T;
   return String(v) as T;
 }
-
-/** "manager:15000,owner:50000" → steps */
-export const parseChain = (s: string) =>
-  s.split(",").map((x) => x.trim()).filter(Boolean).map((x) => { const [role, above] = x.split(":"); return { role: role.trim(), aboveEgp: Number(above) || 0 }; });
 
 export const settingsPerHeadline = () => Object.fromEntries(Object.keys(HEADLINES).map((h) => [h, SETTINGS.filter((d) => d.headline === Number(h)).length]));

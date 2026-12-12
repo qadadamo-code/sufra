@@ -14,6 +14,7 @@ import { Badge, Button, Card, Dialog, EmptyState, Input, Segmented, Select, Swit
 import { MoneyInput, NumberInput } from "@/modules/marketing/ui";
 import { allToOne, allocationProblems, autoAllocate, counterSuggestion, deadlinePassed, rankBids, scoreBids, visibleBids, type Allocation, type RankMode } from "../lib/rfq";
 import { PAYMENT_LABEL } from "../lib/cart";
+import { centralBranchFor } from "../lib/sourcing";
 import { pref } from "../settings";
 import { awardRfq, cancelRfq, counterBid, createRfq, newRound, type RfqInput } from "../ops";
 import { CATEGORIES, CATEGORY, dt, errText, useActor, useMarket, useMoney, type MarketData, TierBadge } from "../ui/shared";
@@ -88,7 +89,8 @@ function ComposeDialog({ m, onClose, onCreated }: { m: MarketData; onClose: () =
   const [perBranch, setPerBranch] = useState<Record<number, Record<string, number>>>({});
   const [busy, setBusy] = useState(false);
   const branchIds = m.branches.map((b) => b.id);
-  const central = m.rule?.centralBranchId ?? m.branches.find((b) => b.isCentral)?.id ?? null;
+  // the nearest hub from the Branches team's source nodes (warehouse / central kitchen)
+  const central = (pref<boolean>(m.prefs, "branch.nearestHub") ? centralBranchFor(m.sourcing, m.ctx.branchId) : null) ?? m.branches.find((b) => b.isCentral)?.id ?? null;
   const catalogue = useMemo(() => [...new Map(m.products.map((p) => [p.key, p])).values()], [m.products]);
   const setLine = (i: number, p: Partial<DraftLine>) => setLines((xs) => xs.map((x, j) => (j === i ? { ...x, ...p } : x)));
   const pickName = (i: number, name: string) => {

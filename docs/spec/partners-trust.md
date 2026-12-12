@@ -22,6 +22,8 @@ automatic credit limit, disputes **24h / 48h / 72h**, and **escrow until receipt
 | `requestSuspension(partnerIdOrRef, reason, evidence[], { source, severe })` → `{ outcome: warned \| suspended \| already_suspended \| banned \| not_found, standing }` | api.ts | Logistics, Market |
 | `reinstate(partnerIdOrRef, reason, { source })` → `{ outcome: reinstated \| already_active \| banned \| not_found, standing }` | api.ts | Logistics, Market |
 | `connectPartners(repo)` — call once before reading standings (loads `partnerDocs`; idempotent) | api.ts | everyone |
+| `PartnerStandingV1.limits` (added) = `{ maxOrderValue: Units \| null, maxOpenOrders: number \| null }` while on probation, else null; `probationCaps(kind)`; `checkProbationCaps(ref, { orderValue, openOrders })` → `{ ok, reason: max_order_value \| max_open_orders \| null, limits }` | api.ts (+ `partner_standing()` in SQL) | Market, Logistics |
+| `confirmReceipt(src, { method: "grn", grnRef, by })` — the Goods Received Note as the receipt proof (`grnRef` required; stored on the receipt) | api.ts | Market |
 
 `requestSuspension` goes through the warning policy: it is a warning carrying the source and evidence; suspension
 follows when active warnings exceed `warningsBeforeSuspend` of the kind, or at once when `severe` **and** evidence is
@@ -164,7 +166,12 @@ Storage: one table `partner_docs` (kind-tagged rows, like `cc_docs` / `lgx_docs`
 - States: `draft` (alive) → `expired` after `apply.draftTtlDays`.
 - Settings: `apply.draftTtlDays` (30), `apply.nudgeAfterHours` (24).
 - Rules: autosave debounced 800 ms; offline saves locally and syncs later; two tabs → last write wins per field.
-- Permissions: resume code holder.
+- Permissions: resume code holder **and** the mobile on the application, proven by an SMS code. Local demo: code +
+  mobile + the demo code (`DEMO_OTP`). Cloud: Supabase phone OTP, then `/api/partners` action `resume` checks the code,
+  the confirmed phone (last 10 digits) against `profile.phone`, the status (draft / info_requested) and
+  `apply.draftTtlDays`; rate limited per client (5, then 1/min) and per code (5, then 1 / 10 min); any mismatch → the
+  same 404. Without `SMS_PROVIDER_KEY` the card says "needs owner setup" and the draft stays on its device.
+  A `/join/<kind>?resume=CODE` link opens the resume card with the code filled in.
 - Notify: nudge (Smart) after 24h idle.
 - Audit: `application.resumed`.
 - KPIs: resumed drafts %, completion after nudge.
@@ -587,6 +594,7 @@ Storage: one table `partner_docs` (kind-tagged rows, like `cc_docs` / `lgx_docs`
 | --- | --- | --- | --- |
 | tiers.probationDays | number | 30 (driver 14) | platform × kind |
 | tiers.probationMinJobs | number | 10 | platform × kind |
+| tiers.probationCaps | { maxOrderValue, maxOpenOrders } | supplier 25 000 EGP / 5 · shipping 100 000 / 10 · delivery co 20 000 / 15 · driver 5 000 / 2 · restaurant none | platform × kind |
 | tiers.approvedMin | Thresholds | onTime 90, cancel ≤ 5, rating ≥ 4.2, complaints ≤ 3/100 | platform × kind |
 | tiers.goldMin | Thresholds | onTime 97, cancel ≤ 2, rating ≥ 4.7, complaints ≤ 1/100, jobs ≥ 100, months ≥ 3 | platform × kind |
 | tiers.reviewWindowDays | number | 30 | platform |
@@ -628,7 +636,7 @@ Storage: one table `partner_docs` (kind-tagged rows, like `cc_docs` / `lgx_docs`
 - Who: restaurant (receiver), carrier/driver.
 - Data: `Receipt { method: "otp"|"qr"|"signature"|"photo", at, by, geo?, photo?, shortItems? }`.
 - States: txn `delivered → received` (confirmed) | `auto_received` (silent after N hours) | `disputed`.
-- Settings: `trust.receiptMethods` (otp + photo), `trust.autoConfirmReceiptHours` (24).
+- Settings: `trust.receiptMethods` (otp + photo; suppliers also grn = Market's Goods Received Note, number kept in `receipt.grnRef`), `trust.autoConfirmReceiptHours` (24).
 - Rules: receipt with short items → partial release + auto dispute.
 - Permissions: receiver confirms; driver captures.
 - Notify: supplier gets "اتسلّم".
@@ -756,7 +764,7 @@ Storage: one table `partner_docs` (kind-tagged rows, like `cc_docs` / `lgx_docs`
 | trust.ratingWindowDays | number | 7 | platform |
 | trust.blindRatings | boolean | true | platform |
 | trust.minRatingsToShow | number | 5 | platform |
-| trust.receiptMethods | ReceiptMethod[] | otp, photo | platform × kind |
+| trust.receiptMethods | ReceiptMethod[] (otp, qr, signature, photo, grn) | otp, photo (+ grn for suppliers) | platform × kind |
 | trust.autoConfirmReceiptHours | number | 24 | platform |
 | trust.dispute.openWindowHours | number | 48 | platform |
 | trust.dispute.respondHours | number | 24 | platform |
@@ -1099,6 +1107,25 @@ Storage: one table `partner_docs` (kind-tagged rows, like `cc_docs` / `lgx_docs`
   confirmed phone (last 10 digits) to the non-banned, non-restaurant partners with the same mobile (`partner_users`,
   audited) → RLS scopes every read to that partner's own rows and the shared rows it is a side of.
 - Cloud without it: no sign-in, the page says `needs owner setup: SMS_PROVIDER_KEY`.
+
+### Dispute counterparty
+
+- `partner_dispute_counterparty(dispute_id)` (definer, sides only, else 42501; anon cannot execute) returns only
+  `{ name, kind, tier }` of the other side — the partner row's name, or the restaurant's name when the other side is a
+  restaurant without a partner row, or `{ name: null, kind }` when unknown. The portal shows it instead of the ref id
+  (from local state when the row is visible, e.g. demo / admin).
+
+### The daily run on a schedule
+
+- `/api/partners-daily` (Node; `sufra-os/src/modules/partners/cron.ts`, bundled to `api/_dist/partnersdaily.cjs`) on
+  Vercel Schedules `partners-daily`: `17 1 * * *` UTC = 03:17 Cairo (04:17 in Egyptian summer time).
+- `Authorization: Bearer <CRON_SECRET>` compared in constant time; unset → 501 `needs owner setup: CRON_SECRET`.
+- Without `SUPABASE_URL` / `SUPABASE_SERVICE_ROLE_KEY`: dry run on the demo seed, nothing read or written. `?dry=1`:
+  read + compute, no writes, no claim.
+- Idempotent per Cairo day: inserts a claim row (kind `audit`, id `seedId("partners:daily:<day>")`, insert-if-absent);
+  an existing claim → `skipped`. Reads partner_docs (not audit / review / appeal), runs `runDaily("cron")` — the same
+  rules as the Control Room button — and upserts only the changed rows (removes never touch audit / ledger). A failed
+  run deletes its claim so a retry runs.
 
 ### Dispute evidence
 

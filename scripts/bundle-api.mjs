@@ -20,6 +20,15 @@ const BUNDLES = {
   waiter: ["api/_lib/ai-waiter.ts"],
   voice: ["api/_lib/voice-server.ts"],
   voicejobs: ["api/_lib/voice-jobs.ts"], // voice-conversations team: schedule + TTS pre-warm
+  partnersdaily: ["sufra-os/src/modules/partners/cron.ts"], // partners & trust: the daily run on a schedule
+};
+// sufra-os code imports "@/…" (its Vite alias for sufra-os/src); browser-only import.meta.env reads become empty
+const sufraAlias = {
+  name: "sufra-alias",
+  setup(b) {
+    b.onResolve({ filter: /^@\// }, (a) => b.resolve("./" + a.path.slice(2), { resolveDir: path.join(root, "sufra-os/src"), kind: a.kind }));
+    b.onResolve({ filter: /^@finance\// }, (a) => b.resolve("./" + a.path.slice("@finance/".length), { resolveDir: path.join(root, "sufra-finance/src"), kind: a.kind }));
+  },
 };
 const check = process.argv.includes("--check");
 let stale = 0;
@@ -29,6 +38,7 @@ for (const [name, entries] of Object.entries(BUNDLES)) {
     stdin: { contents, resolveDir: path.join(root, "api/_dist"), sourcefile: `${name}.entry.ts`, loader: "ts" },
     bundle: true, platform: "node", format: "cjs", target: "node20", write: false, legalComments: "none",
     tsconfig: path.join(root, "api/tsconfig.json"), logLevel: "error",
+    plugins: [sufraAlias], define: { "import.meta.env": "{}" },
   });
   const code = res.outputFiles[0].text;
   const hash = createHash("sha256").update(code).digest("hex").slice(0, 16);

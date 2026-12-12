@@ -80,3 +80,56 @@ describe("escrow by any source reference", () => {
     expect(api.escrowFor({ sourceType: "delivery", sourceId: "MO-77" })).toBeNull();
   });
 });
+
+describe("Market additions: probation caps and GRN receipts", () => {
+  it("standing carries the probation caps only while on probation; checkProbationCaps applies them", () => {
+    const s = getState();
+    const sup = s.partners.find((p) => p.kind === "supplier" && p.status === "active")!;
+    const caps = api.probationCaps("supplier");
+    expect(caps.maxOrderValue).toBe(s.policy.kinds.supplier.tiers.probationCaps.maxOrderValue);
+    expect(caps.maxOpenOrders).toBeGreaterThan(0);
+    // put the supplier on probation / take it off
+    replaceState({ ...s, partners: s.partners.map((p) => (p.id === sup.id ? { ...p, tier: "probation" as const } : p)) }, false);
+    const st = api.getStanding(sup.ref);
+    expect(st.limits).toEqual(caps);
+    expect(api.checkProbationCaps(sup.ref, { orderValue: caps.maxOrderValue!, openOrders: 0 })).toMatchObject({ ok: true, reason: null });
+    expect(api.checkProbationCaps(sup.ref, { orderValue: caps.maxOrderValue! + 1, openOrders: 0 })).toMatchObject({ ok: false, reason: "max_order_value" });
+    expect(api.checkProbationCaps(sup.ref, { orderValue: major(10), openOrders: caps.maxOpenOrders! })).toMatchObject({ ok: false, reason: "max_open_orders" });
+    replaceState({ ...getState(), partners: getState().partners.map((p) => (p.id === sup.id ? { ...p, tier: "approved" as const } : p)) }, false);
+    expect(api.getStanding(sup.ref).limits).toBeNull();
+    expect(api.checkProbationCaps(sup.ref, { orderValue: major(10_000_000), openOrders: 999 }).ok).toBe(true);
+    // unknown partners are not capped
+    expect(api.getStanding({ kind: "supplier", refId: "nobody" }).limits).toBeNull();
+  });
+
+  it("a policy stored before caps existed gets the defaults (and suppliers get the GRN method)", async () => {
+    const { withDefaults, defaultPolicy } = await import("./policy");
+    const old = defaultPolicy();
+    const stripped = JSON.parse(JSON.stringify(old)) as typeof old;
+    for (const k of Object.keys(stripped.kinds) as (keyof typeof stripped.kinds)[]) delete (stripped.kinds[k].tiers as Partial<typeof old.kinds.supplier.tiers>).probationCaps;
+    stripped.kinds.supplier.trust.receiptMethods = ["otp", "photo"];
+    const p = withDefaults(stripped);
+    expect(p.kinds.driver.tiers.probationCaps).toEqual(old.kinds.driver.tiers.probationCaps);
+    expect(p.kinds.supplier.trust.receiptMethods).toContain("grn");
+    // an admin who removed GRN on a current policy keeps it removed
+    const current = JSON.parse(JSON.stringify(old)) as typeof old;
+    current.kinds.supplier.trust.receiptMethods = ["otp"];
+    expect(withDefaults(current).kinds.supplier.trust.receiptMethods).toEqual(["otp"]);
+  });
+
+  it("confirmReceipt with method grn stores the GRN number; without it the call is refused", () => {
+    const buyer = getState().partners.find((p) => p.kind === "restaurant" && p.status === "active")!;
+    const sup = getState().partners.find((p) => p.kind === "supplier" && p.status === "active")!;
+    api.holdEscrow({ orderId: "MO-GRN", restaurantId: buyer.ref.refId, supplierId: sup.ref.refId, amount: major(300), funded: true });
+    expect(() => api.confirmReceipt("MO-GRN", { method: "grn", by: "market" })).toThrow(/GRN/);
+    expect(api.txnFor({ sourceType: "market_order", sourceId: "MO-GRN" })!.receipt).toBeNull();
+    api.confirmReceipt("MO-GRN", { method: "grn", grnRef: " GRN-000123 ", by: "market" });
+    const t = api.txnFor({ sourceType: "market_order", sourceId: "MO-GRN" })!;
+    expect(t.status).toBe("received");
+    expect(t.receipt).toMatchObject({ method: "grn", grnRef: "GRN-000123" });
+    // the old call shape still works (otp, no grnRef)
+    api.holdEscrow({ orderId: "MO-OTP", restaurantId: buyer.ref.refId, supplierId: sup.ref.refId, amount: major(100), funded: true });
+    api.confirmReceipt("MO-OTP", { method: "otp", by: "market" });
+    expect(api.txnFor({ sourceType: "market_order", sourceId: "MO-OTP" })!.receipt?.grnRef).toBeUndefined();
+  });
+});

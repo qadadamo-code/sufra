@@ -1,20 +1,22 @@
 /**
- * الفروع والتوريد — the owner's multi-branch sourcing: each branch's purchasing rules (allowed / preferred suppliers per
- * category, cut-off, spend limit and approval chain, receiving store, transfer radius, central warehouse, monthly
- * budget), this month's market spend per branch against its budget, and the consolidated need of all branches turned
- * into one wholesale RFQ delivered per branch or to the central warehouse.
+ * الفروع والتوريد — the owner's multi-branch sourcing: each branch's market rules (allowed / preferred suppliers per
+ * category, cut-off, receiving store), its approval chain and budget READ from the Branches team (الفروع ← التوريد
+ * والتحويلات, src/modules/cc/branches/api.ts — edited there, not here), this month's market spend, and the consolidated
+ * need of all branches turned into one wholesale RFQ delivered per branch or to the nearest hub (Branches sources).
  */
 import { useMemo, useState } from "react";
-import { Building2, Layers, MapPin, Save, Send } from "lucide-react";
+import { useNavigate } from "react-router-dom";
+import { ArrowLeftRight, Building2, Layers, MapPin, Save, Send } from "lucide-react";
 import { useSession } from "@/auth/session";
 import { useDb, useLive } from "@/data/hooks";
 import type { BranchPurchaseRule, MarketCategory } from "@/data/marketTypes";
 import { useT } from "@/i18n/i18n";
 import { Badge, Button, Card, Dialog, EmptyState, Input, Select, useToast } from "@/ui";
-import { MoneyInput, NumberInput, Section } from "@/modules/marketing/ui";
+import { Section } from "@/modules/marketing/ui";
 import { AREAS } from "../lib/geo";
 import { consolidate, kmBetween } from "../lib/branch";
 import { reorderList } from "../lib/smart";
+import { centralBranchFor, hubBranches, purchaseBudget, purchaseChainOf } from "../lib/sourcing";
 import { pref } from "../settings";
 import { createRfq, saveBranchRule } from "../ops";
 import { CATEGORIES, CATEGORY, errText, useActor, useMarket, useMoney } from "../ui/shared";
@@ -31,6 +33,8 @@ export default function Branches() {
   const items = useLive("stockItems").data;
   const levels = useLive("stockLevels").data;
   const [edit, setEdit] = useState<string | null>(null);
+  const navigate = useNavigate();
+  const hubs = useMemo(() => hubBranches(m.sourcing), [m.sourcing]);
   const month = new Date().toISOString().slice(0, 7);
   const spend = (b: string) => orders.filter((o) => o.branchId === b && o.createdAt.startsWith(month) && !["cancelled", "rejected"].includes(o.status)).reduce((a, o) => a + o.totals.total, 0);
 
@@ -43,7 +47,8 @@ export default function Branches() {
 
   const sendConsolidated = async (mode: "per_branch" | "central") => {
     try {
-      const central = m.rules.find((r) => r.centralBranchId)?.centralBranchId ?? m.branches.find((b) => b.isCentral)?.id ?? null;
+      // the nearest hub from the Branches team's source nodes (warehouse / central kitchen)
+      const central = (pref<boolean>(m.prefs, "branch.nearestHub") ? centralBranchFor(m.sourcing, m.ctx.branchId) : null) ?? m.branches.find((b) => b.isCentral)?.id ?? null;
       await createRfq(db, {
         title: L("طلب مجمّع للفروع", "Consolidated branches order"), branch: m.ctx, deliverTo: { mode, branchIds: m.branches.map((b) => b.id), centralBranchId: central },
         lines: consolidated.map(({ id: _id, ...l }) => l), neededFrom: new Date(Date.now() + 86_400_000).toISOString().slice(0, 10), neededTo: new Date(Date.now() + 2 * 86_400_000).toISOString().slice(0, 10),
@@ -56,26 +61,32 @@ export default function Branches() {
 
   return (
     <div className="grid gap-5">
-      <Section icon={<Building2 />} title={L("قواعد الشراء لكل فرع", "Purchasing rules per branch")} subtitle={L("مين يورّد لكل فرع، حد الصرف، الموافقات، والمخزن اللي بيستلم", "Who supplies each branch, spend limits, approvals and the receiving store")}>
+      <Section icon={<Building2 />} title={L("قواعد الشراء لكل فرع", "Purchasing rules per branch")} subtitle={L("مين يورّد لكل فرع والمخزن اللي بيستلم — الموافقات والميزانيات من الفروع", "Who supplies each branch and the receiving store — approvals and budgets come from Branches")}
+        action={can("purchasing.manage") ? <Button size="sm" variant="secondary" icon={<ArrowLeftRight />} onClick={() => navigate("/branches/sourcing")}>{L("الموافقات والميزانيات", "Approvals & budgets")}</Button> : null}>
         <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
           {m.branches.map((b) => {
             const r = m.rules.find((x) => x.branchId === b.id) ?? null;
             const s = spend(b.id);
-            const over = !!r?.monthlyBudget && s > r.monthlyBudget;
+            const bud = purchaseBudget(m.sourcing, b.id, 0);
+            const chain = purchaseChainOf(m.sourcing, b.id);
+            const over = !!bud && bud.state === "over";
             return (
               <Card key={b.id} className="grid gap-2 p-4">
-                <p className="flex items-center gap-2 font-bold">{loc(b.name)} {b.isCentral || m.rules.some((x) => x.centralBranchId === b.id) ? <Badge size="sm" tone="brass">{L("مركزي", "Central")}</Badge> : null}</p>
+                <p className="flex items-center gap-2 font-bold">{loc(b.name)} {b.isCentral || hubs.has(b.id) ? <Badge size="sm" tone="brass">{L("مركزي", "Central")}</Badge> : null}</p>
                 {r ? (
                   <div className="grid gap-1 text-[12.5px] text-muted">
                     <p className="flex items-center gap-1"><MapPin className="size-3.5" />{loc(AREAS.find((a) => a.id === r.area)?.name ?? { ar: r.area, en: r.area })}{m.rule && m.rule.branchId !== b.id ? ` · ${kmBetween(m.rule.point, r.point)} ${L("كم من فرعك", "km away")}` : ""}</p>
-                    <p>{L("آخر ميعاد طلب", "Cut-off")} <span className="num">{r.cutoff || "—"}</span> · {L("حد الصرف", "Spend limit")} {r.spendLimit ? money(r.spendLimit, true) : L("مفتوح", "none")}</p>
-                    <p>{L("الموافقات", "Approvals")}: {r.approvalChain.map((c) => `${c.role} > ${money(c.above, true)}`).join(" ← ") || "—"}</p>
+                    <p>{L("آخر ميعاد طلب", "Cut-off")} <span className="num">{r.cutoff || "—"}</span></p>
                     <p>{L("موردين مفضلين", "Preferred")}: {Object.entries(r.preferred).map(([c, ids]) => `${loc(CATEGORY[c as MarketCategory].label)}: ${(ids ?? []).map((id) => loc(m.supplierOf(id)?.name ?? { ar: "?", en: "?" })).join("، ")}`).join(" · ") || "—"}</p>
                   </div>
                 ) : <p className="text-[12.5px] text-warn">{L("مفيش قواعد — حدد مكان الفرع عشان السوق يعرف مين بيوصل له.", "No rules — set the branch location so the market knows who delivers.")}</p>}
+                <p className="text-[12.5px] text-muted">{L("الموافقات (من الفروع)", "Approvals (from Branches)")}: {chain.map((c) => `${c.role} > ${money(c.above, true)}`).join(" ← ") || L("من غير موافقة", "none")}</p>
                 <div className="grid gap-1">
-                  <p className="flex justify-between text-[12.5px]"><span>{L("مشتريات الشهر", "This month")}</span><span className={`num font-semibold ${over ? "text-danger" : ""}`}>{money(s, true)}{r?.monthlyBudget ? ` / ${money(r.monthlyBudget, true)}` : ""}</span></p>
-                  {r?.monthlyBudget ? <span className="h-1.5 overflow-hidden rounded-full bg-line"><span className={`block h-full ${over ? "bg-danger" : "bg-primary"}`} style={{ width: `${Math.min(100, (s / r.monthlyBudget) * 100)}%` }} /></span> : null}
+                  <p className="flex justify-between text-[12.5px]"><span>{L("مشتريات السوق الشهر ده", "Market spend this month")}</span><span className="num font-semibold">{money(s, true)}</span></p>
+                  {bud && bud.budget ? <>
+                    <p className="flex justify-between text-[12.5px]"><span>{L("ميزانية الفرع (من الفروع)", "Branch budget (from Branches)")}</span><span className={`num font-semibold ${over ? "text-danger" : ""}`}>{money(bud.spent, true)} / {money(bud.budget, true)}</span></p>
+                    <span className="h-1.5 overflow-hidden rounded-full bg-line"><span className={`block h-full ${over ? "bg-danger" : bud.state === "warn" ? "bg-warn" : "bg-primary"}`} style={{ width: `${Math.min(100, bud.usedBp / 100)}%` }} /></span>
+                  </> : null}
                 </div>
                 {can("purchasing.manage") ? <Button size="sm" variant="secondary" onClick={() => setEdit(b.id)}>{L("عدّل القواعد", "Edit rules")}</Button> : null}
               </Card>
@@ -108,13 +119,12 @@ function RuleDialog({ branchId, rule, onClose }: { branchId: string; rule: Branc
   const { toast } = useToast();
   const locations = useLive("storageLocations").data.filter((l) => l.branchId === branchId && l.active);
   const area0 = AREAS.find((a) => a.id === rule?.area) ?? AREAS[0];
-  const [v, setV] = useState<Omit<BranchPurchaseRule, "id" | "restaurantId" | "createdAt" | "updatedAt">>(() => rule ? { branchId, point: rule.point, area: rule.area, allowed: rule.allowed, preferred: rule.preferred, cutoff: rule.cutoff, spendLimit: rule.spendLimit, receiveLocationId: rule.receiveLocationId, transferRadiusKm: rule.transferRadiusKm, centralBranchId: rule.centralBranchId, monthlyBudget: rule.monthlyBudget, approvalChain: rule.approvalChain } : {
-    branchId, point: area0.point, area: area0.id, allowed: {}, preferred: {}, cutoff: pref<string>(m.prefs, "branch.cutoff"), spendLimit: pref<number>(m.prefs, "branch.spendLimit") * 100_000, receiveLocationId: locations[0]?.id ?? null, transferRadiusKm: pref<number>(m.prefs, "branch.transferRadiusKm"), centralBranchId: null, monthlyBudget: 0, approvalChain: [],
+  const [v, setV] = useState<Omit<BranchPurchaseRule, "id" | "restaurantId" | "createdAt" | "updatedAt">>(() => rule ? { branchId, point: rule.point, area: rule.area, allowed: rule.allowed, preferred: rule.preferred, cutoff: rule.cutoff, receiveLocationId: rule.receiveLocationId } : {
+    branchId, point: area0.point, area: area0.id, allowed: {}, preferred: {}, cutoff: pref<string>(m.prefs, "branch.cutoff"), receiveLocationId: locations[0]?.id ?? null,
   });
   const [cat, setCat] = useState<MarketCategory>("produce");
   const sup = m.suppliers.filter((s) => s.status === "verified" && s.categories.includes(cat));
   const toggle = (field: "allowed" | "preferred", id: string) => setV((x) => { const cur = x[field][cat] ?? []; return { ...x, [field]: { ...x[field], [cat]: cur.includes(id) ? cur.filter((y) => y !== id) : [...cur, id] } }; });
-  const chain = v.approvalChain.map((c) => `${c.role}:${c.above / 100_000}`).join(",");
   return (
     <Dialog open onClose={onClose} size="lg" title={L("قواعد شراء الفرع", "Branch purchasing rules")} description={loc(m.branchName(branchId))} footer={<Button icon={<Save />} onClick={async () => { try { await saveBranchRule(db, rule, v, actor); toast({ title: L("اتحفظ", "Saved"), tone: "success" }); onClose(); } catch (e) { toast({ title: errText(e), tone: "error" }); } }}>{L("حفظ", "Save")}</Button>}>
       <div className="grid gap-3">
@@ -122,11 +132,7 @@ function RuleDialog({ branchId, rule, onClose }: { branchId: string; rule: Branc
           <Select label={L("منطقة الفرع", "Branch area")} value={v.area} onChange={(e) => { const a = AREAS.find((x) => x.id === e.target.value)!; setV((x) => ({ ...x, area: a.id, point: rule?.area === a.id ? rule.point : a.point })); }} options={AREAS.map((a) => ({ value: a.id, label: loc(a.name) }))} />
           <Select label={L("المخزن اللي بيستلم", "Receiving store")} value={v.receiveLocationId ?? ""} onChange={(e) => setV((x) => ({ ...x, receiveLocationId: e.target.value || null }))} options={[{ value: "", label: "—" }, ...locations.map((l) => ({ value: l.id, label: loc(l.name) }))]} />
           <Input type="time" label={L("آخر ميعاد للطلب", "Order cut-off")} value={v.cutoff} onChange={(e) => setV((x) => ({ ...x, cutoff: e.target.value }))} />
-          <MoneyInput label={L("حد الصرف من غير موافقة", "Spend limit without approval")} value={v.spendLimit} onChange={(u) => setV((x) => ({ ...x, spendLimit: u }))} />
-          <Input label={L("سلسلة الموافقات (دور:مبلغ)", "Approval chain (role:amount)")} defaultValue={chain} onBlur={(e) => setV((x) => ({ ...x, approvalChain: e.target.value.split(",").map((s) => s.trim()).filter(Boolean).map((s) => { const [role, a] = s.split(":"); return { role: role.trim(), above: Math.round((Number(a) || 0) * 100_000) }; }) }))} placeholder="manager:15000,owner:50000" />
-          <MoneyInput label={L("ميزانية شهرية", "Monthly budget")} value={v.monthlyBudget} onChange={(u) => setV((x) => ({ ...x, monthlyBudget: u }))} />
-          <NumberInput label={L("دوّر على فائض في فروع لحد", "Look for surplus within")} suffix={L("كم", "km")} value={v.transferRadiusKm} onChange={(n) => setV((x) => ({ ...x, transferRadiusKm: n }))} />
-          <Select label={L("المخزن المركزي", "Central warehouse")} value={v.centralBranchId ?? ""} onChange={(e) => setV((x) => ({ ...x, centralBranchId: e.target.value || null }))} options={[{ value: "", label: "—" }, ...m.branches.filter((b) => b.id !== branchId).map((b) => ({ value: b.id, label: loc(b.name) }))]} />
+          <p className="text-[12px] text-muted sm:col-span-2">{L("سلسلة الموافقات، الميزانية، المخزن المركزي والتحويل بين الفروع بتتظبط من «الفروع ← التوريد والتحويلات».", "Approval chain, budget, central warehouse and transfers are set in Branches → Sourcing & transfers.")}</p>
         </div>
         <div className="grid gap-2 rounded-xl border border-line p-3">
           <Select label={L("موردين لكل قسم", "Suppliers per category")} value={cat} onChange={(e) => setCat(e.target.value as MarketCategory)} options={CATEGORIES.map((c) => ({ value: c, label: loc(CATEGORY[c].label) }))} />

@@ -469,7 +469,7 @@ Headline defaults: Who owner/manager/chef · Perm `inventory.view` (browse), `pu
 
 **H7.7 Checkout — إتمام الطلب**
 - Does: AR الميعاد وطريقة الدفع (كاش عند الاستلام / آجل / أونلاين) وطريقة التوصيل · EN window, payment, delivery mode.
-- Data: `placeOrders`. Settings: `fin.defaultPayment`. Rules: credit limit (`creditCheck`), approval above spend limit, online needs the payments gateway (`PAYMOB_API_KEY` etc. — «needs owner setup» otherwise). Perm: `purchasing.manage`. Notify: supplier «طلب جديد». Audit: `order.place`.
+- Data: `placeOrders`. Settings: `fin.defaultPayment`. Rules: credit limit (`creditCheck`), approval per the Branches purchase chain, branch budget (Branches), online needs the payments gateway (`PAYMOB_API_KEY` etc. — «needs owner setup» otherwise). Perm: `purchasing.manage`. Notify: supplier «طلب جديد». Audit: `order.place`.
 
 **H7.8 Price lists & contract prices — أسعار التعاقد**
 - Does: AR سعرك الخاص من المورد (خصم أو سعر ثابت) · EN contract prices. Data: `market_price_lists`. Rules: override > tier > list discount > promo (`packPrice`). UI: «سعرك» badge.
@@ -554,11 +554,16 @@ Headline defaults: Who stores keeper, accountant, owner (restaurant); supplier o
 
 ## H9. Multi-branch sourcing — التوريد لأكتر من فرع
 
-Headline defaults: Who owner, admin, manager (all branches), branch manager (own branch) · Perm `purchasing.manage` · States rules are config; transfers are stock moves · Notify approvers, central warehouse on consolidated orders · Audit `branch.rules`, `transfer.internal`, approvals · KPIs spend per branch vs budget, transfers vs purchases, savings from consolidation · UI branch switcher, rules editor per branch · Smart: transfer-first suggestions, consolidation proposals when 2+ branches order the same item the same week.
+Headline defaults: Who owner, admin, manager (all branches), branch manager (own branch) · Perm `purchasing.manage` · States rules are config; transfers are Branches transfer documents · Notify approvers, central warehouse on consolidated orders · Audit `branch.rules`, approvals · KPIs spend per branch vs budget, transfers vs purchases, savings from consolidation · UI branch switcher, rules editor per branch · Smart: transfer-first suggestions, consolidation proposals when 2+ branches order the same item the same week.
+
+> **Owned by the Branches team.** Approval chains, branch budgets (and their hard stop), source nodes (nearest warehouse /
+> central kitchen), routing and inter-branch transfers live in `src/modules/cc/branches` and are edited in
+> الفروع ← التوريد والتحويلات. The market calls its API only (`approversFor`, `budgetCheck`, `rankSources`,
+> `transferIdeas`, `readState`) through `src/modules/market/lib/sourcing.ts` and keeps no copy of those rules.
 
 **H9.1 Internal transfer first — تحويل داخلي الأول**
 - Does: AR قبل ما تشتري: فرع قريب أو المخزن المركزي عنده فايض؟ · EN surplus in a nearby branch / central warehouse first.
-- Data: `transferSuggestions(need, stock, rules, parOf)`, `transferInternal` (transfer_out/in moves). Settings: `branch.transferFirst`, `branch.transferRadiusKm`. Rules: only surplus above par; central always considered. Audit: `transfer.internal`.
+- Data: Branches `transferIdeas(stock, geo, settings)` via `transferIdeasFor` (overstocked branch → short branch, nearest first); «اطلب تحويل» opens a Branches transfer request. Settings: `branch.transferFirst` (Branches: `sourcing.overstockDays`, `shortDays`, `roadFactor`).
 
 **H9.2 Branch-aware supplier ranking — ترتيب الموردين للفرع**
 - Does: AR يغطي المنطقة → المسافة → أبكر ميعاد → السعر → التقييم · EN owner's order. Data: `rankForBranch`.
@@ -567,13 +572,13 @@ Headline defaults: Who owner, admin, manager (all branches), branch manager (own
 - Does: AR الإدارة تجمع احتياج الفروع في طلب واحد بسعر جملة · EN consolidate branch needs. Data: `consolidate()` with `perBranch`. Settings: `branch.consolidate`.
 
 **H9.4 Delivery per branch or to the central warehouse — التوصيل**
-- Does: AR كل فرع يستلم نصيبه أو الكل للمركزي · EN per branch or central. Data: `deliverTo.mode`, `splitToBranches`.
+- Does: AR كل فرع يستلم نصيبه أو الكل لأقرب مخزن مركزي · EN per branch or the nearest hub. Data: `deliverTo.mode`, `splitToBranches`, hub = Branches `rankSources` internal node (`centralBranchFor`). Settings: `branch.nearestHub`.
 
 **H9.5 Allowed & preferred suppliers per category — الموردين المسموحين والمفضلين**
 - Does: AR لكل فرع ولكل قسم مين مسموح ومين مفضل · EN per branch & category. Data: `branch_purchase_rules.allowed/preferred`. Rules: `allowedFor`.
 
-**H9.6 Spend limit & approval chain — حد الصرف وسلسلة الموافقات**
-- Does: AR فوق الحد يحتاج المدير، وفوق الحد التاني المالك · EN manager then owner. Data: `spendLimit`, `approvalChain`, `approvalFor`, `decideApproval`. Notify: approvers.
+**H9.6 Approval chain — سلسلة الموافقات**
+- Does: AR كل مستوى فوق حده يوافق بالترتيب (من سلسلة «شراء» في الفروع) · EN every tier above its threshold approves, in order (Branches "purchase" chain). Data: Branches `approversFor(chains, "purchase", branchId, total)` via `approvalFor`/`purchaseApproval`, `decideApproval`. Settings: `branch.approvalWithoutPerm`. Notify: approvers.
 
 **H9.7 Branch cut-off — آخر ميعاد للفرع**
 - Does: AR الفرع يطلب قبل ساعة معينة · EN branch ordering cut-off. Data: `cutoff`, `pastBranchCutoff`.
@@ -582,7 +587,7 @@ Headline defaults: Who owner, admin, manager (all branches), branch manager (own
 - Does: AR البضاعة تدخل مخزن محدد لكل فرع · EN receiving location per branch. Data: `receiveLocationId`.
 
 **H9.9 Branch budgets — ميزانية الفرع**
-- Does: AR ميزانية شهرية وتنبيه لما تقرب · EN monthly budget & alert. Data: `monthlyBudget`. Settings: `branch.budgetHardStop`.
+- Does: AR ميزانية الفرع من الفروع: تنبيه لما تقرب، ومنع لو «إيقاف عند الميزانية» شغال · EN the Branches budget: warn near it, block when its hard stop is on. Data: Branches `budgetCheck` via `purchaseBudget` (checked for the whole checkout before anything is written). Settings: `branch.useBudgets`, `branch.budgetScope` (Branches: `sourcing.budgetWarnBp`, `budgetHardStop`).
 
 **H9.10 Branch comparison — مقارنة الفروع**
 - Does: AR كل فرع اشترى بكام ومن مين ووفّر كام · EN spend & savings per branch. KPIs: spend, savings, on-time, fill rate per branch.
@@ -592,15 +597,15 @@ Headline defaults: Who owner, admin, manager (all branches), branch manager (own
 | Key | Setting (AR · EN) | Type | Default | Scope |
 | --- | --- | --- | --- | --- |
 | `branch.transferFirst` | اقترح تحويل داخلي قبل الشراء · Suggest an internal transfer first | bool | true | org |
-| `branch.transferRadiusKm` | نطاق التحويل بين الفروع (كم) · Transfer radius (km) | number | 12 | org |
 | `branch.consolidate` | تجميع طلبات الفروع · Consolidate branches' needs | bool | true | org |
 | `branch.deliverTo` | التوصيل في الطلب المجمع · Consolidated delivery | select: per_branch / central | per_branch | org |
-| `branch.spendLimit` | حد الشراء بدون موافقة (ج.م) · Spend without approval (EGP) | money | 15000 | branch |
-| `branch.monthlyBudget` | ميزانية الفرع الشهرية (ج.م) · Monthly branch budget (EGP) | money | 250000 | branch |
-| `branch.approvalChain` | سلسلة الموافقات · Approval chain | text | manager:15000,owner:50000 | org |
-| `branch.budgetHardStop` | امنع الشراء بعد الميزانية · Block purchases past budget | bool | false | org |
 | `branch.cutoff` | آخر ميعاد طلب للفرع · Branch order cut-off | time | 14:00 | branch |
 | `branch.seeOtherBranches` | الفرع يشوف مخزون الفروع التانية · Branch sees other branches' stock | bool | true | org |
+| `branch.useBudgets` | راجع ميزانية الفرع (من الفروع) قبل الطلب · Check the branch budget (from Branches) | bool | true | org |
+| `branch.budgetScope` | الطلب يتحسب على · An order counts against | select: category / * | category | org |
+| `branch.approvalWithoutPerm` | طلب من غير صلاحية شراء يروح للموافقة · No-permission orders go for approval | bool | true | org |
+| `branch.nearestHub` | الطلب المجمّع يروح لأقرب مخزن مركزي · Consolidated orders to the nearest hub | bool | true | org |
+| `branch.showInternalSources` | اعرض مصادر التوريد الداخلية قبل الموردين · Internal sources before suppliers | bool | true | org |
 
 ## H10. Supplier workspace — مساحة المورد
 

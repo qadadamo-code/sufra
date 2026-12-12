@@ -373,7 +373,7 @@ export function PaymentDialog({ open, onClose, check, payments, shares, tipsEnab
                 </>
               ) : (
                 <>
-                  {L("خد", "Take")} {formatMoney(apply + (isCash ? 0 : tip), { lang })}
+                  {L("خد", "Take")} {formatMoney(fx && fxVal ? fxVal.egp : rounded ? rd.pay : apply + (isCash ? 0 : tip), { lang })}{fx && fxVal ? ` (${Number(fxAmt).toFixed(2)} ${fx.code})` : ""}
                 </>
               )
             ) : (

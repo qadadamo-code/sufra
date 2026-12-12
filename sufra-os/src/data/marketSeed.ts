@@ -330,9 +330,9 @@ export function addMarketDemo(data: SeedData, now: Date) {
   /* branch purchasing rules */
   const S1 = supplierSeedId;
   const rules: BranchPurchaseRule[] = [
-    { id: id("rule:zamalek"), restaurantId: R, createdAt: created, updatedAt: iso(7 * D), branchId: B, point: pt("zamalek"), area: "zamalek", allowed: { meat: [S1(2), S1(3)] }, preferred: { produce: [S1(4)], meat: [S1(3)], dairy: [S1(6)] }, cutoff: "13:00", spendLimit: egp(15000), receiveLocationId: null, transferRadiusKm: 18, centralBranchId: MARKET_BRANCH.central, monthlyBudget: egp(450000), approvalChain: [{ role: "manager", above: egp(15000) }, { role: "owner", above: egp(50000) }] },
-    { id: id("rule:maadi"), restaurantId: R, createdAt: created, updatedAt: iso(7 * D), branchId: MARKET_BRANCH.maadi, point: pt("maadi"), area: "maadi", allowed: {}, preferred: { produce: [S1(5)], poultry: [S1(1)] }, cutoff: "12:00", spendLimit: egp(10000), receiveLocationId: locs[0].id, transferRadiusKm: 18, centralBranchId: MARKET_BRANCH.central, monthlyBudget: egp(300000), approvalChain: [{ role: "manager", above: egp(10000) }, { role: "owner", above: egp(40000) }] },
-    { id: id("rule:central"), restaurantId: R, createdAt: created, updatedAt: iso(7 * D), branchId: MARKET_BRANCH.central, point: pt("obour"), area: "obour", allowed: {}, preferred: { produce: [S1(4)], oils: [S1(12)] }, cutoff: "16:00", spendLimit: egp(60000), receiveLocationId: locs[2].id, transferRadiusKm: 0, centralBranchId: null, monthlyBudget: egp(900000), approvalChain: [{ role: "owner", above: egp(60000) }] },
+    { id: id("rule:zamalek"), restaurantId: R, createdAt: created, updatedAt: iso(7 * D), branchId: B, point: pt("zamalek"), area: "zamalek", allowed: { meat: [S1(2), S1(3)] }, preferred: { produce: [S1(4)], meat: [S1(3)], dairy: [S1(6)] }, cutoff: "13:00", receiveLocationId: null },
+    { id: id("rule:maadi"), restaurantId: R, createdAt: created, updatedAt: iso(7 * D), branchId: MARKET_BRANCH.maadi, point: pt("maadi"), area: "maadi", allowed: {}, preferred: { produce: [S1(5)], poultry: [S1(1)] }, cutoff: "12:00", receiveLocationId: locs[0].id },
+    { id: id("rule:central"), restaurantId: R, createdAt: created, updatedAt: iso(7 * D), branchId: MARKET_BRANCH.central, point: pt("obour"), area: "obour", allowed: {}, preferred: { produce: [S1(4)], oils: [S1(12)] }, cutoff: "16:00", receiveLocationId: locs[2].id },
   ];
 
   /* RFQs & bids */

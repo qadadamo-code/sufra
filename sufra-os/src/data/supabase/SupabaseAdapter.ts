@@ -495,6 +495,33 @@ export class SupabaseAdapter implements Repo {
     this.channels.set(rid, { ch, refs: 1 });
   }
 
+  /**
+   * Live rows for one owner that is not a restaurant (e.g. a market supplier): one channel per `${column}=eq.${value}`,
+   * so the client only subscribes to its own rows (RLS still applies on the server). Events reach `subscribe` listeners
+   * like any other change; `useLive` re-reads on them.
+   */
+  watchRows(collections: CollectionName[], column: string, value: string): Unsubscribe {
+    const key = `rows:${column}:${value}:${collections.join(",")}`;
+    const cur = this.channels.get(key);
+    if (cur) cur.refs++;
+    else {
+      let ch = this.client.channel(key);
+      for (const c of collections) {
+        ch = ch.on("postgres_changes", { event: "*", schema: "public", table: TABLE_NAMES[c], filter: `${column}=eq.${value}` }, (payload) => {
+          const type = payload.eventType === "INSERT" ? "insert" : payload.eventType === "UPDATE" ? "update" : "delete";
+          const row = rowFromDb<AnyRow>((type === "delete" ? payload.old : payload.new) as Record<string, unknown>);
+          if (!row?.id) return;
+          if (type === "delete") this.cacheOf(c).delete(row.id);
+          else this.cacheOf(c).set(row.id, row);
+          this.emit({ collection: c, type, id: row.id, row: row as never, origin: "server" });
+        });
+      }
+      ch.subscribe();
+      this.channels.set(key, { ch, refs: 1 });
+    }
+    return () => this.releaseChannel(key);
+  }
+
   private releaseChannel(rid: string) {
     const cur = this.channels.get(rid);
     if (!cur) return;

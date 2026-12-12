@@ -372,16 +372,8 @@ export interface BranchPurchaseRule extends TenantRow {
   preferred: Partial<Record<MarketCategory, string[]>>;
   /** the branch orders before this hour (its own cut-off) */
   cutoff: string;
-  /** an order above this needs a manager's approval; 0 = no limit */
-  spendLimit: Units;
   /** the warehouse goods enter */
   receiveLocationId: string | null;
-  /** look for surplus in other branches within this distance before buying */
-  transferRadiusKm: number;
-  /** central warehouse / kitchen that can consolidate and supply this branch */
-  centralBranchId: string | null;
-  /** monthly purchasing budget for the branch (0 = none) */
-  monthlyBudget: Units;
-  /** who approves above the spend limit, in order (e.g. manager then owner above 2× the limit) */
-  approvalChain: { role: string; above: Units }[];
+  // approval chains, budgets, central warehouse and transfer rules live with the Branches team
+  // (src/modules/cc/branches/api.ts: approversFor / budgetCheck / rankSources / transferIdeas), not here
 }

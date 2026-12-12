@@ -13,7 +13,7 @@ import { seedPartners } from "./seed";
 import * as svc from "./service";
 import { APPEND_ONLY, diffRows, fromRows, isUuid, NIL_ORG, orgOfPartner, partyDiff, toRows } from "./rows";
 import { connectPartners, disconnectPartners, rpcWriter } from "./connect";
-import { portalAuthMode, toE164 } from "./portalAuth";
+import { counterparty, portalAuthMode, toE164 } from "./portalAuth";
 
 const T = "2026-12-12T10:00:00.000Z";
 let n = 0;
@@ -218,5 +218,50 @@ describe("what partners record in the cloud, the platform's daily run turns into
     const e = getState().escrows.find((x) => x.id === t.escrowId)!;
     expect(e.state).toBe("frozen");
     expect(e.frozen).toBe(major(120));
+  });
+});
+
+describe("/join resume by code in the local demo: code + mobile + the demo SMS code", () => {
+  it("resumes only when all three match", () => {
+    replaceState(seedPartners(T), false);
+    const a = svc.newApplication("driver");
+    svc.saveApplication({ ...a, profile: { ...a.profile, phone: "01112223344" } });
+    expect(svc.resumeWithPhone(a.resumeCode.toLowerCase(), "+20 111 222 3344", svc.DEMO_OTP)?.id).toBe(a.id);
+    expect(svc.resumeWithPhone(a.resumeCode, "01112223344", "123456")).toBeNull(); // wrong SMS code
+    expect(svc.resumeWithPhone(a.resumeCode, "01009998877", svc.DEMO_OTP)).toBeNull(); // another mobile
+    expect(svc.resumeWithPhone("ZZZZ9999", "01112223344", svc.DEMO_OTP)).toBeNull(); // unknown code
+    const b = svc.newApplication("supplier"); // no mobile on the draft yet → cannot be resumed elsewhere
+    expect(svc.resumeWithPhone(b.resumeCode, "", svc.DEMO_OTP)).toBeNull();
+    expect(getState().audit.some((x) => x.action === "application.resumed" && x.entityId === a.id)).toBe(true);
+  });
+  it("adoptApplication puts the server's draft into this device's state once", () => {
+    replaceState(seedPartners(T), false);
+    const a = svc.newApplication("driver");
+    replaceState({ ...getState(), applications: getState().applications.filter((x) => x.id !== a.id) }, false);
+    svc.adoptApplication(a);
+    svc.adoptApplication(a);
+    expect(getState().applications.filter((x) => x.id === a.id)).toHaveLength(1);
+  });
+});
+
+describe("dispute counterparty: a name instead of an id", () => {
+  const D = { id: "dddddddd-0000-4000-8000-0000000000c3", openedBy: { kind: "supplier" as const, refId: "sup-x" }, against: { kind: "driver" as const, refId: "drv-x" } };
+  it("uses the partner row when this device can see it (demo / admin)", async () => {
+    const s = seedPartners(T);
+    const sup = s.partners.find((p) => p.kind === "supplier")!;
+    const drv = s.partners.find((p) => p.kind === "driver")!;
+    const c = await counterparty({ kind: "local" } as unknown as Repo, { ...D, openedBy: sup.ref, against: drv.ref }, drv.ref, s);
+    expect(c).toEqual({ name: sup.name, kind: "supplier", tier: sup.tier });
+  });
+  it("in the cloud asks partner_dispute_counterparty once per dispute; errors fall back to null", async () => {
+    let calls = 0;
+    const repo = { kind: "supabase", client: { rpc: async (fn: string, args: Record<string, unknown>) => { calls++; expect(fn).toBe("partner_dispute_counterparty"); expect(args).toEqual({ p_dispute: D.id }); return { data: { name: "مزارع", kind: "supplier", tier: "gold" }, error: null }; } } } as unknown as Repo;
+    const empty = { partners: [] };
+    expect(await counterparty(repo, D, D.against, empty)).toEqual({ name: "مزارع", kind: "supplier", tier: "gold" });
+    await counterparty(repo, D, D.against, empty);
+    expect(calls).toBe(1);
+    const bad = { kind: "supabase", client: { rpc: async () => ({ data: null, error: { message: "not a side of this dispute" } }) } } as unknown as Repo;
+    expect(await counterparty(bad, { ...D, id: "dddddddd-0000-4000-8000-0000000000c9" }, D.against, empty)).toBeNull();
+    expect(await counterparty({ kind: "local" } as unknown as Repo, D, D.against, empty)).toBeNull();
   });
 });

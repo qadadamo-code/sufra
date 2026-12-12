@@ -20,6 +20,7 @@ import { deliverySlots, cairoParts } from "../lib/eta";
 import { pastBranchCutoff } from "../lib/branch";
 import { pref } from "../settings";
 import { approvalFor, placeOrders } from "../ops";
+import { purchaseBudget } from "../lib/sourcing";
 import { creditProblem } from "../lib/trust";
 import { marketPartner } from "../hooks";
 import { CATEGORIES, CATEGORY, CategoryIcon, Stepper, errText, useActor, useCart, useMarket, useMoney, type MarketData, TierBadge } from "../ui/shared";
@@ -282,9 +283,10 @@ function CheckoutDialog({ open, onClose, onDone, carts, m, orders }: { open: boo
   const partnersCredit = pref<boolean>(m.settings?.values, "trust.partnersCredit") ? marketPartner().restaurantCredit(db.restaurantId) : null;
   const partnersCreditProblem = creditProblem(partnersCredit, total);
   const creditOk = credit.every((x) => x.ok) && !partnersCreditProblem;
-  // a cook (no purchasing permission) requests: every order waits for a manager
-  const rule = can("purchasing.manage") ? m.rule : m.rule ? { ...m.rule, spendLimit: 1 } : null;
-  const approvals = carts.map((c) => approvalFor(rule, c.totals.total)).filter(Boolean).length;
+  // approval chain and budget come from the Branches team; a cook (no purchasing permission) always goes for approval
+  const forceApproval = !can("purchasing.manage") && pref<boolean>(m.prefs, "branch.approvalWithoutPerm", m.ctx.branchId);
+  const approvals = carts.map((c) => approvalFor(m.ctx, c.totals.total, forceApproval)).filter(Boolean).length;
+  const budget = pref<boolean>(m.prefs, "branch.useBudgets", m.ctx.branchId) ? purchaseBudget(m.sourcing, m.ctx.branchId, total) : null;
   const day = cairoParts(now);
 
   const submit = async () => {
@@ -293,7 +295,7 @@ function CheckoutDialog({ open, onClose, onDone, carts, m, orders }: { open: boo
     try {
       const byKey = new Map(stockItems.filter((s) => s.marketKey).map((s) => [s.marketKey!, s.id]));
       const placed = await placeOrders(db, {
-        carts, branch: { ...m.ctx, rule }, window: { kind, from: chosen?.from ?? now.toISOString(), to: chosen?.to ?? now.toISOString() }, payment, deliveryMode: mode, note,
+        carts, branch: m.ctx, forceApproval, window: { kind, from: chosen?.from ?? now.toISOString(), to: chosen?.to ?? now.toISOString() }, payment, deliveryMode: mode, note,
         standing: standing ? { days: [new Date(`${chosen?.day ?? day.day}T12:00:00Z`).getUTCDay()], slot: chosen?.label ?? "", active: true } : null,
         stockOf: (p) => byKey.get(p.key) ?? null,
       }, actor);
@@ -329,7 +331,8 @@ function CheckoutDialog({ open, onClose, onDone, carts, m, orders }: { open: boo
         ]} />
         <Textarea label={L("ملاحظة للمورد", "Note to supplier")} value={note} onChange={(e) => setNote(e.target.value)} rows={2} />
         <Switch checked={standing} onChange={setStanding} label={<span className="inline-flex items-center gap-1.5"><Repeat className="size-4" />{L("كرر الطلب ده كل أسبوع", "Repeat this order weekly")}</span>} description={L("طلب ثابت: نفس السلة نفس اليوم", "Standing order: same cart, same day")} />
-        {approvals ? <p className="flex items-center gap-2 rounded-xl bg-warn-soft px-3 py-2 text-[13px]"><Sparkles className="size-4" />{L(`${approvals} طلب فوق حد الصرف للفرع — هيستنى موافقة المدير قبل ما يوصل للمورد.`, `${approvals} orders are above the branch spend limit — they wait for a manager's approval.`)}</p> : null}
+        {approvals ? <p className="flex items-center gap-2 rounded-xl bg-warn-soft px-3 py-2 text-[13px]"><Sparkles className="size-4" />{L(`${approvals} طلب محتاج موافقة حسب سلسلة موافقات الفرع — هيستنى قبل ما يوصل للمورد.`, `${approvals} orders need approval under the branch's approval chain — they wait before reaching the supplier.`)}</p> : null}
+        {budget && budget.state !== "none" && budget.state !== "ok" ? <p className={cn("flex items-center gap-2 rounded-xl px-3 py-2 text-[13px]", budget.blocked ? "bg-danger-soft text-danger" : "bg-warn-soft")}><AlertTriangle className="size-4" />{budget.blocked ? L(`الطلب ده بيعدّي ميزانية الفرع الشهر ده (${Math.round(budget.usedBp / 100)}%) — مش هيتبعت.`, `This goes past the branch's budget this month (${Math.round(budget.usedBp / 100)}%) — it won't be placed.`) : L(`ميزانية الفرع الشهر ده هتوصل ${Math.round(budget.usedBp / 100)}%`, `The branch budget reaches ${Math.round(budget.usedBp / 100)}% this month`)}</p> : null}
       </div>
     </Dialog>
   );

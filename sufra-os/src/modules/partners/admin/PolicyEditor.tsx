@@ -15,7 +15,7 @@ import { useActor, useRun } from "../hooks";
 import { Pill } from "../ui";
 
 const ALL_SLOTS = Object.keys(SLOT_LABEL) as DocSlot[];
-const RECEIPTS: ReceiptMethod[] = ["otp", "qr", "signature", "photo"];
+const RECEIPTS: ReceiptMethod[] = ["otp", "qr", "signature", "photo", "grn"];
 
 function Num({ label, value, onChange, hint, step = 1 }: { label: ReactNode; value: number; onChange: (n: number) => void; hint?: ReactNode; step?: number }) {
   return <Input label={label} hint={hint} type="number" inputMode="decimal" step={step} value={String(value)} onChange={(e) => onChange(Number(e.target.value))} />;
@@ -89,6 +89,8 @@ export default function PolicyEditor() {
             <div className="grid grid-cols-2 gap-3">
               <Num label={L("أيام التجربة", "Probation days")} value={k.tiers.probationDays} onChange={(n) => setK((x) => ({ ...x, tiers: { ...x.tiers, probationDays: n } }))} />
               <Num label={L("أقل شغل في التجربة", "Probation min jobs")} value={k.tiers.probationMinJobs} onChange={(n) => setK((x) => ({ ...x, tiers: { ...x.tiers, probationMinJobs: n } }))} />
+              <Num label={L("أقصى قيمة طلب في التجربة (جنيه، 0 = بلا حد)", "Probation max order value (EGP, 0 = no cap)")} value={k.tiers.probationCaps.maxOrderValue === null ? 0 : k.tiers.probationCaps.maxOrderValue / 100_000} onChange={(n) => setK((x) => ({ ...x, tiers: { ...x.tiers, probationCaps: { ...x.tiers.probationCaps, maxOrderValue: n > 0 ? Math.round(n * 100_000) : null } } }))} />
+              <Num label={L("أقصى طلبات مفتوحة في التجربة (0 = بلا حد)", "Probation max open orders (0 = no cap)")} value={k.tiers.probationCaps.maxOpenOrders ?? 0} onChange={(n) => setK((x) => ({ ...x, tiers: { ...x.tiers, probationCaps: { ...x.tiers.probationCaps, maxOpenOrders: n > 0 ? Math.floor(n) : null } } }))} />
               <Num label={L("إنذارات قبل الإيقاف", "Warnings before suspension")} value={k.tiers.warningsBeforeSuspend} onChange={(n) => setK((x) => ({ ...x, tiers: { ...x.tiers, warningsBeforeSuspend: n } }))} />
               <Num label={L("مدة الإيقاف (يوم)", "Suspension days")} value={k.tiers.suspendDays} onChange={(n) => setK((x) => ({ ...x, tiers: { ...x.tiers, suspendDays: n } }))} />
               <Select label={L("مستند منتهي", "Expired document")} value={k.tiers.expiredDocAction} onChange={(e) => setK((x) => ({ ...x, tiers: { ...x.tiers, expiredDocAction: e.target.value as "warn" | "suspend" } }))} options={[{ value: "warn", label: L("إنذار", "Warn") }, { value: "suspend", label: L("إيقاف", "Suspend") }]} />

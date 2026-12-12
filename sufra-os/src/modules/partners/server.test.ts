@@ -162,3 +162,61 @@ describe("partners server: dispute evidence (private bucket, sides only, typed, 
     expect(JSON.stringify(body)).not.toContain("secret");
   });
 });
+
+describe("partners server: /join resume by code (code + the applicant's confirmed phone)", () => {
+  const SMS = { ...ENV, SMS_PROVIDER_KEY: "on" };
+  const APP = { id: ORG, kind: "driver", code: "PA-000009", resumeCode: "ABCD2345", status: "draft", updatedAt: "2026-12-10T10:00:00.000Z", profile: { name: "عمرو", phone: "0111 222 3344" } };
+  const NOW = Date.parse("2026-12-12T10:00:00.000Z");
+  function server(o: { phone?: string | null; confirmed?: boolean; rows?: unknown[]; ttl?: number } = {}) {
+    return deps(SMS, (url) => {
+      if (url.endsWith("/auth/v1/user")) return o.phone === null ? json({}, 401) : json({ id: "u9", phone: o.phone ?? "201112223344", phone_confirmed_at: o.confirmed === false ? null : "2026-12-12T09:59:00Z" });
+      if (url.includes("kind=eq.policy")) return json([{ ttl: o.ttl ?? 30 }]);
+      if (url.includes("kind=eq.application")) return json(o.rows ?? [{ id: ORG, status: "draft", data: APP }]);
+      if (url.includes("/rest/v1/partner_docs") ) return json({}, 201);
+      return json({});
+    });
+  }
+  const resume = (d: PartnersDeps, code = "ABCD2345", auth: string | null = "Bearer phone-session") => handlePartners(post({ action: "resume", code }, auth ?? undefined), d);
+  const withLimits = (d: PartnersDeps) => ({ ...d, resumeLimiter: new RateLimiter(100, 1), resumeCodeLimiter: new RateLimiter(100, 1), now: () => NOW });
+
+  it("returns the draft when the code and the confirmed phone match, and audits it", async () => {
+    const { d, calls } = server();
+    const r = await resume(withLimits(d));
+    expect(r.status).toBe(200);
+    expect((await r.json()).application.id).toBe(ORG);
+    const lookup = calls.find((c) => c.url.includes("kind=eq.application"))!;
+    expect(lookup.url).toContain("data->>resumeCode=eq.ABCD2345");
+    const audit = calls.find((c) => c.init?.method === "POST" && String(c.init.body).includes("application.resumed"));
+    expect(audit).toBeTruthy();
+    expect(String(audit!.init!.body)).not.toContain("3344"); // no phone numbers in the audit
+  });
+
+  it("needs SMS set up, a phone session, and answers the same 404 for every mismatch", async () => {
+    const off = deps(ENV, () => json({}));
+    expect((await resume(withLimits(off.d))).status).toBe(501);
+    expect((await (await resume(withLimits(off.d))).json()).error).toContain("needs owner setup: SMS_PROVIDER_KEY");
+    expect((await resume(withLimits(server().d), "abc")).status).toBe(400);
+    expect((await resume(withLimits(server().d), "ABCD2345", null)).status).toBe(401);
+    expect((await resume(withLimits(server({ phone: null }).d))).status).toBe(401);
+    expect((await resume(withLimits(server({ confirmed: false }).d))).status).toBe(401);
+    const bodies = new Set<string>();
+    for (const o of [{ phone: "201009998877" }, { rows: [] }, { rows: [{ id: ORG, status: "under_review", data: APP }] }, { ttl: 1 }, { rows: [{ id: ORG, status: "draft", data: { ...APP, profile: { phone: "" } } }] }]) {
+      const r = await resume(withLimits(server(o).d));
+      expect(r.status).toBe(404);
+      bodies.add(await r.text());
+    }
+    expect(bodies.size).toBe(1);
+  });
+
+  it("is rate limited per client and per code", async () => {
+    const { d } = server();
+    const perClient = { ...d, resumeLimiter: new RateLimiter(2, 0), resumeCodeLimiter: new RateLimiter(100, 0), now: () => NOW };
+    expect((await resume(perClient)).status).toBe(200);
+    expect((await resume(perClient)).status).toBe(200);
+    expect((await resume(perClient)).status).toBe(429);
+    const perCode = { ...d, resumeLimiter: new RateLimiter(100, 0), resumeCodeLimiter: new RateLimiter(1, 0), now: () => NOW };
+    expect((await resume(perCode)).status).toBe(200);
+    expect((await resume(perCode)).status).toBe(429);
+    expect((await resume(perCode, "ZZZZ2345")).status).toBe(200); // another code has its own budget (the fake returns the row for any code)
+  });
+});

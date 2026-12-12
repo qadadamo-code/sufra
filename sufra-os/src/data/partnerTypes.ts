@@ -55,6 +55,16 @@ export interface PartnerStandingV1 {
   /** restaurants only: the computed credit limit in Units */
   creditLimit: Units | null;
   since: string | null;
+  /** added: the caps while the partner is on probation (null when not on probation / unknown partner) */
+  limits?: ProbationCaps | null;
+}
+
+/** what a partner on probation may take on at once (policy kinds[k].tiers.probationCaps); null = no cap */
+export interface ProbationCaps {
+  /** largest single order / shipment value, Units */
+  maxOrderValue: Units | null;
+  /** most orders / jobs open at the same time */
+  maxOpenOrders: number | null;
 }
 
 /* ───────── documents ───────── */
@@ -375,7 +385,8 @@ export interface Partner {
 
 export type TxnKind = "market_order" | "shipment" | "delivery";
 export type TxnStatus = "placed" | "in_transit" | "delivered" | "received" | "disputed" | "closed" | "cancelled";
-export type ReceiptMethod = "otp" | "qr" | "signature" | "photo";
+/** grn = the buyer's Goods Received Note (Market): the receipt carries its number in `grnRef` */
+export type ReceiptMethod = "otp" | "qr" | "signature" | "photo" | "grn";
 
 export interface TrustReceipt {
   method: ReceiptMethod;
@@ -386,6 +397,8 @@ export interface TrustReceipt {
   /** value of items short / refused at receipt (Units) */
   shortAmount: Units;
   auto: boolean;
+  /** method "grn": the Goods Received Note number */
+  grnRef?: string | null;
 }
 
 export interface TrustTxn {
@@ -573,6 +586,8 @@ export interface KindPolicy {
     warningsBeforeSuspend: number;
     suspendDays: number;
     expiredDocAction: "warn" | "suspend";
+    /** limits while on probation (Market / Logistics read them from the standing) */
+    probationCaps: ProbationCaps;
   };
   trust: {
     receiptMethods: ReceiptMethod[];

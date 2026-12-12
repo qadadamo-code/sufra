@@ -11,6 +11,7 @@ import { approvalFor, awardRfq, decideApproval, MarketError, openDispute, payOrd
 import { splitCart } from "./lib/cart";
 import { marketOrderDeliveryRequest, registerMarketDeliveryProvider, registerMarketPartnerHooks, setMarketOrderDeliveryStatus } from "./hooks";
 import { OPEN_TRUST } from "./lib/trust";
+import { readState } from "@/modules/cc/branches/api";
 
 const boss = { id: null, name: "المدير", canApprove: true };
 const T0 = "2026-11-10T00:00:00.000Z";
@@ -98,13 +99,23 @@ describe("market operations wired into stores & finance", async () => {
     await expect(rateOrder(db, (await db.get("marketOrders", order.id))!, { price: 5, speed: 5, quality: 5, packaging: 5, communication: 5, note: "" }, boss)).rejects.toThrow();
   });
 
-  it("spend limit → approval chain; the supplier can't confirm before approval", async () => {
-    const rule = { spendLimit: egp(500), approvalChain: [{ role: "manager", above: egp(500) }, { role: "owner", above: egp(1000) }] } as never;
-    expect(approvalFor(rule, egp(800))!.steps.map((s) => s.role)).toEqual(["manager"]);
-    expect(approvalFor(rule, egp(1500))!.steps.map((s) => s.role)).toEqual(["manager", "owner"]);
-    expect(approvalFor(rule, egp(400))).toBeNull();
+  it("approval chain from Branches; budgets from Branches; the supplier can't confirm before approval", async () => {
+    // the Branches team's rows (branch_docs): a purchase chain and this month's budget for the branch
+    const d = (kind: string, data: object) => ({ id: `${kind}-${Math.random()}`, createdAt: "", updatedAt: "", restaurantId: db.restaurantId, kind, branchId: null, code: kind, name: kind, status: "active", date: null, amount: 0, data, createdBy: null });
+    const month = new Date().toISOString().slice(0, 7);
+    const sourcing = readState([
+      d("settings", { sourcing: { budgetHardStop: true } }),
+      d("chain", { branchId: null, kind: "purchase", tiers: [{ role: "manager", above: egp(500) }, { role: "owner", above: egp(1000) }] }),
+      d("budget", { branchId: branch.branchId, month, category: "*", amount: egp(100_000), spent: 0 }),
+    ] as never);
+    expect(approvalFor({ branchId: branch.branchId, sourcing }, egp(800))!.steps.map((s) => s.role)).toEqual(["manager"]);
+    expect(approvalFor({ branchId: branch.branchId, sourcing }, egp(1500))!.steps.map((s) => s.role)).toEqual(["manager", "owner"]);
+    expect(approvalFor({ branchId: branch.branchId, sourcing }, egp(400))).toBeNull();
     const carts = splitCart([{ productId: product.id, packId: "kg", qty: 15 }], [product], [sup]);
-    let [o] = await placeOrders(db, { carts, branch: { ...branch, rule: { ...(rule as object), branchId: branch.branchId } as never }, window: { kind: "asap", from: T0, to: T0 }, payment: "cod", deliveryMode: "sufra", note: "" }, boss);
+    // over the branch budget with the Branches hard stop on → refused before anything is written
+    const tight = readState([d("settings", { sourcing: { budgetHardStop: true } }), d("budget", { branchId: branch.branchId, month, category: "*", amount: egp(100), spent: 0 })] as never);
+    await expect(placeOrders(db, { carts, branch: { ...branch, sourcing: tight }, window: { kind: "asap", from: T0, to: T0 }, payment: "cod", deliveryMode: "sufra", note: "" }, boss)).rejects.toThrow(/ميزانية/);
+    let [o] = await placeOrders(db, { carts, branch: { ...branch, sourcing }, window: { kind: "asap", from: T0, to: T0 }, payment: "cod", deliveryMode: "sufra", note: "" }, boss);
     expect(o.approval?.steps).toHaveLength(2);
     await expect(supplierAct(db.repo, o, "confirm", me)).rejects.toThrow(/موافقة/);
     await decideApproval(db, o, "manager", "approved", boss);

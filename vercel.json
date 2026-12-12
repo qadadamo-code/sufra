@@ -149,6 +149,11 @@
       "schedule": "*/15 * * * *",
       "path": "/api/voice-cron",
       "requestMethod": "GET"
+    },
+    "partners-daily": {
+      "schedule": "17 1 * * *",
+      "path": "/api/partners-daily",
+      "requestMethod": "GET"
     }
   }
 }

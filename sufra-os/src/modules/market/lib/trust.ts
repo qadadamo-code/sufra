@@ -2,7 +2,7 @@
  * Partners & Trust inside the market — pure rules on top of a supplier's standing (src/modules/partners/api.ts):
  *   - suspended / banned (canTransact false): out of the catalogue, RFQ matching and bidding (treated as "suspended")
  *   - tier: a badge, and a small bonus / malus in "best overall" ranking
- *   - probation: per-order value cap and open-orders cap (platform settings trust.probation*)
+ *   - probation: per-order value cap and open-orders cap (Partners' policy caps; else platform settings trust.probation*)
  *   - restaurant pay-later: limited by the restaurant's Partners credit limit (available)
  * The wiring to the partners store lives in ../partnersBridge.ts; these functions take plain values so they test alone.
  */
@@ -16,6 +16,8 @@ export interface SupplierTrust {
   tierLabel: Localized | null;
   reason: Localized | null;
   partnerId: string | null;
+  /** Partners' probation caps (policy); when set they win over the market's own trust.probation* settings */
+  limits?: { maxOrderValue: Units | null; maxOpenOrders: number | null } | null;
 }
 export const OPEN_TRUST: SupplierTrust = { canTransact: true, tier: null, tierLabel: null, reason: null, partnerId: null };
 
@@ -41,7 +43,10 @@ export function applyTrust(suppliers: MarketSupplier[], trustOf: (id: string) =>
 /** why this supplier cannot take this order now, or null */
 export function trustProblem(t: SupplierTrust, total: Units, openOrders: number, cap: { maxOrder: Units; maxOpen: number }): string | null {
   if (!t.canTransact) return `المورد موقوف من الشركاء${t.reason ? `: ${t.reason.ar}` : ""}`;
-  if (t.tier === "probation") {
+  if (t.limits) {
+    if (t.limits.maxOrderValue !== null && total > t.limits.maxOrderValue) return "المورد تحت التجربة: الطلب أكبر من الحد المسموح";
+    if (t.limits.maxOpenOrders !== null && openOrders >= t.limits.maxOpenOrders) return "المورد تحت التجربة: وصل لأقصى عدد طلبات مفتوحة";
+  } else if (t.tier === "probation") {
     if (cap.maxOrder > 0 && total > cap.maxOrder) return "المورد تحت التجربة: الطلب أكبر من الحد المسموح";
     if (cap.maxOpen > 0 && openOrders >= cap.maxOpen) return "المورد تحت التجربة: وصل لأقصى عدد طلبات مفتوحة";
   }

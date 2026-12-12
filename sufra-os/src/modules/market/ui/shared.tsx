@@ -2,6 +2,7 @@
  * Shared state and small pieces of the restaurant side of السوق: the market data the branch can see, the branch context
  * (point, area, purchasing rule), the finance actor, the cart (kept per restaurant in localStorage) and labels.
  */
+import { readState } from "@/modules/cc/branches/api";
 import { useMemo, useSyncExternalStore, type ReactNode } from "react";
 import { Apple, Beef, Coffee, Croissant, Drumstick, Droplets, Milk, Package, Soup, SprayCan, Wheat } from "lucide-react";
 import { useSession } from "@/auth/session";
@@ -66,6 +67,9 @@ export function useMarket() {
   const products = useLive("marketProducts", undefined, { unscoped: true }).data;
   const lists = useLive("marketPriceLists", { where: { restaurantId: restaurant?.id ?? "-" } }, { unscoped: true }).data;
   const rules = useLive("branchPurchaseRules").data;
+  // the Branches team's rows: approval chains, budgets, source nodes, branch locations (src/modules/cc/branches/api.ts)
+  const branchDocs = useLive("branchDocs").data;
+  const sourcing = useMemo(() => readState(branchDocs), [branchDocs]);
   const prefsRow = useLive("marketPrefs").data[0] ?? null;
   const settings = useLive("marketSettings", undefined, { unscoped: true }).data[0] ?? null;
   const raw = useLive("marketSuppliers", undefined, { unscoped: true }).data;
@@ -77,12 +81,12 @@ export function useMarket() {
     const branch = branches.find((b) => b.id === branchId) ?? branches[0] ?? null;
     const point = rule?.point ?? FALLBACK.point;
     const area = rule?.area ?? FALLBACK.area;
-    const ctx: BranchCtx = { branchId: branch?.id ?? "", branchName: branch?.name.ar ?? "", restaurantName: restaurant?.name.ar ?? "", point, rule };
+    const ctx: BranchCtx = { branchId: branch?.id ?? "", branchName: branch?.name.ar ?? "", restaurantName: restaurant?.name.ar ?? "", point, rule, sourcing };
     const supplierOf = (id: string) => suppliers.find((s) => s.id === id);
     const trustOf = (id: string) => marketPartner().standing(id);
     const branchName = (id: string) => branches.find((b) => b.id === id)?.name ?? { ar: "—", en: "—" };
-    return { suppliers, products, lists, rules, rule, branch, branches, point, area, areaName: areaById(area)?.name ?? null, ctx, prefs: prefsRow?.values ?? {}, prefsRow, settings, supplierOf, trustOf, branchName, trustV };
-  }, [trustV, suppliers, products, lists, rules, prefsRow, settings, branches, branchId, restaurant]);
+    return { suppliers, products, lists, rules, rule, branch, branches, point, area, areaName: areaById(area)?.name ?? null, ctx, sourcing, prefs: prefsRow?.values ?? {}, prefsRow, settings, supplierOf, trustOf, branchName, trustV };
+  }, [trustV, suppliers, products, lists, rules, sourcing, prefsRow, settings, branches, branchId, restaurant]);
 }
 export type MarketData = ReturnType<typeof useMarket>;
 

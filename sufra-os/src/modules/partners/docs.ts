@@ -3,7 +3,7 @@
  * Spec: docs/spec/partners-trust.md (data & storage). When the server says 501 ("needs owner setup: …") or there is no
  * server (local demo), the file is kept as a local stub path so the whole flow still works; nothing is ever public.
  */
-import type { DocSlot, PartnerDocument } from "@/data/partnerTypes";
+import type { DocSlot, PartnerApplication, PartnerDocument } from "@/data/partnerTypes";
 import { uuid } from "@/lib/id";
 
 export const MAX_DOC_BYTES = 8 * 1024 * 1024;
@@ -136,5 +136,22 @@ export async function mirrorApplication(application: unknown): Promise<boolean> 
     return r.ok;
   } catch {
     return false;
+  }
+}
+
+export type ResumeError = "phone" | "not_found" | "slow_down" | "setup" | "offline";
+/**
+ * /join resume on another device (cloud): the resume code + the Supabase session of the applicant's phone (signed in with
+ * an SMS code just before). The server checks the code, that the phone matches the application, and rate-limits.
+ */
+export async function resumeFromServer(code: string, repo: unknown): Promise<{ ok: true; application: PartnerApplication } | { ok: false; error: ResumeError }> {
+  const token = await tokenOf(repo);
+  if (!token) return { ok: false, error: "phone" };
+  try {
+    const r = await fetch(`${base()}/api/partners`, { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${token}` }, body: JSON.stringify({ action: "resume", code: code.trim().toUpperCase() }) });
+    if (r.ok) return { ok: true, application: ((await r.json()) as { application: PartnerApplication }).application };
+    return { ok: false, error: r.status === 401 ? "phone" : r.status === 429 ? "slow_down" : r.status === 501 ? "setup" : "not_found" };
+  } catch {
+    return { ok: false, error: "offline" };
   }
 }

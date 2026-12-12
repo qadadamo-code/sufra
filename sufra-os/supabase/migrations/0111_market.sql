@@ -272,12 +272,7 @@ create table if not exists public.branch_purchase_rules (
   allowed             jsonb not null default '{}',
   preferred           jsonb not null default '{}',
   cutoff              text not null default '',
-  spend_limit         bigint not null default 0,
   receive_location_id text,
-  transfer_radius_km  numeric not null default 5,
-  central_branch_id   text,
-  monthly_budget      bigint not null default 0,
-  approval_chain      jsonb not null default '[]',
   created_at          timestamptz not null default now(),
   updated_at          timestamptz not null default now(),
   unique (restaurant_id, branch_id)
@@ -600,3 +595,22 @@ create policy branch_purchase_rules_delete on public.branch_purchase_rules for d
 
 insert into public.market_settings (collection_bp, fee_vat_bp, featured_weekly, default_rfq_hours)
 select 250, 1400, 50000000, 24 where not exists (select 1 from public.market_settings);
+
+-- realtime: the supplier workspace subscribes by supplier_id (its own rows) and restaurants by restaurant_id; RLS still filters
+do $$
+declare t text;
+begin
+  if exists (select 1 from pg_publication where pubname = 'supabase_realtime') then
+    foreach t in array array['market_suppliers', 'market_supplier_users', 'market_products', 'market_price_lists', 'market_rfqs', 'market_bids', 'market_orders', 'market_disputes'] loop
+      begin
+        execute format('alter publication supabase_realtime add table public.%I', t);
+      exception when duplicate_object then null;
+      end;
+    end loop;
+  end if;
+end $$;
+
+-- approval chains, budgets, central warehouse and transfer radius moved to the Branches team (branch_docs); drop the copies
+alter table public.branch_purchase_rules
+  drop column if exists spend_limit, drop column if exists transfer_radius_km, drop column if exists central_branch_id,
+  drop column if exists monthly_budget, drop column if exists approval_chain;

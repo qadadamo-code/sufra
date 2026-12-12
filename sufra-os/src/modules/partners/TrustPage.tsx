@@ -44,6 +44,7 @@ export default function TrustPage() {
   const [rate, setRate] = useState<TrustTxn | null>(null);
   const [method, setMethod] = useState<ReceiptMethod>("otp");
   const [short, setShort] = useState("");
+  const [grn, setGrn] = useState("");
   const [reason, setReason] = useState<DisputeReason>("short_qty");
   const [claimed, setClaimed] = useState("");
   const [desc, setDesc] = useState("");
@@ -72,7 +73,7 @@ export default function TrustPage() {
   const rs = summarize(s.ratings, ref, s.policy);
   const methods = (t: TrustTxn) => s.policy.kinds[t.seller.kind].trust.receiptMethods;
   const nameOf = (r: TrustTxn["seller"]) => partnerByRef(s, r)?.name ?? r.refId.slice(0, 8);
-  const reset = () => { setReceipt(null); setDispute(null); setRate(null); setShort(""); setClaimed(""); setDesc(""); setTags([]); setComment(""); setStars(5); };
+  const reset = () => { setGrn(""); setReceipt(null); setDispute(null); setRate(null); setShort(""); setClaimed(""); setDesc(""); setTags([]); setComment(""); setStars(5); };
   return (
     <div className="grid gap-5">
       <PageHeader icon={<ShieldCheck />} title={L("الثقة والائتمان", "Trust & credit")} subtitle={L("مستواك، حد الشراء الآجل، استلام الطلبات والنزاعات", "Your level, credit limit, receipts and disputes")} actions={<span className="flex items-center gap-2"><TierBadge tier={me.tier} /><StatusBadge status={me.status} /></span>} />
@@ -136,9 +137,10 @@ export default function TrustPage() {
         </ul>
       </Card>
 
-      <Dialog open={!!receipt} onClose={reset} title={L("إثبات الاستلام", "Proof of receipt")} description={receipt ? `${receipt.code} · ${money(receipt.amount)}` : undefined} footer={<><Button variant="ghost" onClick={reset}>{L("رجوع", "Back")}</Button><Button onClick={() => { if (receipt && run(() => confirmReceipt(receipt.id, { method, by: actor, geo: null, photo: null, shortAmount: major(Number(short) || 0) }), L("اتأكد الاستلام", "Receipt confirmed")) !== undefined) reset(); }}>{L("تأكيد", "Confirm")}</Button></>}>
+      <Dialog open={!!receipt} onClose={reset} title={L("إثبات الاستلام", "Proof of receipt")} description={receipt ? `${receipt.code} · ${money(receipt.amount)}` : undefined} footer={<><Button variant="ghost" onClick={reset}>{L("رجوع", "Back")}</Button><Button onClick={() => { if (receipt && run(() => confirmReceipt(receipt.id, { method, by: actor, geo: null, photo: null, shortAmount: major(Number(short) || 0), ...(method === "grn" ? { grnRef: grn.trim() || null } : {}) }), L("اتأكد الاستلام", "Receipt confirmed")) !== undefined) reset(); }}>{L("تأكيد", "Confirm")}</Button></>}>
         <div className="grid gap-3">
-          <div className="flex flex-wrap gap-2">{receipt ? methods(receipt).map((m) => <Pill key={m} active={method === m} onClick={() => setMethod(m)}>{m === "otp" ? L("كود من المورد", "Supplier code") : m === "qr" ? "QR" : m === "signature" ? L("توقيع", "Signature") : L("صورة", "Photo")}</Pill>) : null}</div>
+          <div className="flex flex-wrap gap-2">{receipt ? methods(receipt).map((m) => <Pill key={m} active={method === m} onClick={() => setMethod(m)}>{m === "otp" ? L("كود من المورد", "Supplier code") : m === "qr" ? "QR" : m === "signature" ? L("توقيع", "Signature") : m === "grn" ? L("إذن استلام", "GRN") : L("صورة", "Photo")}</Pill>) : null}</div>
+          {method === "grn" ? <Input label={L("رقم إذن الاستلام", "GRN number")} value={grn} onChange={(e) => setGrn(e.target.value)} dir="ltr" /> : null}
           <Input label={L("قيمة الناقص أو المرفوض (جنيه)", "Value short or refused (EGP)")} inputMode="decimal" value={short} onChange={(e) => setShort(e.target.value)} hint={L("لو فيه ناقص بيتفتح نزاع تلقائي والمبلغ بيتجمّد", "A shortage opens a dispute and freezes that amount")} />
         </div>
       </Dialog>

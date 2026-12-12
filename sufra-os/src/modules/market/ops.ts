@@ -16,11 +16,11 @@ import { SUPPLIER } from "@/modules/cc/finance/purchases";
 import type { Actor } from "@/modules/cc/finance/journalOps";
 import { saveQcReceipt } from "@/modules/cc/stores/lotsOps";
 import { qcKindOf } from "@/modules/cc/stores/lots";
-import { toLine, lineUnit } from "@/modules/cc/lib";
-import { applyMoves } from "@/modules/inventory/stock";
+import { toLine } from "@/modules/cc/lib";
 import { cairoParts } from "./lib/eta";
 import { commission, invoiceTotals, orderTotals } from "./lib/pricing";
-import { needsApproval, splitToBranches, type TransferSuggestion } from "./lib/branch";
+import { splitToBranches } from "./lib/branch";
+import { purchaseApproval, purchaseBudget, type BranchState } from "./lib/sourcing";
 import { nextStatus, type OrderAction } from "./lib/orders";
 import { allocationProblems, bidProblem, type Allocation } from "./lib/rfq";
 import type { SupplierCart } from "./lib/cart";
@@ -36,7 +36,7 @@ export async function trustGate(repo: Repo, x: { supplierId: string; restaurantI
   const settings = (await repo.list("marketSettings"))[0] ?? null;
   const values = settings?.values ?? {};
   const t = marketPartner().standing(x.supplierId);
-  const open = t.tier === "probation" ? (await repo.list("marketOrders", { where: { supplierId: x.supplierId } })).filter((o) => OPEN_STATES.has(o.status)).length : 0;
+  const open = t.tier === "probation" || t.limits ? (await repo.list("marketOrders", { where: { supplierId: x.supplierId } })).filter((o) => OPEN_STATES.has(o.status)).length : 0;
   const p = trustProblem(t, x.total, open, { maxOrder: pref<number>(values, "trust.probationMaxOrder") * 100_000, maxOpen: pref<number>(values, "trust.probationMaxOpen") });
   if (p) throw new MarketError(p);
   if (x.payment === "credit" && pref<boolean>(values, "trust.partnersCredit")) {
@@ -60,6 +60,8 @@ export interface BranchCtx {
   restaurantName: string;
   point: MarketOrder["point"];
   rule: BranchPurchaseRule | null;
+  /** the Branches team's state (approval chains, budgets, sources) — read with readState(useLive("branchDocs").data) */
+  sourcing?: BranchState | null;
 }
 export interface CheckoutInput {
   carts: SupplierCart[];
@@ -72,6 +74,8 @@ export interface CheckoutInput {
   source?: MarketOrder["source"];
   /** extra lines' stock mapping: productId → stock item id */
   stockOf?: (p: MarketProduct) => string | null;
+  /** the buyer has no purchasing permission: the order goes for approval even under the chain's first tier */
+  forceApproval?: boolean;
 }
 
 async function nextOrderNo(repo: Repo) {
@@ -79,13 +83,13 @@ async function nextOrderNo(repo: Repo) {
   return `MK-${Math.max(1000, ...all.map((o) => Number(o.number.replace(/\D/g, "")) || 0)) + 1}`;
 }
 
-/** approval chain for an order above the branch's spend limit (manager, then owner above the second threshold) */
-export function approvalFor(rule: BranchPurchaseRule | null, total: Units): MarketOrder["approval"] {
-  if (!rule || !needsApproval(rule, total)) return null;
-  const chain = rule.approvalChain.length ? rule.approvalChain : [{ role: "manager", above: rule.spendLimit }];
-  const steps = chain.filter((s) => total > s.above).map((s) => ({ role: s.role, by: null, at: null, decision: "pending" as const }));
-  return steps.length ? { needed: true, steps } : null;
+/** approval steps for an order at this branch: the Branches team's purchase chain (approversFor), nothing local */
+export function approvalFor(branch: Pick<BranchCtx, "branchId" | "sourcing">, total: Units, force = false): MarketOrder["approval"] {
+  return purchaseApproval(branch.sourcing ?? null, branch.branchId, total, force);
 }
+
+/** the category an order counts against in the branch budget (settings: branch.budgetScope) */
+const budgetCategory = (lines: { category: string }[], scope: string) => (scope === "category" && lines.length && lines.every((l) => l.category === lines[0].category) ? lines[0].category : "*");
 
 /** السلة → طلب شراء لكل مورد */
 export async function placeOrders(db: Db, v: CheckoutInput, actor: Actor): Promise<MarketOrder[]> {
@@ -93,6 +97,21 @@ export async function placeOrders(db: Db, v: CheckoutInput, actor: Actor): Promi
   if (!carts.length) throw new MarketError("السلة فاضية");
   const blocked = carts.find((c) => c.problems.some((p) => p === "min_order" || p === "min_lines"));
   if (blocked) throw new MarketError(`طلب ${blocked.supplier.name.ar} أقل من الحد الأدنى للمورد`);
+  // the branch budget (Branches team) for the whole checkout, before anything is written
+  const prefs = (await db.list("marketPrefs"))[0]?.values ?? {};
+  const budgetNote = new Map<string, string>();
+  if (v.branch.sourcing && pref<boolean>(prefs, "branch.useBudgets", v.branch.branchId)) {
+    const scope = pref<string>(prefs, "branch.budgetScope", v.branch.branchId);
+    const pending = new Map<string, Units>();
+    for (const c of carts) {
+      const cat = budgetCategory(c.lines.map((l) => ({ category: l.product.category })), scope);
+      const amount = (pending.get(cat) ?? 0) + c.totals.total;
+      pending.set(cat, amount);
+      const b = purchaseBudget(v.branch.sourcing, v.branch.branchId, amount, cat);
+      if (b?.blocked) throw new MarketError(`الطلب ده بيعدّي ميزانية الفرع الشهر ده (${Math.round(b.usedBp / 100)}%)`);
+      if (b && (b.state === "warn" || b.state === "over")) budgetNote.set(c.supplier.id, `ميزانية الفرع ${Math.round(b.usedBp / 100)}%`);
+    }
+  }
   const out: MarketOrder[] = [];
   const groupId = carts.length > 1 ? crypto.randomUUID() : null;
   for (const c of carts) {
@@ -105,13 +124,13 @@ export async function placeOrders(db: Db, v: CheckoutInput, actor: Actor): Promi
     });
     const totals = orderTotals(lines);
     await trustGate(db.repo, { supplierId: c.supplier.id, restaurantId: db.restaurantId, total: totals.total, payment: v.payment });
-    const approval = approvalFor(v.branch.rule, totals.total);
+    const approval = approvalFor(v.branch, totals.total, !!v.forceApproval && pref<boolean>(prefs, "branch.approvalWithoutPerm", v.branch.branchId));
     const row = await db.insert("marketOrders", {
       number: await nextOrderNo(db.repo), supplierId: c.supplier.id, branchId: v.branch.branchId, restaurantName: v.branch.restaurantName, branchName: v.branch.branchName, point: v.branch.point,
       source: v.source ?? { kind: "cart", rfqId: null, groupId }, lines, status: "placed", window: v.window,
       payment: { terms: v.payment, status: "unpaid", paid: 0, dueDate: v.payment === "credit" ? new Date(Date.now() + c.supplier.credit.days * 86_400_000).toISOString().slice(0, 10) : null, intentId: null },
       deliveryMode: v.deliveryMode, deliveryRef: null, totals: { ...totals, commission: commission(c.supplier.plan, totals.net) }, grn: null, invoice: null, receipts: [], rating: null,
-      events: [ev("restaurant", actor.name, "place", approval ? "مستني موافقة" : undefined)], note: v.note.trim(), approvedBy: null, approval, standing: v.standing ?? null, escrow: null,
+      events: [ev("restaurant", actor.name, "place", [approval ? "مستني موافقة" : "", budgetNote.get(c.supplier.id) ?? ""].filter(Boolean).join(" · ") || undefined)], note: v.note.trim(), approvedBy: null, approval, standing: v.standing ?? null, escrow: null,
     });
     if (v.payment === "online") {
       const held = await marketPartner().escrowHold(row);
@@ -428,19 +447,6 @@ export async function rateOrder(db: Db, order: MarketOrder, r: Omit<NonNullable<
     await db.repo.update("marketSuppliers", sup.id, { rating: { count: n + 1, avg: avg(sup.rating.avg, mean), price: avg(sup.rating.price, r.price), speed: avg(sup.rating.speed, r.speed), quality: avg(sup.rating.quality, r.quality), packaging: avg(sup.rating.packaging, r.packaging), communication: avg(sup.rating.communication, r.communication) } });
   }
   await log(db.repo, { restaurantId: db.restaurantId, supplierId: order.supplierId, entity: "marketOrders", entityId: order.id, action: "order.rate", side: "restaurant", actor: actor.name, data: { ...r } });
-}
-
-/** تحويل داخلي بدل الشراء: stock moves out of the other branch / central warehouse into this branch's store */
-export async function transferInternal(db: Db, s: TransferSuggestion, to: { branchId: string; locationId: string }, actor: Actor) {
-  const items = new Map((await db.list("stockItems")).map((i) => [i.id, i]));
-  const it = items.get(s.itemId);
-  if (!it) throw new MarketError("الصنف مش موجود");
-  const groupId = crypto.randomUUID();
-  const out = await applyMoves(db, [{ itemId: s.itemId, locationId: s.fromLocationId, branchId: s.fromBranchId, kind: "transfer_out", qty: -s.qty, refType: "market_transfer", refId: groupId, groupId, note: `تحويل داخلي من السوق (${actor.name})` }], { items });
-  const value = -out.reduce((a, m) => a + m.value, 0);
-  await applyMoves(db, [{ itemId: s.itemId, locationId: to.locationId, branchId: to.branchId, kind: "transfer_in", qty: s.qty, value, refType: "market_transfer", refId: groupId, groupId, note: `تحويل داخلي (${lineUnit(it).label})` }], { items });
-  await log(db.repo, { restaurantId: db.restaurantId, supplierId: null, entity: "stockMoves", entityId: groupId, action: "transfer.internal", side: "restaurant", actor: actor.name, data: { itemId: s.itemId, qty: s.qty, from: s.fromBranchId, to: to.branchId } });
-  return groupId;
 }
 
 export async function saveBranchRule(db: Db, rule: BranchPurchaseRule | null, patch: Omit<BranchPurchaseRule, "id" | "restaurantId" | "createdAt" | "updatedAt">, actor: Actor) {

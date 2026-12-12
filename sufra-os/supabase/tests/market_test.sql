@@ -62,7 +62,7 @@ do $$ declare ok boolean := false; begin
     ('eeeeeeee-0000-4000-8000-0000000000f2', 'eeeeeeee-0000-4000-8000-000000000001', 'خضار', 'maadi', '{"lat":29.96,"lng":31.26}',
      '[{"id":"l1","category":"produce","qty":5}]', 'all', 'open', now() + interval '1 day');
   insert into public.market_prefs (restaurant_id, "values") values ('eeeeeeee-0000-4000-8000-000000000001', '{"a":1}');
-  insert into public.branch_purchase_rules (restaurant_id, branch_id, spend_limit) values ('eeeeeeee-0000-4000-8000-000000000001', 'b1', 100);
+  insert into public.branch_purchase_rules (restaurant_id, branch_id, cutoff) values ('eeeeeeee-0000-4000-8000-000000000001', 'b1', '13:00');
   ok := false;
   begin update public.market_settings set collection_bp = 0; exception when insufficient_privilege then ok := true; end;
   if (select collection_bp from public.market_settings) <> 250 then raise exception 'restaurant changed platform settings'; end if;

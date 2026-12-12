@@ -7,9 +7,10 @@
 import { applyTrust } from "@/modules/market/lib/trust";
 import { marketPartner } from "@/modules/market/hooks";
 import { subscribeTrust, trustTick } from "@/modules/market/partnersBridge";
-import { useMemo, useSyncExternalStore } from "react";
-import { useLive } from "@/data/hooks";
+import { useEffect, useMemo, useSyncExternalStore } from "react";
+import { useLive, useRepo } from "@/data/hooks";
 import type { Repo } from "@/data/repo";
+import type { CollectionName } from "@/data/types";
 import type { MarketSupplier, MarketSupplierUser } from "@/data/marketTypes";
 import type { SupplierActor } from "@/modules/market/ops";
 import { checkSupplierPin } from "./pin";
@@ -30,6 +31,26 @@ const fails = new Map<string, { n: number; until: number }>();
 type Rpc = { rpc(fn: string, args: Record<string, unknown>): PromiseLike<{ data: unknown; error: { message: string } | null }> };
 /** the Supabase client behind the repo (cloud mode only) */
 export const supplierRpc = (repo: Repo): Rpc | null => (repo.kind === "supabase" ? (repo as unknown as { client?: Rpc }).client ?? null : null);
+
+type RowWatcher = { watchRows?: (cols: CollectionName[], column: string, value: string) => () => void };
+
+/**
+ * Supplier-side realtime (cloud only): the supplier's own rows by `supplier_id=eq.<id>` plus open RFQs (RLS narrows those to
+ * the ones that match the supplier). The workspace never joins a restaurant channel. Local demo needs nothing.
+ */
+export function useSupplierRealtime(supplierId: string | null | undefined) {
+  const repo = useRepo();
+  useEffect(() => {
+    const w = repo as unknown as RowWatcher;
+    if (repo.kind !== "supabase" || !supplierId || typeof w.watchRows !== "function") return;
+    const offs = [
+      w.watchRows(["marketOrders", "marketBids", "marketDisputes", "marketProducts", "marketPriceLists", "marketSupplierUsers"], "supplier_id", supplierId),
+      w.watchRows(["marketSuppliers"], "id", supplierId),
+      w.watchRows(["marketRfqs"], "status", "open"),
+    ];
+    return () => offs.forEach((off) => off());
+  }, [repo, supplierId]);
+}
 
 /**
  * Cloud (Supabase): the supplier user signs in to Supabase Auth with email + password (once per device), then the PIN is

@@ -4,13 +4,15 @@ import { AREAS, haversineKm, supplierCovers, zoneCovers } from "./geo";
 import { cairoIso, cairoParts, deliverySlots, deliversToday, firstDeliveryDay } from "./eta";
 import { commission, egp, invoiceTotals, lineTotals, monthlyStatement, orderTotals, packPrice, payoutFor, vatByRate } from "./pricing";
 import { expandQuery, productScore, searchMarket } from "./search";
-import { allowedFor, consolidate, needsApproval, rankForBranch, splitToBranches, transferSuggestions } from "./branch";
+import { allowedFor, consolidate, rankForBranch, splitToBranches } from "./branch";
+import { centralBranchFor, internalSources, purchaseApproval, purchaseBudget, transferIdeasFor } from "./sourcing";
+import { readState } from "@/modules/cc/branches/api";
 import { allocationProblems, allToOne, autoAllocate, bidProblem, counterSuggestion, gradeScore, meetsMinimums, rankBids, rankOf, rfqMatches, scoreBids, trustedRating, visibleBids, winProbability } from "./rfq";
 import { actionsFor, canDo, fillRate, nextStatus, OrderTransitionError, performance, progress } from "./orders";
 import { lastPaid, packsFor, priceAnomaly, priceIndex, reorderList } from "./smart";
 import { applyTrust, creditProblem, OPEN_TRUST, tierBonus, trustProblem } from "./trust";
 import { creditCheck, openCredit, splitCart } from "./cart";
-import { parseChain, pref, SETTINGS, settingsPerHeadline } from "../settings";
+import { pref, SETTINGS, settingsPerHeadline } from "../settings";
 
 const P = (k: string) => AREAS.find((a) => a.id === k)!.point;
 const T0 = "2026-12-10T00:00:00.000Z";
@@ -153,27 +155,58 @@ describe("search — Arabic normalisation & synonyms, grouped by product", () =>
 });
 
 describe("multi-branch sourcing", () => {
-  const rules = [
-    { branchId: "zm", point: P("zamalek"), transferRadiusKm: 18, centralBranchId: "ck" },
-    { branchId: "md", point: P("maadi"), transferRadiusKm: 12, centralBranchId: "ck" },
-    { branchId: "ck", point: P("obour"), transferRadiusKm: 0, centralBranchId: null },
-    { branchId: "oc", point: P("october"), transferRadiusKm: 0, centralBranchId: "ck" },
-  ];
-  it("suggests surplus above par from a nearby branch and the central warehouse, never a far branch", () => {
-    const stock = [
-      { branchId: "md", locationId: "md1", itemId: "tom", qty: 50000 },
-      { branchId: "ck", locationId: "ck1", itemId: "tom", qty: 100000 },
-      { branchId: "oc", locationId: "oc1", itemId: "tom", qty: 900000 },
-    ];
-    const s = transferSuggestions({ itemId: "tom", qty: 60000, branchId: "zm" }, stock, rules, (b) => (b === "md" ? 40000 : 20000));
-    expect(s.map((x) => [x.fromBranchId, x.qty])).toEqual([["md", 10000], ["ck", 50000]]);
-    expect(s.some((x) => x.fromBranchId === "oc")).toBe(false);
+  // the Branches team's rows (branch_docs) → its state; the market only adapts them (./sourcing.ts)
+  const doc = (kind: string, data: object, branchId: string | null = null, i = Math.random()) => ({ id: `${kind}-${i}`, createdAt: "", updatedAt: "", restaurantId: "R", kind, branchId, code: kind, name: kind, status: "active", date: null, amount: 0, data, createdBy: null });
+  const month = cairoParts(new Date()).day.slice(0, 7);
+  const node = (id: string, kind: string, branchId: string | null, at: string, extra: object = {}) => ({ id, kind, name: id, branchId, supplierId: null, geo: P(at), categories: [], radiusKm: 60, leadHours: 12, cutoff: "14:00", days: [], minOrder: 0, active: true, ...extra });
+  const state = readState([
+    doc("settings", { sourcing: { budgetHardStop: true } }),
+    doc("profile", { branchId: "zm", geo: P("zamalek") }, "zm"),
+    doc("profile", { branchId: "md", geo: P("maadi") }, "md"),
+    doc("profile", { branchId: "ck", geo: P("obour") }, "ck"),
+    doc("chain", { branchId: null, kind: "purchase", tiers: [{ above: egp(2000), role: "manager" }, { above: egp(15000), role: "owner" }] }),
+    doc("chain", { branchId: "md", kind: "purchase", tiers: [{ above: egp(500), role: "manager" }] }, "md"),
+    doc("chain", { branchId: null, kind: "transfer", tiers: [{ above: 0, role: "chef" }] }),
+    doc("budget", { branchId: "zm", month, category: "*", amount: egp(10000), spent: egp(7000) }, "zm"),
+    doc("budget", { branchId: "zm", month, category: "meat", amount: egp(5000), spent: egp(4500) }, "zm"),
+    doc("source", node("hub", "warehouse", "ck", "obour")),
+    doc("source", node("sup", "supplier", null, "zamalek")),
+  ] as never);
+  it("approvals come from the Branches purchase chain (branch chain, else the org's)", () => {
+    expect(purchaseApproval(state, "zm", egp(1500))).toBeNull();
+    expect(purchaseApproval(state, "zm", egp(3000))!.steps.map((x) => x.role)).toEqual(["manager"]);
+    expect(purchaseApproval(state, "zm", egp(20000))!.steps.map((x) => x.role)).toEqual(["manager", "owner"]);
+    expect(purchaseApproval(state, "md", egp(600))!.steps.map((x) => x.role)).toEqual(["manager"]);
+    // no purchasing permission → the first tier approves even below its threshold
+    expect(purchaseApproval(state, "zm", egp(100), true)!.steps.map((x) => x.role)).toEqual(["manager"]);
+    expect(purchaseApproval(null, "zm", egp(1e6))).toBeNull();
   });
-  it("allowed / preferred suppliers and spend limit", () => {
+  it("budgets come from Branches: category budget first, hard stop from its settings", () => {
+    expect(purchaseBudget(state, "zm", egp(1000))!.state).toBe("warn");
+    expect(purchaseBudget(state, "zm", egp(4000))!.blocked).toBe(true);
+    expect(purchaseBudget(state, "zm", egp(400), "meat")!.usedBp).toBe(9800);
+    expect(purchaseBudget(state, "zm", egp(1000), "meat")!.blocked).toBe(true);
+    expect(purchaseBudget(state, "md", egp(1e6))!.state).toBe("none");
+    expect(purchaseBudget(null, "zm", 1)).toBeNull();
+  });
+  it("nearest hub and internal sources come from the Branches source nodes", () => {
+    expect(centralBranchFor(state, "zm")).toBe("ck");
+    expect(internalSources(state, "zm").map((r) => r.source.id)).toEqual(["hub"]);
+    expect(internalSources(state, "ck")).toEqual([]);
+  });
+  it("transfer ideas are Branches' transferIdeas, only those ending at this branch", () => {
+    const stock = [
+      { branchId: "md", itemId: "tom", name: "طماطم", unit: "kg", qty: 200, daily: 5, unitCost: egp(10) },
+      { branchId: "zm", itemId: "tom", name: "طماطم", unit: "kg", qty: 2, daily: 5, unitCost: egp(10) },
+    ];
+    const ideas = transferIdeasFor(state, stock, "zm");
+    expect(ideas.length).toBe(1);
+    expect(ideas[0].fromBranchId).toBe("md");
+    expect(transferIdeasFor(state, stock, "md")).toEqual([]);
+  });
+  it("allowed / preferred suppliers", () => {
     expect(allowedFor({ allowed: { meat: ["x"] }, preferred: {} }, "meat", "y").allowed).toBe(false);
     expect(allowedFor({ allowed: {}, preferred: { meat: ["y"] } }, "meat", "y")).toEqual({ allowed: true, preferred: true });
-    expect(needsApproval({ spendLimit: egp(1000) }, egp(1500))).toBe(true);
-    expect(needsApproval({ spendLimit: 0 }, egp(1e6))).toBe(false);
   });
   it("ranks suppliers for this branch: covers → distance band → earliest slot → price → rating", () => {
     const now = new Date("2026-12-12T08:00:00Z");
@@ -394,8 +427,7 @@ describe("settings", () => {
   it("reads values with defaults and branch overrides", () => {
     expect(pref<number>({}, "rfq.defaultHours")).toBe(24);
     expect(pref<boolean>({ "award.allowSplit": false }, "award.allowSplit")).toBe(false);
-    expect(pref<number>({ "branch.spendLimit": 1, "branch:zm:branch.spendLimit": 2 }, "branch.spendLimit", "zm")).toBe(2);
-    expect(parseChain("manager:15000,owner:50000")).toEqual([{ role: "manager", aboveEgp: 15000 }, { role: "owner", aboveEgp: 50000 }]);
+    expect(pref<string>({ "branch.cutoff": "13:00", "branch:zm:branch.cutoff": "12:00" }, "branch.cutoff", "zm")).toBe("12:00");
   });
 });
 
