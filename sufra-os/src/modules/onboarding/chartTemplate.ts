@@ -12,7 +12,7 @@ import { saveDoc } from "@/modules/cc/backoffice/ops";
 
 const acc = (code: string, ar: string, en: string, cls: BoAccount["cls"], parent: string, extra: Partial<BoAccount> = {}): BoAccount => ({ code, name: { ar, en }, cls, parent, postable: true, ...extra });
 
-/** the accounts a template adds on top of the base chart (plus the foreign-currency cash account when the till takes other currencies) */
+/** the accounts a template adds on top of the base chart (foreign-currency cash 1105 already lives in the base chart) */
 export function chartExtrasFor(template: RestaurantProfile["chartTemplate"], o: { multiCurrency?: boolean } = {}): BoAccount[] {
   if (template === "none") return [];
   const out: BoAccount[] = [];
@@ -22,7 +22,8 @@ export function chartExtrasFor(template: RestaurantProfile["chartTemplate"], o: 
       acc("4105", "مبيعات المخبوزات والحلويات", "Bakery & dessert sales", "revenue", "4", { group: "sales" }),
       acc("5104", "تكلفة البن والمشروبات الساخنة", "Coffee & tea cost", "expense", "5", { group: "beverage_cost" }),
     );
-  if (o.multiCurrency) out.push(acc("1105", "نقدية بالعملات الأجنبية", "Foreign-currency cash", "asset", "11", { cf: "cash" }));
+  // foreign-currency cash (1105) is part of the base chart, so multi-currency needs no extra account
+  void o;
   return out;
 }
 

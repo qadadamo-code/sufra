@@ -409,7 +409,7 @@ Spec: `docs/spec/market.md` (10 headlines, 105 capabilities, 109 settings). Plan
 
 - **Restaurant** (المخازن → السوق, `/market`): Talabat-style search (Arabic normalisation + synonyms), product groups with
   every supplier's offer, filters, cart split per supplier, checkout (window, COD / credit / online, delivery mode, standing
-  orders, approval chain above the branch spend limit); RFQs in any unit with visibility nearby / zone / all / invited,
+  orders, approval chain and branch budget from the Branches team API); RFQs in any unit with visibility nearby / zone / all / invited,
   sealed or open; per-line and partial bids with supplier minimums, comparison matrix, ranking modes, auto-allocation,
   award-all, counter-offers, new rounds, award → POs; order lifecycle → receiving QC → GRN → invoice (VAT) → payment →
   receipt, disputes / credit notes, ratings, journals through the finance APIs. Smart reorder (`/market/reorder`):

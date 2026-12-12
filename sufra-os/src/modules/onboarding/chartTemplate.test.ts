@@ -9,7 +9,7 @@ describe("chart template from the restaurant type", () => {
     expect(chartExtrasFor("eg-restaurant")).toEqual([]);
     expect(chartExtrasFor("none", { multiCurrency: true })).toEqual([]);
     expect(chartExtrasFor("eg-cafe").map((a) => a.code)).toEqual(["1143", "4105", "5104"]);
-    expect(chartExtrasFor("eg-restaurant", { multiCurrency: true }).map((a) => a.code)).toEqual(["1105"]);
+    expect(chartExtrasFor("eg-restaurant", { multiCurrency: true })).toEqual([]);
     for (const t of ["eg-restaurant", "eg-cafe"] as const) expect(chartFor(t, { multiCurrency: true }).problems).toEqual([]);
     expect(chartFor("none").chart).toEqual([]);
   });
@@ -20,8 +20,8 @@ describe("chart template from the restaurant type", () => {
   it("saves the extra accounts once through the back-office docs", async () => {
     await repo.ready();
     expect(await applyChartTemplate(db, "eg-cafe")).toEqual(["1143", "4105", "5104"]);
-    expect(await applyChartTemplate(db, "eg-cafe", { multiCurrency: true })).toEqual(["1105"]);
+    expect(await applyChartTemplate(db, "eg-cafe", { multiCurrency: true })).toEqual([]);
     const docs = await db.list("boDocs", { where: { kind: "account" } });
-    expect(docs.map((d) => d.code).sort()).toEqual(["1105", "1143", "4105", "5104"]);
+    expect(docs.map((d) => d.code).sort()).toEqual(["1143", "4105", "5104"]);
   });
 });
