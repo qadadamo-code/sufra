@@ -1,6 +1,6 @@
 /** Public booking page: /r/:restaurantSlug/book — party, day, time (from real availability), details → pending booking. */
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { useParams } from "react-router-dom";
+import { useParams, useSearchParams } from "react-router-dom";
 import { AnimatePresence, motion } from "motion/react";
 import { Baby, BellRing, CalendarDays, CalendarPlus, Check, Clock, MapPin, MessageCircle, Phone, ShieldCheck, Users } from "lucide-react";
 import { useRepo } from "@/data/hooks";
@@ -17,6 +17,7 @@ import { bookingNote, confirmationText, depositQuote, icsFor, isPeak, occasionsF
 import { formatMoney, UNITS_PER_MAJOR } from "@/lib/money";
 import { resDict } from "./dict";
 import { addDays, parseDate } from "./useRes";
+import { depositStatus, startBookingDeposit, type DepositStart } from "./deposit";
 
 export default function BookingPage() {
   const { restaurantSlug = "" } = useParams();
@@ -37,7 +38,10 @@ export default function BookingPage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [tried, setTried] = useState(false);
-  const [done, setDone] = useState<{ startsAt: string; party: number } | null>(null);
+  const [done, setDone] = useState<{ startsAt: string; party: number; id: string; deposit: number } | null>(null);
+  const [params] = useSearchParams();
+  const paidPi = params.get("paid");
+  const [paidState, setPaidState] = useState<"succeeded" | "pending" | "failed" | null>(null);
   const details = useRef<HTMLDivElement>(null);
   const [gs, setGs] = useState(DEFAULT_GUEST_SETTINGS.booking);
   const [occasion, setOccasion] = useState<Occasion | null>(null);
@@ -51,6 +55,11 @@ export default function BookingPage() {
   useEffect(() => {
     api.info(restaurantSlug).then(setInfo, () => setInfo(null));
   }, [api, restaurantSlug]);
+
+  // back from the payment gateway (?paid=pi_…): show what the server recorded
+  useEffect(() => {
+    if (paidPi) void depositStatus(paidPi).then(setPaidState);
+  }, [paidPi]);
 
   useEffect(() => {
     if (!info) return;
@@ -107,8 +116,8 @@ export default function BookingPage() {
     setBusy(true);
     try {
       const allTags = [...new Set([...tags, ...(occasion?.tag ? [occasion.tag] : [])])] as ReservationTag[];
-      await api.book(restaurantSlug, { startsAt: slot, party, name, phone, note: bookingNote(occasion, [note, quote?.amount ? `${L("عربون", "Deposit")} ${money(quote.amount)}` : ""].filter(Boolean).join(" · ")), tags: allTags, deposit: quote?.amount ?? 0 });
-      setDone({ startsAt: slot, party });
+      const res = await api.book(restaurantSlug, { startsAt: slot, party, name, phone, note: bookingNote(occasion, [note, quote?.amount ? `${L("عربون", "Deposit")} ${money(quote.amount)}` : ""].filter(Boolean).join(" · ")), tags: allTags, deposit: quote?.amount ?? 0 });
+      setDone({ startsAt: slot, party, id: res.id, deposit: quote?.amount ?? 0 });
     } catch (e) {
       const m = (e as Error).message;
       setError(m === "taken" ? r("book.taken") : m === "bad_phone" ? r("book.phoneInvalid") : r("book.error"));
@@ -178,6 +187,9 @@ export default function BookingPage() {
               </div>
               <p className="mt-4 inline-flex items-center gap-1.5 rounded-full bg-brass-soft px-3 py-1 text-[13px] font-semibold text-brass-text">{r("book.pending")}</p>
               <p className="mt-3 text-[12.5px] text-faint">{r("book.policy")}</p>
+              {done.deposit > 0 && info ? (
+                <DepositPay amount={done.deposit} enabled={gs.onlineDeposit} cloud={repo.kind === "supabase"} restaurantId={info.restaurant.id} reservationId={done.id} money={money} />
+              ) : null}
               {done && info ? (
                 <div className="mt-4 flex flex-wrap justify-center gap-2">
                   {(() => {
@@ -221,6 +233,18 @@ export default function BookingPage() {
           </motion.main>
         ) : (
           <motion.main key="form" className="mx-auto -mt-6 max-w-2xl space-y-3 px-4 sm:px-6">
+            {paidPi && paidState ? (
+              <div role="status" className={cn("flex items-center gap-3 rounded-[22px] border p-4 text-[14px] shadow-sf-sm", paidState === "succeeded" ? "border-ok/30 bg-ok-soft" : paidState === "failed" ? "border-danger/30 bg-danger-soft" : "border-line bg-surface")}>
+                <ShieldCheck className={cn("size-6 shrink-0", paidState === "succeeded" ? "text-ok" : paidState === "failed" ? "text-danger" : "text-muted")} />
+                <p className="font-semibold">
+                  {paidState === "succeeded"
+                    ? L("العربون اتدفع ✓ حجزك متأمّن — المطعم هيأكّد قريب.", "Deposit paid ✓ Your table is held — the restaurant will confirm shortly.")
+                    : paidState === "failed"
+                      ? L("الدفع ماتمّش. حجزك لسه موجود — جرّب تاني أو المطعم هيبعتلك لينك.", "The payment didn't go through. Your booking is still there — try again or the restaurant will send a link.")
+                      : L("بنأكّد الدفع مع البنك… ممكن ياخد دقيقة.", "Confirming the payment with the bank… this can take a minute.")}
+                </p>
+              </div>
+            ) : null}
             <Step n={1} title={r("book.party")} icon={<Users />}>
               <div className="flex flex-wrap gap-2">
                 {Array.from({ length: maxParty }, (_, i) => i + 1).map((n) => (
@@ -421,6 +445,40 @@ function Pill({ on, onClick, disabled, children, className, title }: { on: boole
     >
       {children}
     </button>
+  );
+}
+
+/** "pay the deposit now" — the server decides the amount; without a gateway the restaurant sends a link */
+function DepositPay({ amount, enabled, cloud, restaurantId, reservationId, money }: { amount: number; enabled: boolean; cloud: boolean; restaurantId: string; reservationId: string; money: (n: number) => string }) {
+  const { L, lang } = useT();
+  const [st, setSt] = useState<DepositStart | { kind: "busy" } | null>(null);
+  const pay = async () => {
+    setSt({ kind: "busy" });
+    const returnUrl = `${location.origin}${location.pathname}?paid={pi}`;
+    const r = await startBookingDeposit({ restaurantId, reservationId, returnUrl, lang, cloud });
+    setSt(r);
+    if (r.kind === "redirect") location.assign(r.url);
+  };
+  const linkNote = L("المطعم هيبعتلك لينك دفع العربون على الموبايل بعد ما يأكّد.", "The restaurant will text you a deposit payment link once they confirm.");
+  if (!enabled || st?.kind === "staff_link") return <p className="mx-auto mt-4 max-w-sm rounded-2xl bg-surface-2 p-3 text-[13px] text-ink-2">{L(`عربون ${money(amount)}`, `Deposit ${money(amount)}`)} — {linkNote}</p>;
+  return (
+    <div className="mx-auto mt-4 max-w-sm rounded-2xl border border-primary/25 bg-primary-soft/40 p-4 text-start">
+      <p className="flex items-center gap-2 text-[14px] font-bold">
+        <ShieldCheck className="size-5 text-primary" />
+        {L("أمّن ترابيزتك بالعربون", "Hold your table with the deposit")}
+      </p>
+      <p className="mt-1 text-[12.5px] text-muted">{L("بيتخصم من الحساب، ويرجع حسب سياسة الإلغاء.", "Taken off your bill; refunded per the cancellation policy.")}</p>
+      {st?.kind === "paid" ? (
+        <p className="mt-3 text-[13.5px] font-semibold text-ok">{L("العربون مدفوع بالفعل ✓", "Deposit already paid ✓")}</p>
+      ) : st?.kind === "none" ? (
+        <p className="mt-3 text-[13px] text-muted">{L("مفيش عربون مطلوب للحجز ده.", "No deposit is due for this booking.")}</p>
+      ) : (
+        <Button className="mt-3" block loading={st?.kind === "busy" || st?.kind === "redirect"} onClick={pay}>
+          {L("ادفع العربون دلوقتي", "Pay the deposit now")} · <span className="num">{money(amount)}</span>
+        </Button>
+      )}
+      {st?.kind === "error" ? <p className="mt-2 text-[12.5px] text-danger">{st.text ? L(st.text.ar, st.text.en) : L("حصلت مشكلة، جرّب تاني — أو المطعم هيبعتلك لينك.", "Something went wrong — try again, or the restaurant will send a link.")}</p> : null}
+    </div>
   );
 }
 

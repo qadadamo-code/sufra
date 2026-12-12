@@ -14,7 +14,6 @@
  * `toRows` / `fromRows` are pure and tested both ways; the write helpers take a `Db` (src/data/hooks.tsx).
  */
 import type { AuditEntry as AppAuditRow, Membership } from "@/data/types";
-import type { Db } from "@/data/hooks";
 import type {
   ApprovalRule, AuditEntry, BackupRun, BankDeposit, Batch, BoAccount, BoApprovalRuleRow, BoCashMoveRow, BoDocKind, BoDocRow, BoDrawerRow, BoPeriodRow,
   BoSettingRow, BoTempRow, BudgetLine, CustodyItem, DenomCount, DrawerSession, Journal, Period, PrintJob, PrintTemplate, Printer, PurchaseOrder, Recipe,

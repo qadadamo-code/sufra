@@ -13,7 +13,9 @@ Team: Loyalty & Growth. Follows `docs/spec/DEPTH-STANDARD.md`.
 | POS integration point | `sufra-os/src/modules/loyalty/posBridge.ts` (the only file the POS team imports) |
 | Settings + defaults | `sufra-os/src/modules/loyalty/settings.ts` |
 | Demo data (generic, Egyptian) | `sufra-os/src/modules/loyalty/seed.ts` |
-| Local store | `sufra-os/src/modules/loyalty/store.ts` (in-module, localStorage; cloud tables below) |
+| Store + sync | `sufra-os/src/modules/loyalty/{store,sync,docs}.ts` — shared data layer collection `lgDocs` (LocalAdapter IndexedDB offline, SupabaseAdapter table `lg_docs`); first open seeds demo data |
+| Journey runner | `sufra-os/src/modules/loyalty/journeyRunner.ts` (pure, tested) + `api/journeys-run.ts` (Vercel schedule `growth-journeys`) |
+| Ad events | `sufra-web/api/ads-event.ts` (+ root `api/ads-event.ts` entry), rules `sufra-web/src/lib/ads-event.ts`, feed `sufra-web/src/lib/sponsored-remote.ts` |
 | Restaurant screens | `/growth/*` — module `loyalty` (`marketing.view`; edits need `marketing.manage`; ads spend needs `ads.buy`) |
 | Platform screens | `/sufra-ads/*` — module `ads-admin` (`platform.admin`) approval queue, policy, settlement |
 | DB | `sufra-os/supabase/migrations/0150_loyalty_growth.sql`, test `supabase/tests/loyalty_growth_test.sql` + `loyalty_growth_run.sh` |
@@ -413,18 +415,57 @@ Settings: `smart.churnHighAt` 60, `smart.churnMediumAt` 35, `smart.nboMaxCostPct
 
 ---
 
-## 8. Database (`0150_loyalty_growth.sql`)
+## 8. Database (`0150_loyalty_growth.sql`) and runtime
 
-Tables (all `restaurant_id uuid not null`, `branch_id uuid null`, RLS on): `lg_settings` (one row per restaurant, jsonb
-per headline), `lg_points_txns`, `lg_member_tiers`, `lg_cards`, `lg_stamp_states`, `lg_gift_ledger`,
-`lg_corporate_orders`, `lg_campaigns`, `lg_campaign_sends`, `lg_ad_campaigns`, `lg_ad_daily`,
-`lg_network_members`, `lg_settlements`. Read: members of the restaurant; write: owner/admin/manager (cashier inserts
-points txns); ad campaigns: restaurant may not set `status` to approved/live (trigger) — only `is_platform_admin()`.
-Security-definer function `lg_member_balance(rid, customer)` with `set search_path = ''`, EXECUTE revoked from anon.
-Points and gift ledgers are append-only (no update/delete policy). One earn per check/wallet/rule (unique index).
-`lg_public_sponsored(placement)` (definer, empty search_path) is the only anon entry point: live + in-date ads, slug,
-creative and targeting only — no budgets, no PII — for the marketplace once it reads from the DB.
+### 8.1 Storage — one document table
+`public.lg_docs` (collection `lgDocs` in `src/data/types.ts`): `restaurant_id`, `kind` (settings, member, txn, tier,
+card, reward, network_member, gift_card, gift_ledger, egift, corporate, campaign, send, journey, ad, audit), `key`
+(the record's own id; unique per restaurant+kind), `status`, `customer_id`, `data jsonb`. `docs.ts` maps the whole
+`GrowthState` to rows and back (`toDocs`/`fromDocs`) and diffs writes (`diffDocs`); `store.ts` keeps the screens
+synchronous and `sync.ts` (`useGrowthSync`) hydrates from `useLive("lgDocs")` and writes through `useDb().repo`.
+Offline the LocalAdapter (IndexedDB) keeps working; with Supabase configured the same rows go to `lg_docs`.
+First open by a manager seeds the generic demo data (in the cloud: own ads only, as drafts).
+
+RLS: read = members of the restaurant (ledger/sends/corporate only owner/admin/manager/accountant/cashier; ads also
+platform admin); insert/update/delete = managers, cashier/waiter limited kinds; trigger `lg_docs_guard()`
+(security definer, `search_path = ''`): `txn`, `gift_ledger`, `send`, `audit` are append-only; ad status changes to
+approved/rejected/live only by `is_platform_admin()`; one earn per check/wallet/rule (unique index).
+Functions: `lg_member_balance(rid, customer)` (authenticated), `lg_public_sponsored(placement)` (the only anon entry:
+live, in-date ads — slug, creative, targeting, bids, stats; no PII), `lg_record_ad_event(ad, slug, type)` (service
+role only) → `lg_ad_events(day, ad_id, slug, impressions, clicks)`.
 Test: `supabase/tests/loyalty_growth_run.sh` (+ `loyalty_growth_test.sql`).
+
+### 8.2 Marketplace feed + events
+`sufra-web` shows the static list (`sponsored-config.ts`) instantly; with `VITE_SUPABASE_URL` + `VITE_SUPABASE_ANON_KEY`
+it swaps in `lg_public_sponsored` (units → piastres, quality from rating/CTR); any error keeps the static list.
+Impressions (once per ad per page) and clicks POST `{type, adId, slug}` to `/api/ads-event` via `sendBeacon`; when the
+endpoint isn't deployed or fails it goes quiet (no-op). The endpoint accepts only those three fields, checks the slug
+is a real place, rate-limits per client (salted daily hash of the address, memory only; 60/min, impression dedupe 60 s,
+click dedupe 10 s), and records through `lg_record_ad_event` with `SUPABASE_URL` + `SUPABASE_SERVICE_ROLE_KEY`;
+without them it answers 202 dry-run and logs what it would record.
+
+### 8.3 Scheduled journeys
+`planJourneyRun(input, now, {env, dryRun})`: per enabled journey × member → `journeyDue` → channel on → blocked →
+unsubscribed → consent (marketing) → phone → frequency caps (marketing; planned sends count within the run) → quiet
+hours (marketing deferred to a later run; `tier_grace` is a service notice) → channel keys. Items are `send`,
+`dry_run` (+ "needs owner setup: <ENV>") or `skipped` (+ reason). Send key = `journey:<id>:<customer>:<minute>` and
+`lastSentFor` stops repeats, so re-runs are idempotent. Logs carry ids only.
+
+`api/journeys-run.ts` (hourly): needs `CRON_SECRET` (Bearer check), `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`; reads
+settings/member/tier/send/journey docs for all restaurants; without `JOURNEYS_LIVE=1` (or with `?dry=1`) it only logs
+"would send …"; live it appends `send` rows (`status: queued`, `on_conflict` ignore) for the messaging pipeline.
+
+### 8.4 Vercel schedule (to add to the root `vercel.json` by the owner — not applied automatically)
+Path target for now (no `@vercel/schedules` dependency in the repo yet), so the route checks `CRON_SECRET`:
+
+```json
+"schedules": {
+  "growth-journeys": { "schedule": "7 * * * *", "timezone": "Africa/Cairo", "path": "/api/journeys-run", "requestMethod": "POST" }
+}
+```
+When the repo adds `@vercel/schedules`, switch to a private function target (keep the name): wrap the handler in
+`handleSchedule`, add `"functions": { "api/journeys-run.ts": { "experimentalTriggers": [{ "type": "schedule/v1beta" }] } }`,
+replace `path`/`requestMethod` with `"function": "api/journeys-run"` and drop the secret check.
 
 ## 9. Owner setup needed
 
@@ -437,6 +478,9 @@ Test: `supabase/tests/loyalty_growth_run.sh` (+ `loyalty_growth_test.sql`).
 | Email | `EMAIL_API_KEY` |
 | Push | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` (existing) |
 | QR signing | `LOYALTY_QR_SECRET` (demo uses a dev secret) |
+| Ad events + journeys (server) | `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`; optional `ADS_EVENT_SALT` |
+| Scheduled journeys | `CRON_SECRET`, `JOURNEYS_LIVE=1` to queue for real (otherwise dry run) |
+| Live sponsored feed (browser) | `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY` (public anon key) |
 
 ## 10. Counts delivered
 

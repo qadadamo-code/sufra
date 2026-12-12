@@ -77,7 +77,7 @@ Defined in `vercel.json` (later rules override earlier ones for the same header)
 | Path | Headers |
 | --- | --- |
 | all | `Strict-Transport-Security: max-age=63072000; includeSubDomains; preload`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, `Cross-Origin-Opener-Policy: same-origin`, `X-Permitted-Cross-Domain-Policies: none` |
-| `/` (site) | CSP: `default-src 'self'`; scripts `'self'` + one SHA-256 hash; styles self + Google Fonts; connect self + `*.supabase.co` + map tiles/geocoder; frames Google Maps only; `object-src 'none'`; `base-uri 'self'`; `form-action 'self'`; `frame-ancestors 'none'`; `upgrade-insecure-requests`. `Permissions-Policy`: camera off, mic/geolocation self, payment/usb/serial/bluetooth/hid/midi/topics off. `X-Frame-Options: DENY` |
+| `/` (site) | CSP: `default-src 'self'`; scripts `'self'` + one SHA-256 hash; styles self + Google Fonts; connect self + `*.supabase.co` + map tiles/geocoder; frames Google Maps only; `object-src 'none'`; `base-uri 'self'`; `form-action 'self'`; `frame-ancestors 'none'`; `upgrade-insecure-requests`. `Permissions-Policy`: camera off, mic/geolocation self, payment/usb/serial/hid/midi/topics off. `X-Frame-Options: DENY` |
 | `/app` | CSP as above plus `cdn.jsdelivr.net` (OCR/ffmpeg workers), currency API, OSM tiles, the local print bridge `http://localhost:17777`; `worker-src 'self' blob:`; camera/mic/geolocation self (scanner, radio, delivery) |
 | `/api/*` | `Content-Security-Policy: default-src 'none'; frame-ancestors 'none'; base-uri 'none'`, `X-Frame-Options: DENY` |
 

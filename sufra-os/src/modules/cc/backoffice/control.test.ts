@@ -173,6 +173,12 @@ describe("printing", () => {
     expect(templateIssues(TEMPLATES[0], { etaOn: true })).toEqual([]);
     expect(templateIssues({ ...TEMPLATES[0], blocks: [{ t: "items" }] }, { etaOn: true })).toEqual(["no-totals", "no-eta-qr"]);
     expect(templateIssues(TEMPLATES[2], { etaOn: false })).toEqual([]);
+    // the header block centres the restaurant (bold), branch, address and tax number; the footer fills {fields} per line
+    const hf = renderTemplate({ id: "t", kind: "receipt", name: "t", width: 58, blocks: [{ t: "header" }, { t: "footer", text: "شكراً\n{branch}\n\n" }] }, { fields: { restaurant: "سفرة", branch: "الزمالك", taxId: "312456789" }, items: [], totals: [], qr: {} });
+    const texts = hf.filter((l) => l.kind === "text") as { text: string; bold?: boolean }[];
+    expect(texts.map((l) => l.text.trim())).toEqual(["سفرة", "الزمالك", "رقم التسجيل الضريبي 312456789", "شكراً", "الزمالك"]);
+    expect(texts[0].bold).toBe(true);
+    expect(texts.every((l) => [...l.text].length === 32)).toBe(true);
     expect(etaReceiptQr({ portal: "https://invoicing.eta.gov.eg/", uuid: "U", issuedAt: "2026-12-12T12:00:00Z", total: "171.00", rin: "123456789" })).toBe("https://invoicing.eta.gov.eg/receipts/search/U/share/2026-12-12T12:00:00Z#Total:171.00,IssuerRIN:123456789");
   });
 });

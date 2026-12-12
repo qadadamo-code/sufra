@@ -125,7 +125,7 @@ $$;
 -- when does a dimension unlock? (null = not locked)
 create or replace function sufra_security.locked_until(p_fails int, p_last timestamptz, p_threshold int, p_cap interval) returns timestamptz
 language sql immutable set search_path = '' as $$
-  select case when p_fails >= p_threshold and p_last + sufra_security.backoff(p_fails, p_threshold, p_cap) > now()
+  select case when p_fails >= p_threshold and p_last + sufra_security.backoff(p_fails, p_threshold, p_cap) > clock_timestamp()
               then p_last + sufra_security.backoff(p_fails, p_threshold, p_cap) end
 $$;
 
@@ -139,40 +139,40 @@ declare v_dev text := public.req_device(); v_uid uuid := auth.uid(); v_ip text :
         v_n int; v_last timestamptz; v_worst timestamptz;
 begin
   if v_dev is not null then
-    select count(*), max(a.at) into v_n, v_last from public.pin_attempts a where a.device_id = v_dev and not a.ok and a.at > now() - interval '24 hours';
+    select count(*), max(a.at) into v_n, v_last from public.pin_attempts a where a.device_id = v_dev and not a.ok and a.at > clock_timestamp() - interval '24 hours';
     v_worst := greatest(v_worst, sufra_security.locked_until(v_n, v_last, 10, interval '1 hour'));
   end if;
   if v_uid is not null then
-    select count(*), max(a.at) into v_n, v_last from public.pin_attempts a where a.uid = v_uid and not a.ok and a.at > now() - interval '24 hours';
+    select count(*), max(a.at) into v_n, v_last from public.pin_attempts a where a.uid = v_uid and not a.ok and a.at > clock_timestamp() - interval '24 hours';
     v_worst := greatest(v_worst, sufra_security.locked_until(v_n, v_last, 10, interval '1 hour'));
   end if;
   if p_rid is not null and p_kind <> 'link' then
-    select count(*), max(a.at) into v_n, v_last from public.pin_attempts a where a.restaurant_id = p_rid and not a.ok and a.at > now() - interval '1 hour';
+    select count(*), max(a.at) into v_n, v_last from public.pin_attempts a where a.restaurant_id = p_rid and not a.ok and a.at > clock_timestamp() - interval '1 hour';
     v_worst := greatest(v_worst, sufra_security.locked_until(v_n, v_last, 30, interval '15 minutes'));
   end if;
   if p_member is not null then
     -- misses aimed at one person since that person's last success; capped low so nobody can lock a manager out for long
     select count(*), max(a.at) into v_n, v_last from public.pin_attempts a
-     where a.membership_id = p_member and not a.ok and a.at > greatest(now() - interval '24 hours',
+     where a.membership_id = p_member and not a.ok and a.at > greatest(clock_timestamp() - interval '24 hours',
            coalesce((select max(s.at) from public.pin_attempts s where s.membership_id = p_member and s.ok), '-infinity'::timestamptz));
     v_worst := greatest(v_worst, sufra_security.locked_until(v_n, v_last, 5, interval '5 minutes'));
   end if;
   if p_phone is not null then
-    select count(*), max(a.at) into v_n, v_last from public.pin_attempts a where a.phone_key = p_phone and not a.ok and a.at > now() - interval '24 hours';
+    select count(*), max(a.at) into v_n, v_last from public.pin_attempts a where a.phone_key = p_phone and not a.ok and a.at > clock_timestamp() - interval '24 hours';
     v_worst := greatest(v_worst, sufra_security.locked_until(v_n, v_last, 5, interval '1 hour'));
   end if;
   if v_ip is not null then
-    select count(*), max(a.at) into v_n, v_last from public.pin_attempts a where a.ip = v_ip and not a.ok and a.at > now() - interval '24 hours';
+    select count(*), max(a.at) into v_n, v_last from public.pin_attempts a where a.ip = v_ip and not a.ok and a.at > clock_timestamp() - interval '24 hours';
     v_worst := greatest(v_worst, sufra_security.locked_until(v_n, v_last, case when p_kind = 'link' then 10 else 40 end, interval '1 hour'));
   end if;
   if p_kind = 'link' then
     -- everyone together (anonymous endpoint): a flood of misses pauses device linking for 10 minutes
-    select count(*), max(a.at) into v_n, v_last from public.pin_attempts a where a.kind = 'link' and not a.ok and a.at > now() - interval '10 minutes';
+    select count(*), max(a.at) into v_n, v_last from public.pin_attempts a where a.kind = 'link' and not a.ok and a.at > clock_timestamp() - interval '10 minutes';
     if v_n >= 200 then v_worst := greatest(v_worst, v_last + interval '10 minutes'); end if;
   end if;
-  if v_worst is not null and v_worst > now() then
+  if v_worst is not null and v_worst > clock_timestamp() then
     raise exception '%', case when p_kind = 'link' then 'link_locked' else 'pin_locked' end
-      using errcode = 'P0001', detail = ceil(extract(epoch from v_worst - now()))::int::text;
+      using errcode = 'P0001', detail = ceil(extract(epoch from v_worst - clock_timestamp()))::int::text;
   end if;
 end $$;
 

@@ -58,6 +58,7 @@ Open owner decisions are settings (defaults in §6), never blockers.
 | C16 | ملاحظة للطلب كله / Whole-order note | cashier, waiter | `Order.note` via `setTicketMeta` | — | Chips from `profile.notes.orderNotes` + free text; allergy words turn red; prints above items | ✓ |
 | C17 | عملة تانية / Multi-currency display & tender | cashier | `profile.pos.multiCurrency.currencies[{code, rate}]` | — | `inCurrency()` converts EGP total; change always in EGP | ◐ |
 | C18 | تقريب الإجمالي / Rounding | system | `roundTotal()` | — | 0 / 0.5 / 1 / 5 EGP | ◐ |
+| C19 | الولاء على الكاشير / Loyalty at POS | cashier, guest | `LoyaltyAttach{checkId, customerId, burnPoints, burnValue, rewardId, otpVerified}` (`pos/loyaltyTill.ts`) → loyalty `posBridge` | none → attached → (redeemed) → committed on payment \| dropped on cancel → reversed on refund | Lookup by phone / card / QR (`posLookup`); shows tier, points, pending, network, rewards (`posQuote`); redeem points or an amount/percent reward as a bill discount (capped at due); OTP switch above `otpAbove`; quick-enroll on "not found"; `posCommit` at `finish()` (idempotent per check); `posReverse` with refunded share on closed-bill refund; free-item rewards are added from the menu | ✓ |
 
 | # | Permissions | Notifications | Audit | Reports / KPIs | Smart layer |
 | --- | --- | --- | --- | --- | --- |
@@ -79,6 +80,7 @@ Open owner decisions are settings (defaults in §6), never blockers.
 | C16 | `pos.use` | — | — | — | learned notes join the chips |
 | C17 | `pos.use` | — | rate used | foreign tenders | — |
 | C18 | — | — | — | rounding total in Z | — |
+| C19 | `pos.use`; setting `settings.edit` | toast with points earned | loyalty audit (`loyalty.commit`, `member.enroll`) in the loyalty store; bill discount reason "نقاط ولاء" | points issued/burned per check (Growth screens) | next-best-offer shown by reward name |
 
 ### 1.2 Settings (`profile.pos`, scope org unless noted)
 
@@ -101,12 +103,13 @@ Open owner decisions are settings (defaults in §6), never blockers.
 | `staffMeals{on, discountPct, monthlyLimit, freeMealValue}` | bool / % / EGP / EGP | on / 30 / 1500 / 100 |
 | `splitModes` | enum[] | items, seats, even, amount |
 | `holdRecall`, `offlineQueue`, `autoPrintReceipt`, `openPriceItems`, `barcode` | bool ×5 | on, on, on, off, off |
+| `loyaltyAtPos` | bool | on |
 | `favourites` | item ids | [] |
 | `approvals{maxDiscountPct, voidAfterSend, refund, reprint, noSale, priceOverride, ringSec, onTimeout}` | % / who ×5 / s / enum | 10 / manager / manager / reason / reason / manager / 30 / owner (small: 20 + reason; chain: 5 + manager) |
 | `dayClose{autoHour, blockOpen, perDevice, steps}` | hour? / bool / bool / steps | 5 / off / off (on for large & chain) / 6 steps: open bills, shifts, card batch, safe, waste, Z |
 | `deviceRoles` | enum[] | main, kitchen |
 
-**Count: 18 capabilities, 26 settings.**
+**Count: 19 capabilities, 27 settings.**
 
 ---
 

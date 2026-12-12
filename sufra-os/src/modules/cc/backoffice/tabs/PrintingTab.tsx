@@ -1,14 +1,14 @@
 /** الطباعة: registry with failover, routing simulator, queue monitor, reprint audit, template preview and Arabic shaping. */
 import { useMemo, useState } from "react";
-import { ListOrdered, Printer, Route as RouteIcon, ScrollText, Type } from "lucide-react";
+import { ListOrdered, Printer, Route as RouteIcon, Type } from "lucide-react";
 import { Badge, Input, Segmented } from "@/ui";
 import { Section } from "@/modules/marketing/ui";
 import type { SaleDoc } from "@/data/backOfficeTypes";
-import { forPrinter, queueHealth, registryIssues, renderTemplate, routeOrder, shapeArabic, templateIssues, visualOrder } from "../printing";
-import { DEMO_TODAY, PRINT_JOBS, PRINTERS, ROUTES, TEMPLATES } from "../seed";
+import { useBo } from "../live";
+import { forPrinter, queueHealth, registryIssues, routeOrder, shapeArabic, visualOrder } from "../printing";
 import { Grid, Table } from "../ui";
+import { TemplateDesigner } from "./TemplateDesigner";
 
-const pName = (id: string | null) => PRINTERS.find((p) => p.id === id)?.name ?? "—";
 const ORDER = [
   { id: "1", category: "grill", name: "كفتة مشوية", qty: 2 },
   { id: "2", category: "salads", name: "سلطة طحينة", qty: 1 },
@@ -17,26 +17,27 @@ const ORDER = [
 ];
 
 export default function PrintingTab() {
+  const { d } = useBo();
+  const { printers: PRINTERS, routes: ROUTES, printJobs: PRINT_JOBS } = d.set;
+  const pName = (id: string | null) => PRINTERS.find((p) => p.id === id)?.name ?? "—";
   const [channel, setChannel] = useState<SaleDoc["channel"]>("dine_in");
-  const [tpl, setTpl] = useState("tp-receipt");
   const [txt, setTxt] = useState("كشري كبير لا بصل 2");
-  const tickets = routeOrder(ORDER, channel, "br-zamalek", ROUTES, PRINTERS, "pr-z-cash");
-  const q = queueHealth(PRINT_JOBS, `${DEMO_TODAY}T12:05:00Z`, { stuckSec: 30, maxAttempts: 5 });
+  const [pickBranch, setBranch] = useState<string | null>(null);
+  const branchId = pickBranch ?? PRINTERS[0]?.branchId ?? d.set.branches[0]?.id ?? "";
+  const fallback = PRINTERS.find((p) => p.branchId === branchId && p.kind === "receipt")?.id;
+  const tickets = routeOrder(ORDER, channel, branchId, ROUTES, PRINTERS, fallback);
+  // the queue is judged against the newest job (stored jobs are history); live printing reports its own clock
+  const lastJob = PRINT_JOBS.reduce((a, j) => (j.createdAt > a ? j.createdAt : a), "");
+  const q = queueHealth(PRINT_JOBS, lastJob ? new Date(Date.parse(lastJob) + 60_000).toISOString() : new Date().toISOString(), { stuckSec: d.S<number>("prt.stuckSeconds"), maxAttempts: d.S<number>("prt.maxAttempts") });
   const issues = registryIssues(PRINTERS, ROUTES);
-  const t = TEMPLATES.find((x) => x.id === tpl)!;
-  const preview = useMemo(() => renderTemplate(t, {
-    fields: { branch: "فرع الزمالك", number: "1201", date: DEMO_TODAY, station: "مطبخ ساخن", order: "881", table: "12", item: "صلصة طماطم", lot: "L2611", made: DEMO_TODAY, expiresAt: "2026-12-15" },
-    items: ORDER.map((o) => ({ name: o.name, qty: o.qty, amount: tpl === "tp-receipt" ? (o.qty * 75).toFixed(2) : undefined, note: o.note })),
-    totals: [{ label: "الإجمالي قبل الضريبة", value: "525.00" }, { label: "خدمة 12%", value: "63.00" }, { label: "ضريبة 14%", value: "82.32" }, { label: "الإجمالي", value: "670.32", bold: true }],
-    qr: { eta: "https://invoicing.eta.gov.eg/receipts/search/…" },
-  }), [t, tpl]);
+  const branches = useMemo(() => [...new Set(PRINTERS.map((p) => p.branchId))], [PRINTERS]);
 
   return (
     <div className="grid gap-5">
       <Section icon={<Printer />} title="الطابعات" subtitle={issues.length ? `مشاكل في الإعداد: ${issues.join("، ")}` : "الإعداد سليم: مفيش لفّ في الطابعات البديلة"}>
         <Table rows={PRINTERS} rowKey={(p) => p.id} cols={[
           { key: "n", head: "الطابعة", cell: (p) => <span className="font-semibold">{p.name}</span> },
-          { key: "b", head: "الفرع", cell: (p) => (p.branchId === "br-zamalek" ? "الزمالك" : "المعادي") },
+          { key: "b", head: "الفرع", cell: (p) => d.bn(p.branchId) },
           { key: "k", head: "النوع", cell: (p) => ({ receipt: "فاتورة", kitchen: "مطبخ", label: "ملصقات", report: "تقارير" })[p.kind] },
           { key: "c", head: "الاتصال", cell: (p) => <span className="num text-muted">{p.connection} {p.address}</span> },
           { key: "w", head: "الورق", cell: (p) => <span className="num">{p.width}mm · {p.codepage}</span> },
@@ -47,7 +48,10 @@ export default function PrintingTab() {
 
       <Grid>
         <Section icon={<RouteIcon />} title="محاكي التوجيه" subtitle="الفئة والقناة ← المحطة ← الطابعة، والبديلة لو الأصلية مفصولة"
-          action={<Segmented size="sm" label="القناة" value={channel} onChange={setChannel} options={[{ value: "dine_in", label: "صالة" }, { value: "takeaway", label: "تيك أواي" }, { value: "delivery", label: "توصيل" }]} />}>
+          action={<div className="flex flex-wrap gap-2">
+            {branches.length > 1 && <Segmented size="sm" label="الفرع" value={branchId} onChange={setBranch} options={branches.map((b) => ({ value: b, label: d.bn(b) }))} />}
+            <Segmented size="sm" label="القناة" value={channel} onChange={setChannel} options={[{ value: "dine_in", label: "صالة" }, { value: "takeaway", label: "تيك أواي" }, { value: "delivery", label: "توصيل" }]} />
+          </div>}>
           <ul className="grid gap-2 text-[13px]">
             {tickets.map((k) => (
               <li key={k.station} className="rounded-2xl border border-line p-3">
@@ -76,13 +80,9 @@ export default function PrintingTab() {
         </Section>
       </Grid>
 
+      <TemplateDesigner />
+
       <Grid>
-        <Section icon={<ScrollText />} title="معاينة القالب" subtitle={templateIssues(t, { etaOn: true }).length ? `ناقص: ${templateIssues(t, { etaOn: true }).join("، ")}` : "القالب كامل"}
-          action={<Segmented size="sm" label="القالب" value={tpl} onChange={setTpl} options={TEMPLATES.map((x) => ({ value: x.id, label: x.name }))} />}>
-          <pre dir="rtl" className="overflow-x-auto rounded-2xl bg-surface-2 p-3 font-mono text-[12px] leading-5">
-            {preview.map((l, i) => (l.kind === "text" ? <div key={i} className={l.bold ? "font-bold" : ""}>{l.text}</div> : <div key={i} className="text-center text-muted">[{({ logo: "الشعار", qr: "QR", barcode: "باركود", cut: "قص" } as const)[l.kind]}]</div>))}
-          </pre>
-        </Section>
         <Section icon={<Type />} title="تشكيل العربي للطابعات" subtitle="للطابعات اللي مبتعرفش تشبك الحروف: أشكال الحروف المتصلة + لام ألف + ترتيب من اليمين">
           <Input label="نص" value={txt} onChange={(e) => setTxt(e.target.value)} />
           <div className="mt-3 grid gap-1.5 text-[13px]">

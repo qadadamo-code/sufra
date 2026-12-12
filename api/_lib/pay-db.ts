@@ -60,6 +60,20 @@ export interface PayDb {
   casRefunded?(id: string, from: number, to: number): Promise<boolean>;
   /** may this user record "approved by <membership>"? (step_up_check with the user's token: self, or a manager PIN grant) */
   stepUpOk?(userJwt: string, restaurantId: string, approverId: string): Promise<boolean>;
+  /** guest booking deposit: the amount from the restaurant's rule (pay_booking_deposit_quote, 0126_guest_deposits.sql) */
+  bookingDeposit?(restaurantId: string, reservationId: string): Promise<BookingDepositQuote | null>;
+  /** the deposit intent of this booking that is still waiting for the gateway, if any (idempotent "pay" taps) */
+  openIntentFor?(restaurantId: string, purposeRef: string): Promise<IntentRecord | null>;
+}
+
+export interface BookingDepositQuote {
+  amount: number;
+  paid: boolean;
+  branchId: string | null;
+  status: string;
+  closed?: boolean;
+  name?: string;
+  phone?: string;
 }
 
 const enc = encodeURIComponent;
@@ -133,6 +147,11 @@ export function payDb(env: Env, fetchImpl: typeof fetch = fetch): PayDb | null {
       });
       return Array.isArray(rows) && rows.length === 1;
     },
+    async bookingDeposit(rid, resId) {
+      return rest<BookingDepositQuote | null>("rpc/pay_booking_deposit_quote", { method: "POST", body: JSON.stringify({ p_restaurant_id: rid, p_reservation_id: resId }) });
+    },
+    openIntentFor: (rid, ref) =>
+      one(`payment_intents?restaurant_id=eq.${enc(rid)}&kind=eq.deposit&purpose_ref=eq.${enc(ref)}&status=in.(requires_action,processing)&expires_at=gt.${enc(new Date().toISOString())}&order=created_at.desc&select=*`),
     async stepUpOk(jwt, rid, approver) {
       try {
         return (await rest<boolean>("rpc/step_up_check", { method: "POST", body: JSON.stringify({ p_restaurant_id: rid, p_approver: approver }) }, jwt)) === true;

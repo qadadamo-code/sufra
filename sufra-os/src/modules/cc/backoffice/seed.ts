@@ -287,7 +287,7 @@ export const PRINT_JOBS: PrintJob[] = [
   { id: "pj-6", printerId: "pr-z-cash", kind: "receipt", ref: "chk-1201", createdAt: `${DEMO_TODAY}T12:10:00Z`, state: "printed", attempts: 1, reprintOf: "pj-1", reason: "الزبون طلب نسخة", by: "manager" },
 ];
 export const TEMPLATES: PrintTemplate[] = [
-  { id: "tp-receipt", kind: "receipt", name: "فاتورة الكاشير", width: 80, blocks: [{ t: "logo" }, { t: "text", text: "{branch}", align: "center", bold: true }, { t: "field", label: "رقم الفاتورة", field: "number" }, { t: "field", label: "التاريخ", field: "date" }, { t: "line" }, { t: "items" }, { t: "line" }, { t: "totals" }, { t: "qr", field: "eta" }, { t: "text", text: "شكراً لزيارتكم", align: "center" }] },
+  { id: "tp-receipt", kind: "receipt", name: "فاتورة الكاشير", width: 80, blocks: [{ t: "logo" }, { t: "header" }, { t: "field", label: "رقم الفاتورة", field: "number" }, { t: "field", label: "التاريخ", field: "date" }, { t: "line" }, { t: "items" }, { t: "line" }, { t: "totals" }, { t: "qr", field: "eta" }, { t: "footer", text: "شكراً لزيارتكم\n{branch}" }] },
   { id: "tp-kitchen", kind: "kitchen", name: "طلبية المطبخ", width: 80, blocks: [{ t: "text", text: "{station}", align: "center", bold: true, size: 2 }, { t: "field", label: "طلب", field: "order" }, { t: "field", label: "ترابيزة", field: "table" }, { t: "line" }, { t: "items" }] },
   { id: "tp-label", kind: "label", name: "ملصق دفعة", width: 58, blocks: [{ t: "text", text: "{item}", bold: true }, { t: "field", label: "الدفعة", field: "lot" }, { t: "field", label: "الإنتاج", field: "made" }, { t: "field", label: "الصلاحية", field: "expiresAt" }, { t: "barcode", field: "lot" }, { t: "items" }] },
 ];

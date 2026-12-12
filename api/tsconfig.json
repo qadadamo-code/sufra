@@ -18,5 +18,5 @@
   },
   "include": ["*.ts", "_lib/**/*.ts"],
   // ask.ts re-exports sufra-web/api/ask (type-checked by sufra-web)
-  "exclude": ["ask.ts"]
+  "exclude": ["ask.ts", "ads-event.ts", "journeys-run.ts"] // ads-event re-exports sufra-web; journeys-run imports sufra-os/src (both type-checked by their apps)
 }

@@ -9,7 +9,7 @@ import { STEP_LABEL, stepsFor, type StepId } from "./checklist";
 import { stepProblems } from "./checks";
 import { isOpen, sameRef } from "./disputes";
 import { daysBetween, expiryState, tierProgress, KPI_LABEL, appealDeadline } from "./tiers";
-import { SLOT_LABEL } from "./policy";
+import { SLOT_LABEL, TIER_LABEL } from "./policy";
 import { free } from "./escrow";
 
 /* ───────── fraud signals ───────── */
@@ -212,7 +212,7 @@ export function nextActions(p: Partner, disputes: TrustDispute[], policy: Platfo
     const tp = tierProgress(p, policy, now);
     if (tp.next && tp.focus) {
       const it = tp.items.find((i) => i.key === tp.focus)!;
-      out.push({ id: "tier", priority: 40, label: { ar: `علشان توصل «${tp.next}»: حسّن ${KPI_LABEL[it.key].ar} (${it.have} من ${it.need})`, en: `To reach “${tp.next}”: improve ${KPI_LABEL[it.key].en} (${it.have} of ${it.need})` }, to: "kpis" });
+      out.push({ id: "tier", priority: 40, label: { ar: `علشان توصل «${TIER_LABEL[tp.next].ar}»: حسّن ${KPI_LABEL[it.key].ar} (${it.have} من ${it.need})`, en: `To reach “${TIER_LABEL[tp.next].en}”: improve ${KPI_LABEL[it.key].en} (${it.have} of ${it.need})` }, to: "kpis" });
     }
   }
   return out.sort((a, b) => b.priority - a.priority).slice(0, policy.portal.nextActionsMax);

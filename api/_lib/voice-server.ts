@@ -90,6 +90,34 @@ function storage(d: VoiceDeps) {
   };
 }
 
+/** the voice a request ends up with — the same rule for live requests and the pre-warm job (cache keys must match) */
+export const DEFAULT_VOICE_ID = "pNInz6obpgDQGcFmaJgB";
+export const resolveVoice = (env: VoiceEnv, voiceId?: string | null) => (voiceId && /^[A-Za-z0-9]{8,40}$/.test(voiceId) ? voiceId : "") || env.ELEVENLABS_VOICE_ID?.trim() || DEFAULT_VOICE_ID;
+
+/** one ElevenLabs generation → mp3 bytes, or an error code */
+export async function synthesize(d: VoiceDeps, p: { key: string; voice: string; text: string; dialect: Dialect; rate?: number }): Promise<{ ok: true; audio: Uint8Array } | { ok: false; status: number; error: string }> {
+  const model = d.env.ELEVENLABS_MODEL?.trim() || "eleven_multilingual_v2";
+  let r: Response;
+  try {
+    r = await d.fetch(`https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(p.voice)}?output_format=mp3_44100_64`, {
+      method: "POST",
+      headers: { "xi-api-key": p.key, "content-type": "application/json", accept: "audio/mpeg" },
+      body: JSON.stringify({ text: p.text, model_id: model, language_code: p.dialect === "en" ? "en" : "ar", voice_settings: { stability: 0.5, similarity_boost: 0.75, speed: p.rate ?? 1 } }),
+    });
+  } catch (e) {
+    d.log("tts network", { error: (e as Error).message });
+    return { ok: false, status: 502, error: "provider_unreachable" };
+  }
+  if (!r.ok) {
+    d.log("tts failed", { status: r.status });
+    return { ok: false, status: r.status === 429 ? 429 : 502, error: "provider_error" };
+  }
+  return { ok: true, audio: new Uint8Array(await r.arrayBuffer()) };
+}
+
+/** the shared audio store (bucket tts-cache) for the pre-warm job; null without Supabase */
+export const ttsStore = (d: VoiceDeps) => storage(d);
+
 const clientKey = (req: Request) => (req.headers.get("x-forwarded-for") ?? "").split(",")[0].trim() || "anon";
 
 export function status(env: VoiceEnv) {
@@ -145,7 +173,7 @@ export async function handleTts(req: Request, d: VoiceDeps): Promise<Response> {
   const v = validateTts(body);
   if (!v.ok) return json(400, { error: v.error });
   const t = v.value;
-  const voice = t.voiceId || d.env.ELEVENLABS_VOICE_ID?.trim() || "pNInz6obpgDQGcFmaJgB";
+  const voice = resolveVoice(d.env, t.voiceId);
   const k = cacheKey({ itemId: t.itemId, dialect: t.dialect, voice, text: t.text });
   const now = d.now();
   const hit = memCache.get(k, now);
@@ -160,23 +188,9 @@ export async function handleTts(req: Request, d: VoiceDeps): Promise<Response> {
   // only uncached generations spend the rate limit
   const lim = d.limiter.take(`${t.restaurantId ?? "public"}:${clientKey(req)}`, now);
   if (!lim.ok) return json(429, { error: "rate_limited", retryAfter: lim.retryAfterSec }, { "retry-after": String(lim.retryAfterSec) });
-  const model = d.env.ELEVENLABS_MODEL?.trim() || "eleven_multilingual_v2";
-  let r: Response;
-  try {
-    r = await d.fetch(`https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voice)}?output_format=mp3_44100_64`, {
-      method: "POST",
-      headers: { "xi-api-key": key, "content-type": "application/json", accept: "audio/mpeg" },
-      body: JSON.stringify({ text: t.text, model_id: model, language_code: t.dialect === "en" ? "en" : "ar", voice_settings: { stability: 0.5, similarity_boost: 0.75, speed: t.rate ?? 1 } }),
-    });
-  } catch (e) {
-    d.log("tts network", { error: (e as Error).message });
-    return json(502, { error: "provider_unreachable" });
-  }
-  if (!r.ok) {
-    d.log("tts failed", { status: r.status });
-    return json(r.status === 401 ? 502 : r.status === 429 ? 429 : 502, { error: "provider_error", status: r.status });
-  }
-  const audio = new Uint8Array(await r.arrayBuffer());
+  const gen = await synthesize(d, { key, voice, text: t.text, dialect: t.dialect, rate: t.rate });
+  if (!gen.ok) return json(gen.status, { error: gen.error });
+  const audio = gen.audio;
   memCache.set(k, audio, "audio/mpeg", now);
   if (st) await st.put(`${k}.mp3`, audio);
   return new Response(audio as unknown as BodyInit, { status: 200, headers: { ...headers, "x-cache": "miss" } });

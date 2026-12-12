@@ -56,6 +56,10 @@ export interface BookingSettings {
   whatsappConfirm: boolean;
   occasions: string[];
   autoConfirm: boolean;
+  /** guests pay the deposit online right after booking (needs a payment gateway; else staff send a link) */
+  onlineDeposit: boolean;
+  /** walk-in / waitlist: minutes a notified party has to arrive before staff may mark no-show */
+  waitlistHoldMin: number;
 }
 
 export interface OnlineOrderSettings {
@@ -140,6 +144,8 @@ export const DEFAULT_GUEST_SETTINGS: GuestExperienceSettings = {
     whatsappConfirm: true,
     occasions: ["birthday", "anniversary", "business", "date", "family", "graduation"],
     autoConfirm: false,
+    onlineDeposit: true,
+    waitlistHoldMin: 10,
   },
   online: {
     pickup: true,
@@ -221,6 +227,8 @@ export function guestSettingsOf(raw: unknown): GuestExperienceSettings {
       whatsappConfirm: bool(b.whatsappConfirm, D.booking.whatsappConfirm),
       occasions: Array.isArray(b.occasions) ? ids(b.occasions, 12) : D.booking.occasions,
       autoConfirm: bool(b.autoConfirm, D.booking.autoConfirm),
+      onlineDeposit: bool(b.onlineDeposit, D.booking.onlineDeposit),
+      waitlistHoldMin: int(b.waitlistHoldMin, 0, 60, D.booking.waitlistHoldMin),
     },
     online: {
       pickup: bool(o.pickup, D.online.pickup),

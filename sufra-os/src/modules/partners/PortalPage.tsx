@@ -113,7 +113,7 @@ function Portal({ p }: { p: Partner }) {
             </Card>
           ) : null}
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-            <StatTile index={0} label={L("التقييم", "Rating")} value={<span className="num">{rs.average !== null ? rs.average.toFixed(1) : "—"}</span>} sub={L(`${rs.count} تقييم`, `${rs.count} ratings`)} icon={<Star />} tone="brass" />
+            <StatTile index={0} label={L("التقييم", "Rating")} value={<span className="num">{standing.rating !== null ? standing.rating.toFixed(1) : "—"}</span>} sub={L(`${standing.ratingCount} تقييم`, `${standing.ratingCount} ratings`)} icon={<Star />} tone="brass" />
             <StatTile index={1} label={loc(KPI_LABEL.onTimePct)} value={<span className="num">{p.kpis.onTimePct}%</span>} icon={<Gauge />} tone="primary" />
             <StatTile index={2} label={loc(KPI_LABEL.jobs)} value={<span className="num">{p.kpis.jobs}</span>} sub={L(`آخر ${p.kpis.windowDays} يوم`, `last ${p.kpis.windowDays} days`)} icon={<Gauge />} tone="ok" />
             <StatTile index={3} label={L("إنذارات نشطة", "Active warnings")} value={<span className="num">{standing.warnings}</span>} sub={L(`الإيقاف عند ${s.policy.kinds[p.kind].tiers.warningsBeforeSuspend}`, `Suspension at ${s.policy.kinds[p.kind].tiers.warningsBeforeSuspend}`)} icon={<Bell />} tone={standing.warnings ? "warn" : "neutral"} />

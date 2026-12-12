@@ -9,6 +9,7 @@ import type {
 } from "@/data/branchTypes";
 import { nowIso } from "@/lib/time";
 import { mergeSettings } from "./settings";
+import { isLiveLayer, type OverrideRequest } from "./governance";
 
 export interface Rowed<T> {
   id: string;
@@ -24,6 +25,8 @@ export interface BranchState {
   brands: Rowed<Brand>[];
   profiles: Rowed<BranchProfile>[];
   layers: Rowed<RuleLayer>[];
+  /** branch rule changes waiting for HQ («تعديل الفرع محتاج موافقة») */
+  requests: Rowed<OverrideRequest>[];
   assignments: Rowed<StaffAssignment>[];
   loans: Rowed<StaffLoan>[];
   headcount: Rowed<HeadcountTarget>[];
@@ -38,6 +41,8 @@ export interface BranchState {
   waitlist: Rowed<WaitlistEntry>[];
   marks: TableStateMark[];
   stock: StockPos[];
+  /** every row as read (for «الاحتفاظ بالسجل» pruning) */
+  rows: BranchDoc[];
 }
 
 const of = <T,>(d: BranchDoc): Rowed<T> => ({ id: d.id, status: d.status, branchId: d.branchId, createdAt: d.createdAt, updatedAt: d.updatedAt, data: d.data as unknown as T });
@@ -50,7 +55,8 @@ export function readState(docs: BranchDoc[]): BranchState {
     settings: mergeSettings(settingsDoc?.data),
     brands: k("brand").map(of<Brand>),
     profiles: k("profile").map(of<BranchProfile>),
-    layers: k("rules").map(of<RuleLayer>),
+    layers: k("rules").filter((d) => isLiveLayer(d.status)).map(of<RuleLayer>),
+    requests: k("rules").filter((d) => d.status === "pending").map(of<OverrideRequest>).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)),
     assignments: k("assignment").map(of<StaffAssignment>),
     loans: k("loan").map(of<StaffLoan>),
     headcount: k("headcount").map(of<HeadcountTarget>),
@@ -65,6 +71,7 @@ export function readState(docs: BranchDoc[]): BranchState {
     waitlist: k("waitlist").map(of<WaitlistEntry>).sort((a, b) => a.data.joinedAt.localeCompare(b.data.joinedAt)),
     marks: k("table-state").map((d) => d.data as unknown as TableStateMark),
     stock: k("stock-pos").map((d) => d.data as unknown as StockPos),
+    rows: docs,
   };
 }
 

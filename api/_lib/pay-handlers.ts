@@ -101,14 +101,14 @@ export async function handleIntent(req: Request, d: Deps): Promise<Response> {
   if (!rid) return bad("restaurant_required");
   const kind: IntentKind = KINDS.includes(b.kind as IntentKind) ? (b.kind as IntentKind) : b.orderId ? "online_order" : "guest";
   const method: Method | null = METHODS.includes(b.method as Method) ? (b.method as Method) : null;
-  const amount = Number(b.amount);
-  const tip = Number(b.tip ?? 0);
+  let amount = Number(b.amount);
+  let tip = Number(b.tip ?? 0);
   let checkId = typeof b.checkId === "string" && UUID.test(b.checkId) ? b.checkId : null;
   const orderId = typeof b.orderId === "string" && UUID.test(b.orderId) ? b.orderId : null;
   const returnUrl = safeReturnUrl(b.returnUrl, origins(req, d.env));
   if (!returnUrl) return bad("bad_return_url");
   const c = (b.customer ?? null) as Record<string, unknown> | null;
-  const customer = c && typeof c === "object" ? { name: String(c.name ?? "").slice(0, 80), phone: String(c.phone ?? "").replace(/[^\d+]/g, "").slice(0, 20), email: c.email ? String(c.email).slice(0, 120) : null } : null;
+  let customer: { name: string; phone: string; email: string | null } | null = c && typeof c === "object" ? { name: String(c.name ?? "").slice(0, 80), phone: String(c.phone ?? "").replace(/[^\d+]/g, "").slice(0, 20), email: c.email ? String(c.email).slice(0, 120) : null } : null;
 
   const settings = d.db ? await d.db.settings(rid) : null;
   const ps = (settings?.payments ?? {}) as { provider?: string; methods?: string[]; absorbFees?: boolean; surchargeBp?: number; linkExpiryMin?: number; mode?: string };
@@ -123,7 +123,11 @@ export async function handleIntent(req: Request, d: Deps): Promise<Response> {
   // staff-only kinds: links and deposits are created from the POS / messaging
   const jwt = bearer(req);
   let createdBy: string | null = null;
-  if (kind === "link" || kind === "deposit") {
+  // guest booking deposit ("booking:<reservation id>"): anyone holding the booking id may pay it, but the amount
+  // always comes from the restaurant's rule on the server (0126_guest_deposits.sql), never from the body
+  const bookingId = kind === "deposit" && typeof b.purposeRef === "string" ? /^booking:([0-9a-f-]{36})$/i.exec(b.purposeRef)?.[1] ?? null : null;
+  if (kind === "deposit" && bookingId && !UUID.test(bookingId)) return bad("bad_booking");
+  if (kind === "link" || (kind === "deposit" && !bookingId)) {
     if (d.db) {
       if (!jwt || !(await d.db.hasRole(jwt, rid, STAFF_ROLES))) return bad("staff_only", 401);
       createdBy = await d.db.membershipOf(jwt, rid);
@@ -148,6 +152,19 @@ export async function handleIntent(req: Request, d: Deps): Promise<Response> {
       branchId = ch.branch_id;
     } else if (kind === "guest" || kind === "link" || kind === "online_order") return bad("check_required");
   }
+  if (bookingId) {
+    if (!d.db?.bookingDeposit) return json(501, notConfigured("supabase", ["SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY"]));
+    const q = await d.db.bookingDeposit(rid, bookingId);
+    if (!q) return bad("booking_not_found", 404);
+    if (q.paid) return json(409, { error: "deposit_already_paid" });
+    if (q.closed || !(q.amount > 0)) return json(409, { error: "no_deposit_due" });
+    const open = d.db.openIntentFor ? await d.db.openIntentFor(rid, `booking:${bookingId}`) : null;
+    if (open && !isExpired(open.expires_at, d.now())) return json(200, publicIntent(open));
+    amount = Number(q.amount);
+    tip = 0;
+    branchId = q.branchId;
+    if (!customer && q.name) customer = { name: String(q.name).slice(0, 80), phone: String(q.phone ?? "").replace(/[^\d+]/g, "").slice(0, 20), email: null };
+  }
   const checkless = kind === "gift_card" || kind === "wallet_topup" || kind === "deposit";
   const err = validateCharge({ amount, tip, due: checkless ? null : due, max: checkless ? MAX_CHECKLESS : undefined });
   if (err) return json(422, { error: err, due });
@@ -158,26 +175,35 @@ export async function handleIntent(req: Request, d: Deps): Promise<Response> {
   const id = randomId("pi_");
   // links send the payer back to the link page, which only knows its URL once the id exists: "{pi}" is replaced
   const back = returnUrl.replace(/%7Bpi%7D|\{pi\}/gi, id);
-  const expiresAt = kind === "link" || kind === "deposit" ? linkExpiry(now, b.expiresInMin, ps.linkExpiryMin ?? 60) : linkExpiry(now, 15);
+  const expiresAt = kind === "link" || (kind === "deposit" && !bookingId) ? linkExpiry(now, b.expiresInMin, ps.linkExpiryMin ?? 60) : linkExpiry(now, bookingId ? 30 : 15);
   const req0 = (b.request ?? {}) as Record<string, unknown>;
   const lang = b.lang === "en" ? "en" : "ar";
   const row: Partial<IntentRecord> = {
     id, restaurant_id: rid, branch_id: branchId, check_id: checkId, order_id: orderId, kind, provider, mode: creds.mode, method, status: "requires_action",
     amount, tip, currency, fee: null, refunded: 0, split_label: typeof b.splitLabel === "string" ? b.splitLabel.slice(0, 40) : null, redirect_url: null,
     provider_ref: null, provider_order_id: null, failure_reason: null, payment_id: null,
-    purpose_ref: typeof b.purposeRef === "string" ? b.purposeRef.slice(0, 80) : null, note: typeof b.note === "string" ? b.note.slice(0, 200) : "", customer, created_by: createdBy,
+    purpose_ref: bookingId ? `booking:${bookingId.toLowerCase()}` : typeof b.purposeRef === "string" ? b.purposeRef.slice(0, 80) : null, note: typeof b.note === "string" ? b.note.slice(0, 200) : "", customer, created_by: createdBy,
     expires_at: expiresAt,
     request: { restaurantSlug: String(req0.restaurantSlug ?? b.restaurantSlug ?? "").slice(0, 80), tableCode: req0.tableCode ?? b.tableCode ?? null, returnUrl: back, lang, surcharge, purpose: kind },
     created_at: new Date(now).toISOString(), updated_at: new Date(now).toISOString(),
   };
-  if (d.db) await d.db.insertIntent(row);
+  if (d.db && bookingId) {
+    // two taps at once: the partial unique index lets one through; the other returns the open intent
+    try {
+      await d.db.insertIntent(row);
+    } catch (e) {
+      const open = d.db.openIntentFor ? await d.db.openIntentFor(rid, row.purpose_ref!) : null;
+      if (open) return json(200, publicIntent(open));
+      throw e;
+    }
+  } else if (d.db) await d.db.insertIntent(row);
   else d.log("intent.unstored", { id, provider, amount: charge, note: "Supabase not configured — the webhook will only be logged" });
 
   const base = baseUrl(req, d.env);
   try {
     const out = await gateways.create(creds, {
       intentId: id, amountMinor: unitsToMinor(charge), currency, method, methods: (ps.methods as Method[] | undefined) ?? (method ? [method] : ["card"]),
-      description: String(b.description ?? (kind === "link" ? "Sufra payment link" : "Sufra bill")).slice(0, 120), customer,
+      description: String(bookingId ? "Sufra booking deposit" : b.description ?? (kind === "link" ? "Sufra payment link" : "Sufra bill")).slice(0, 120), customer,
       callbackUrl: `${base}/api/pay-callback?pi=${id}${d.db ? "" : `&r=${encodeURIComponent(back)}`}`, webhookUrl: `${base}/api/pay-webhook-${provider}`, lang, expiresAt,
     }, d.fetch);
     row.redirect_url = out.redirectUrl;

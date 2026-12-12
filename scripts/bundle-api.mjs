@@ -19,6 +19,7 @@ const BUNDLES = {
   zatca: ["api/_lib/zatca-server.ts"],
   waiter: ["api/_lib/ai-waiter.ts"],
   voice: ["api/_lib/voice-server.ts"],
+  voicejobs: ["api/_lib/voice-jobs.ts"], // voice-conversations team: schedule + TTS pre-warm
 };
 const check = process.argv.includes("--check");
 let stale = 0;

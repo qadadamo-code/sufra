@@ -4,7 +4,7 @@ import { defineModule } from "../types";
 
 /**
  * Logistics: supplier → restaurant deliveries, partner carriers and riders, and Sufra's partner fleet for customer orders.
- * Spec: /docs/spec/logistics.md (10 headlines). Rules: ./lib (pure, tested). DB: lgx_docs (0115_logistics.sql).
+ * Spec: /docs/spec/logistics.md (10 headlines). Rules: ./lib (pure, tested). DB: lgx_docs (supabase/migrations/0118_logistics.sql).
  *
  *   /logistics               overview: live map, KPIs, alerts (late, warm, COD overdue, disputes due)
  *   /logistics/shipments     every shipment, filters, detail (timeline, map, POD, temperature, charges, waivers, dispute)

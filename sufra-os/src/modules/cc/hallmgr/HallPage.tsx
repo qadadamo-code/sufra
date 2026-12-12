@@ -375,6 +375,7 @@ function Waitlist({ tables, branchId, canEdit, staff, onSeat }: { tables: HallTa
                     <Badge size="sm" tone={waited > e.quotedMin ? "warn" : "neutral"}>مستني {waited}′ من {e.quotedMin}′</Badge>
                     {e.status === "notified" ? <Badge size="sm" tone={late ? "danger" : "info"}>{late ? "ماجاش" : "اتبلغ"}</Badge> : null}
                     {e.prefs.map((p) => <Badge key={p} size="sm" tone="primary">{TAGS.find((x) => x.id === p)?.ar ?? p}</Badge>)}
+                    {e.waiterId ? <Badge size="sm" tone="info">مع {staff.find((w) => w.id === e.waiterId)?.name ?? "ويتر"}</Badge> : null}
                   </div>
                   {canEdit ? (
                     <div className="mt-2 flex flex-wrap gap-2">

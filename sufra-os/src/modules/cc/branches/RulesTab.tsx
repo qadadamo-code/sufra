@@ -1,19 +1,20 @@
 /** 2. قواعد وشروط الفروع: one layered rule book (company → brand → branch) with HQ locks, and where branches differ. */
 import { useMemo, useState } from "react";
-import { Lock, LockOpen, RotateCcw, Scale } from "lucide-react";
+import { Check, Clock3, Lock, LockOpen, RotateCcw, Scale, X } from "lucide-react";
 import { Badge, Button, Input, Segmented, Select, Switch, Table, useToast } from "@/ui";
 import type { ResolvedRule, RuleKey, RuleLayer, RuleScope, RuleValue } from "@/data/branchTypes";
 import { formatMoney, major, UNITS_PER_MAJOR } from "@/lib/money";
 import { useArea } from "../useAccess";
 import { Panel } from "./bits";
-import { putDoc } from "./docs";
+import { patchDoc, putDoc } from "./docs";
+import { applyRequest, changedKeys, needsApproval, type OverrideRequest } from "./governance";
 import { RULES, RULE_GROUPS, canOverride, diffRules, resolveRules, setOverride, type RuleDef } from "./rules";
 import { useBranches, pct } from "./useBranches";
 
 const SOURCE: Record<ResolvedRule["source"], string> = { default: "افتراضي", org: "الشركة", brand: "البراند", branch: "الفرع" };
 
 export default function RulesTab() {
-  const { state, outlets, loc, db, perm, orgId, today, profileOf, lang } = useBranches();
+  const { state, outlets, loc, db, perm, orgId, today, profileOf, lang, staff, name } = useBranches();
   const area = useArea();
   const { toast } = useToast();
   const [scope, setScope] = useState<RuleScope>("branch");
@@ -23,8 +24,16 @@ export default function RulesTab() {
   const scopeId = scope === "org" ? orgId : scope === "brand" ? brandId : branchId;
   const ownBrand = scope === "branch" ? (profileOf(branchId)?.data.brandId ?? null) : scope === "brand" ? brandId : null;
   const layerRow = state.layers.find((l) => l.data.scope === scope && l.data.scopeId === scopeId && !l.data.effectiveFrom) ?? null;
-  const layer: RuleLayer = layerRow?.data ?? { scope, scopeId, values: {}, locked: [], effectiveFrom: null, note: "" };
-  const allLayers = state.layers.map((l) => l.data);
+  // a branch change waiting for HQ: the screen shows (and keeps editing) the requested version
+  const pendingRow = scope === "branch" ? (state.requests.find((r) => r.branchId === scopeId) ?? null) : null;
+  const liveLayer: RuleLayer = layerRow?.data ?? { scope, scopeId, values: {}, locked: [], effectiveFrom: null, note: "" };
+  const layer: RuleLayer = pendingRow ? applyRequest(pendingRow.data) : liveLayer;
+  const pendingKeys = new Set(pendingRow?.data.request?.keys ?? []);
+  const allLayers = useMemo(() => {
+    const live = state.layers.map((l) => l.data);
+    return pendingRow ? [...live.filter((l) => !(l.scope === "branch" && l.scopeId === scopeId && !l.effectiveFrom)), layer] : live;
+  }, [state.layers, pendingRow, scopeId, layer]);
+  const isHq = perm("branches.lock");
   // what applies at this level, and what the levels above decided (for locks)
   const resolved = useMemo(() => resolveRules(allLayers, { orgId, brandId: ownBrand, branchId: scope === "branch" ? branchId : "__none__" }, today), [allLayers, orgId, ownBrand, branchId, scope, today]);
   const above = useMemo(() => resolveRules(allLayers.filter((l) => !(l.scope === scope && l.scopeId === scopeId)), { orgId, brandId: ownBrand, branchId: scope === "branch" ? branchId : "__none__" }, today), [allLayers, scope, scopeId, orgId, ownBrand, branchId, today]);
@@ -34,8 +43,14 @@ export default function RulesTab() {
   const future = s.effectiveDating ? state.layers.filter((l) => l.data.effectiveFrom && l.data.effectiveFrom > today) : [];
 
   const save = async (next: RuleLayer, what: string) => {
+    if (needsApproval(state.settings, scope, isHq)) {
+      // «تعديل الفرع محتاج موافقة»: the change becomes a request in HQ's approvals list (the database refuses a direct save)
+      const req: OverrideRequest = { ...next, request: { by: staff?.id ?? "", byName: staff?.name ?? "", at: new Date().toISOString(), keys: changedKeys(liveLayer, next) } };
+      await putDoc(db, { kind: "rules", code: `rules:${next.scope}:${next.scopeId}:pending`, name: `طلب ${name(next.scopeId)}`, branchId: next.scopeId, status: "pending", data: req }, pendingRow?.id, `${what}.request`);
+      return toast({ title: "اتبعت للإدارة، ومستني الموافقة", tone: "success" });
+    }
     await putDoc(db, { kind: "rules", code: `rules:${next.scope}:${next.scopeId}:now`, name: next.note || next.scope, branchId: next.scope === "branch" ? next.scopeId : null, data: next }, layerRow?.id, what);
-    toast({ title: s.overrideNeedsApproval && scope === "branch" ? "اتحفظت، ومستنية موافقة الإدارة" : "اتحفظت القاعدة", tone: "success" });
+    toast({ title: "اتحفظت القاعدة", tone: "success" });
   };
   const setValue = async (key: RuleKey, v: RuleValue | undefined) => {
     if (key === "price.adjustBp" && scope !== "org" && typeof v === "number" && Math.abs(v) > s.priceAdjustMaxBp) return toast({ title: `أقصى تعديل أسعار للفرع ${pct(s.priceAdjustMaxBp)}`, tone: "warn" });
@@ -71,6 +86,9 @@ export default function RulesTab() {
       {view === "edit" ? (
         <>
           {scope === "branch" && !s.allowBranchOverrides ? <p className="rounded-xl bg-warn-soft p-3 text-[13px]">الإدارة قافلة تعديل القواعد من الفروع (الإعدادات ← القواعد).</p> : null}
+          {pendingRow ? <p className="rounded-xl bg-info-soft p-3 text-[13px]">فيه طلب تعديل مستني موافقة الإدارة ({pendingKeys.size} قاعدة){pendingRow.data.request?.byName ? ` من ${pendingRow.data.request.byName}` : ""}. اللي ظاهر هنا هو المطلوب، والشغال لسه القديم.</p> : null}
+          {scope === "branch" && needsApproval(state.settings, scope, isHq) && !pendingRow ? <p className="rounded-xl bg-surface-2 p-3 text-[13px] text-muted">أي تعديل هنا بيروح طلب للإدارة توافق عليه.</p> : null}
+          {isHq && state.requests.length ? <RequestsPanel /> : null}
           {RULE_GROUPS.map((g) => (
             <Panel key={g.id} title={loc(g.label)}>
               <ul className="grid gap-3">
@@ -92,6 +110,7 @@ export default function RulesTab() {
                       <RuleInput def={def} value={r.value} disabled={!mayEdit || lockedAbove} onChange={(v) => setValue(def.key, v)} />
                       <div className="flex items-center gap-1">
                         {lockedAbove ? <Badge tone="warn" size="sm" icon={<Lock />}>مقفولة</Badge> : null}
+                        {pendingKeys.has(def.key) ? <Badge tone="info" size="sm" icon={<Clock3 />}>مستنية موافقة</Badge> : null}
                         {own && mayEdit && !lockedAbove ? <Button size="sm" variant="ghost" aria-label="رجّع للمستوى اللي فوق" icon={<RotateCcw />} onClick={() => setValue(def.key, undefined)} /> : null}
                         {mayLock ? <Button size="sm" variant={layer.locked.includes(def.key) ? "soft" : "ghost"} aria-label={layer.locked.includes(def.key) ? "فك القفل" : "اقفل للفروع"} icon={layer.locked.includes(def.key) ? <Lock /> : <LockOpen />} onClick={() => toggleLock(def.key)} /> : null}
                       </div>
@@ -170,5 +189,52 @@ function RuleInput({ def, value, disabled, onChange }: { def: RuleDef; value: Ru
       onBlur={commit}
       onKeyDown={(e) => e.key === "Enter" && commit()}
     />
+  );
+}
+
+/** HQ's approvals list for branch rule changes («تعديل الفرع محتاج موافقة») */
+function RequestsPanel() {
+  const { state, db, loc, name, staff, lang } = useBranches();
+  const { toast } = useToast();
+  const decide = async (row: (typeof state.requests)[number], ok: boolean) => {
+    const req = row.data;
+    const stamp = { ...req, request: { ...(req.request ?? { by: "", byName: "", at: "", keys: [] }), decidedBy: staff?.name ?? "", decidedAt: new Date().toISOString() } };
+    if (ok) {
+      const live = state.layers.find((l) => l.data.scope === "branch" && l.data.scopeId === req.scopeId && !l.data.effectiveFrom);
+      await putDoc(db, { kind: "rules", code: `rules:branch:${req.scopeId}:now`, name: req.note || "branch", branchId: req.scopeId, data: applyRequest(req) }, live?.id, "branches.rules.approve");
+    }
+    await patchDoc(db, row.id, { status: ok ? "approved" : "rejected", data: stamp }, ok ? "branches.rules.request.approved" : "branches.rules.request.rejected");
+    toast({ title: ok ? `اتطبق تعديل ${name(req.scopeId)}` : "اترفض الطلب", tone: ok ? "success" : "info" });
+  };
+  return (
+    <Panel title="طلبات تعديل من الفروع" subtitle="مستنية موافقتك قبل ما تشتغل" icon={<Clock3 />}>
+      <ul className="grid gap-2">
+        {state.requests.map((r) => {
+          const live = state.layers.find((l) => l.data.scope === "branch" && l.data.scopeId === r.data.scopeId && !l.data.effectiveFrom)?.data ?? null;
+          const keys = r.data.request?.keys ?? [];
+          return (
+            <li key={r.id} className="rounded-xl border border-line p-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <b>{name(r.data.scopeId)}</b>
+                {r.data.request?.byName ? <Badge size="sm">{r.data.request.byName}</Badge> : null}
+                <span className="num text-[12px] text-muted">{r.data.request?.at ? new Date(r.data.request.at).toLocaleString("ar-EG", { timeZone: "Africa/Cairo", dateStyle: "short", timeStyle: "short" }) : ""}</span>
+                <span className="ms-auto flex gap-1.5">
+                  <Button size="sm" icon={<Check />} onClick={() => decide(r, true)}>وافق</Button>
+                  <Button size="sm" variant="ghost" icon={<X />} onClick={() => decide(r, false)}>ارفض</Button>
+                </span>
+              </div>
+              <ul className="mt-2 grid gap-1 text-[13px]">
+                {keys.map((k) => {
+                  const def = RULE_BY(k);
+                  const before = live?.values[k];
+                  const after = r.data.values[k];
+                  return <li key={k}>{loc(def.label)}: <span className="num text-muted">{before === undefined ? "زي المستوى اللي فوق" : fmt(def, before, lang)}</span> ← <b className="num">{after === undefined ? "زي المستوى اللي فوق" : fmt(def, after, lang)}</b></li>;
+                })}
+              </ul>
+            </li>
+          );
+        })}
+      </ul>
+    </Panel>
   );
 }

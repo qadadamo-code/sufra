@@ -89,6 +89,35 @@ do $$ declare ok boolean; begin
 end $$;
 reset role;
 
+-- ─── 0116: with «تعديل الفرع محتاج موافقة» on, a manager's branch rule is only a request; HQ applies it ───
+select pg_temp.act('cccccccc-0000-4000-8000-0000000000a1') \g /dev/null
+set role authenticated;
+update public.branch_docs set data = '{"rules":{"overrideNeedsApproval":true}}' where kind = 'settings';
+reset role;
+select pg_temp.act('cccccccc-0000-4000-8000-0000000000a2') \g /dev/null
+set role authenticated;
+do $$ declare ok boolean := false; begin
+  begin update public.branch_docs set data = '{"scope":"branch","values":{"discount.maxBp":500}}' where code = 'rules:a'; exception when insufficient_privilege then ok := true; end;
+  if not ok then raise exception 'manager changed a live branch rule without approval'; end if;
+  insert into public.branch_docs (restaurant_id, kind, branch_id, code, status, data) values
+    ('cccccccc-0000-4000-8000-000000000001', 'rules', 'cccccccc-0000-4000-8000-00000000000a', 'rules:a:pending', 'pending', '{"scope":"branch","values":{"discount.maxBp":500}}');
+  ok := false;
+  begin update public.branch_docs set status = 'active' where code = 'rules:a:pending'; exception when insufficient_privilege then ok := true; end;
+  if not ok then raise exception 'manager approved his own request'; end if;
+  update public.branch_docs set status = 'cancelled' where code = 'rules:a:pending';
+  update public.branch_docs set status = 'pending' where code = 'rules:a:pending';
+end $$;
+reset role;
+select pg_temp.act('cccccccc-0000-4000-8000-0000000000a1') \g /dev/null
+set role authenticated;
+update public.branch_docs set data = '{"scope":"branch","values":{"discount.maxBp":500}}' where code = 'rules:a';
+update public.branch_docs set status = 'approved' where code = 'rules:a:pending';
+do $$ begin
+  if (select data -> 'values' ->> 'discount.maxBp' from public.branch_docs where code = 'rules:a') <> '500' then raise exception 'HQ could not apply the request'; end if;
+end $$;
+update public.branch_docs set data = '{}' where kind = 'settings';
+reset role;
+
 -- ─── another restaurant sees nothing ───
 select pg_temp.act('cccccccc-0000-4000-8000-0000000000a4') \g /dev/null
 set role authenticated;
