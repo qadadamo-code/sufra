@@ -67,6 +67,8 @@ export interface PosProfile {
   openPriceItems: boolean;
   /** قارئ الباركود والبحث بالكود */
   barcode: boolean;
+  /** الولاء على الكاشير: ربط العميل ببرنامج النقاط واستبدالها كخصم (posBridge) */
+  loyaltyAtPos: boolean;
   /** أصناف مفضلة (أزرار سريعة) — ids أصناف المنيو */
   favourites: string[];
   /** الموافقات */

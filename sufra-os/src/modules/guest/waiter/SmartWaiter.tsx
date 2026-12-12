@@ -39,7 +39,7 @@ export function SmartWaiter({ mode, settings, offset = 0, onService, speakSlot, 
           setOpen(true);
         }}
         style={{ bottom: `calc(env(safe-area-inset-bottom) + ${offset + 84}px)` }}
-        className="fixed end-4 z-30 flex h-12 items-center gap-2 rounded-full bg-[linear-gradient(135deg,var(--sf-primary),color-mix(in_srgb,var(--sf-primary)_55%,var(--sf-brass)))] ps-3 pe-4 text-[14px] font-bold text-white shadow-sf-lg transition active:scale-95"
+        className="fixed end-4 z-30 flex h-12 items-center gap-2 rounded-full bg-[linear-gradient(135deg,var(--sf-primary),color-mix(in_srgb,var(--sf-primary)_55%,var(--sf-brass)))] ps-3 pe-4 text-sm font-bold text-white shadow-sf-lg transition active:scale-95"
       >
         <Sparkles className="size-5" aria-hidden />
         {L("الجرسون الذكي", "Smart waiter")}

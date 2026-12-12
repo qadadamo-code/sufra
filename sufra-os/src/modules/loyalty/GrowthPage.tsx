@@ -5,7 +5,8 @@ import { useT } from "@/i18n/i18n";
 import { Skeleton } from "@/ui";
 import { PageHeader } from "@/shell/PageHeader";
 import { RouteTabs } from "@/modules/marketing/ui";
-import { useGrowth } from "./store";
+import { useGrowth, useGrowthReady } from "./store";
+import { useGrowthSync } from "./sync";
 
 const Overview = lazy(() => import("./pages/Overview"));
 const PointsPage = lazy(() => import("./pages/PointsPage"));
@@ -19,6 +20,8 @@ const NetworkPage = lazy(() => import("./pages/NetworkPage"));
 
 export default function GrowthPage() {
   const { L } = useT();
+  useGrowthSync();
+  const ready = useGrowthReady();
   const s = useGrowth();
   const pendingAds = s.ads.filter((a) => a.restaurantId === s.restaurantId && a.status === "pending_review").length;
   return (
@@ -38,6 +41,7 @@ export default function GrowthPage() {
           { to: "/growth/smart", label: L("الذكاء", "Smart"), icon: <Brain /> },
         ]}
       />
+      {!ready ? <Skeleton className="h-96" rounded="rounded-[20px]" /> : (
       <Suspense fallback={<Skeleton className="h-96" rounded="rounded-[20px]" />}>
         <Routes>
           <Route index element={<Overview />} />
@@ -51,6 +55,7 @@ export default function GrowthPage() {
           <Route path="smart" element={<SmartPage />} />
         </Routes>
       </Suspense>
+      )}
     </div>
   );
 }

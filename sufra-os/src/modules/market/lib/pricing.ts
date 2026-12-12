@@ -11,12 +11,13 @@ export const unitsToPiastres = (u: Units) => Math.round(u / 1000);
 export const piastresToUnits = (p: number) => p * 1000;
 export const egp = (pounds: number): Units => Math.round(pounds * 100_000);
 
-/** the pack price for this quantity: the best tier reached, the restaurant's price list, then any promo */
-export function packPrice(product: Pick<MarketProduct, "id" | "promo">, pack: MarketPack, qty: number, list?: Pick<MarketPriceList, "discountBp" | "overrides" | "active"> | null, today?: string): Units {
+/** the pack price for this quantity: the best tier reached, the restaurant's price list, the supplier's zone pricing (bp off; negative = surcharge), then any promo */
+export function packPrice(product: Pick<MarketProduct, "id" | "promo">, pack: MarketPack, qty: number, list?: Pick<MarketPriceList, "discountBp" | "overrides" | "active"> | null, today?: string, zoneBp = 0): Units {
   const override = list?.active ? list.overrides.find((o) => o.productId === product.id && o.packId === pack.id) : undefined;
   let price = override?.price ?? pack.price;
   for (const t of [...pack.tiers].sort((a, b) => a.minQty - b.minQty)) if (qty >= t.minQty && t.price < price) price = t.price;
   if (!override && list?.active && list.discountBp) price = Math.round((price * (10_000 - list.discountBp)) / 10_000);
+  if (!override && zoneBp) price = Math.round((price * (10_000 - zoneBp)) / 10_000);
   if (product.promo && (!today || product.promo.until >= today)) price = Math.round((price * (100 - product.promo.pct)) / 100);
   return price;
 }

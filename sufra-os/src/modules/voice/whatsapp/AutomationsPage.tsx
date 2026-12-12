@@ -197,7 +197,7 @@ export default function AutomationsPage() {
             {s.quickReplies.map((q, i) => (
               <div key={q.id} className="grid gap-2 rounded-2xl border border-line p-3">
                 <div className="flex gap-2">
-                  <Input size="sm" wrapClassName="flex-1" aria-label={L("العنوان", "Title")} value={q.title} onChange={(e) => setReply(i, { title: e.target.value.slice(0, 40) })} />
+                  <Input wrapClassName="flex-1" aria-label={L("العنوان", "Title")} value={q.title} onChange={(e) => setReply(i, { title: e.target.value.slice(0, 40) })} />
                   <Segmented size="sm" label={L("اللغة", "Language")} value={q.lang} onChange={(v) => setReply(i, { lang: v })} options={[{ value: "ar", label: "ع" }, { value: "en", label: "EN" }]} />
                   <Button size="sm" variant="ghost" icon={<Trash2 />} aria-label={L("امسح", "Delete")} onClick={() => set({ quickReplies: s.quickReplies.filter((_, j) => j !== i) })} />
                 </div>

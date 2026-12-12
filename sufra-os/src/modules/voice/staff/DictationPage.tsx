@@ -213,7 +213,7 @@ export default function DictationPage() {
                         })}
                       </div>
                     ) : null}
-                    <Input size="sm" aria-label={L("ملاحظة", "Note")} placeholder={L("ملاحظة للمطبخ", "Kitchen note")} value={l.notes} onChange={(e) => setLine(i, { notes: e.target.value.slice(0, 140) })} />
+                    <Input aria-label={L("ملاحظة", "Note")} placeholder={L("ملاحظة للمطبخ", "Kitchen note")} value={l.notes} onChange={(e) => setLine(i, { notes: e.target.value.slice(0, 140) })} />
                     <p className="text-[11.5px] text-faint">«{l.heard}»</p>
                   </li>
                 );

@@ -261,3 +261,22 @@ automations, supplier notifications and number strategy.
 | per-tenant WABA in Vault (`messaging_wa_credentials`) | restaurant’s own number | central number when mode = both |
 | `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` | TTS storage cache, auth on voice endpoints | memory cache, `SUFRA_API_KEY` header |
 | `ANTHROPIC_API_KEY` | smart waiter AI answers (Guest team) | local menu answers |
+
+## Build status (what ships in this pass)
+
+| Surface | File | Notes |
+| --- | --- | --- |
+| Pure logic + 85 tests | `src/modules/voice/lib/*` (numbers, menuMatch, dialects, tts, dictation, intents, respond, dialog, kitchenAlerts, waInbox, waOrders, waAutomations, analytics, settings) | `npx vitest run src/modules/voice` |
+| Speech engines | `ui/speech.ts` (Speaker: one utterance per page, server TTS → browser fallback on 501/timeout; Listener: Web Speech API or MediaRecorder → `/api/voice-stt`, nothing kept), `ui/prefs.ts` (device prefs `sufra.voice`, `sufra.a11y`) | |
+| Speak buttons in the guest menu | `guest/GuestSpeak.tsx` mounted additively in `guest/ui/Menu.tsx` (category), `guest/ui/ItemSheet.tsx` (item), and as the smart waiter's `speakSlot` (mic → voice page) on `TablePage` / `OnlinePage` | |
+| Public voice page | `guest/VoiceGuestPage.tsx` (+ `VoiceWaiter.tsx`, `AudibleMenu.tsx`) | Alt+Shift+A toggles accessibility mode |
+| Staff | `VoiceHub.tsx` (`/voice`, `/voice/dictation`, `/voice/kitchen`, `/voice/notes`), `staff/VoiceSettingsPage.tsx` (`/settings/voice`) | |
+| WhatsApp | `whatsapp/BoardPage.tsx`, `AnalyticsPage.tsx`, `AutomationsPage.tsx` as tabs of `/messages` | sends only through `MessagingService` |
+| Server | `api/voice-tts.ts`, `api/voice-stt.ts` → `api/_dist/voice.cjs` | |
+| DB | `supabase/migrations/0112_voice_conversations.sql`, `supabase/tests/voice_test.sql` + `voice_run.sh` | |
+
+Known gaps (next pass): the public guest page uses the restaurant's dialect default by currency, not `settings.voice`
+(settings are private; a public `guest_voice_settings(slug)` RPC is needed); guest voice sessions are not logged (anon
+cannot insert — needs a rate-limited public RPC); `notesKeepAudio` stores text only (no audio upload yet); automated
+messages are previewed and sent on tap from `/messages/automations` — a server cron that sends them unattended is not
+wired; "warm the cache for the top-10 items" (1.6) is not built.

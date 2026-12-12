@@ -1,53 +1,104 @@
 /**
- * Local store for Loyalty & Growth: the whole GrowthState in memory, persisted per browser (lib/storage never throws).
- * Cloud: the lg_* tables in supabase/migrations/0150_loyalty_growth.sql mirror these collections.
+ * Loyalty & Growth state on the shared data layer (collection `lgDocs` → LocalAdapter IndexedDB / Supabase lg_docs).
+ * The screens read one GrowthState from memory; every change is diffed into lg_docs rows (./docs.ts) and written
+ * through the attached writer (./sync.ts → useDb). Rows coming back from the change feed re-hydrate the state.
+ * Without a writer (unit tests, a POS screen that has not mounted useGrowthSync) changes stay in memory.
  */
 import { useSyncExternalStore } from "react";
-import { loadJSON, saveJSON } from "@/lib/storage";
-import type { GrowthSettings, GrowthState } from "@/data/loyaltyTypes";
-import { buildSeed } from "./seed";
-import { DEFAULT_SETTINGS } from "./settings";
+import type { GrowthState } from "@/data/loyaltyTypes";
+import { buildSeed, DEMO_RESTAURANT } from "./seed";
+import { diffDocs, rehome, toDocs, type DocDiff } from "./docs";
 
-const KEY = "sufra.growth.v1";
-let state: GrowthState | null = null;
-const listeners = new Set<() => void>();
-
-/** Settings saved by an older build get any new keys from the defaults. */
-function withDefaults(s: Partial<GrowthSettings> | undefined): GrowthSettings {
-  const out = { ...DEFAULT_SETTINGS } as GrowthSettings;
-  if (!s) return out;
-  for (const k of Object.keys(DEFAULT_SETTINGS) as (keyof GrowthSettings)[]) (out as unknown as Record<string, unknown>)[k] = { ...DEFAULT_SETTINGS[k], ...(s[k] ?? {}) };
-  return out;
+export interface GrowthWriter {
+  apply(diff: DocDiff): Promise<void>;
 }
 
+let state: GrowthState | null = null;
+let hydrated = false;
+let writer: GrowthWriter | null = null;
+let pending = 0;
+let afterWrite: (() => void) | null = null;
+const listeners = new Set<() => void>();
+const emit = () => {
+  for (const l of listeners) l();
+};
+
 function load(): GrowthState {
-  if (state) return state;
-  const saved = loadJSON<GrowthState | null>(KEY, null);
-  state = saved && Array.isArray(saved.members) ? { ...buildSeed(), ...saved, settings: withDefaults(saved.settings) } : buildSeed();
+  if (!state) state = buildSeed();
   return state;
 }
 
 export const growthStore = {
   get: load,
-  set(next: GrowthState) {
+  /** true once the rows of the current restaurant have been read */
+  isHydrated: () => hydrated,
+  /** state read from the data layer (no write back) */
+  hydrate(next: GrowthState) {
+    if (pending > 0) return; // our own writes are in flight; the sync hook re-hydrates when they land
     state = next;
-    saveJSON(KEY, next);
-    for (const l of listeners) l();
+    hydrated = true;
+    emit();
+  },
+  /** replace the state and persist the difference */
+  set(next: GrowthState) {
+    const prev = load();
+    state = next;
+    emit();
+    if (!writer) return;
+    const diff = diffDocs(toDocs(prev), toDocs(next));
+    if (!diff.inserts.length && !diff.updates.length && !diff.removes.length) return;
+    pending++;
+    const w = writer;
+    void w
+      .apply(diff)
+      .catch((e: unknown) => console.warn("[loyalty] write failed", e))
+      .finally(() => {
+        pending--;
+        if (pending === 0) afterWrite?.();
+      });
   },
   update(fn: (s: GrowthState) => GrowthState, audit?: { actor: string; action: string; detail: string }) {
     let next = fn(load());
     if (audit) next = { ...next, audit: [...next.audit, { at: new Date().toISOString(), ...audit }].slice(-500) };
     growthStore.set(next);
   },
+  /** demo: back to the seed (persisted through the writer) */
   reset() {
-    growthStore.set(buildSeed());
+    const rid = load().restaurantId;
+    growthStore.set({ ...rehome(buildSeed(), DEMO_RESTAURANT, rid), restaurantId: rid });
   },
+  attach(w: GrowthWriter | null, onSettled: (() => void) | null = null) {
+    writer = w;
+    afterWrite = onSettled;
+    if (!w) hydrated = false;
+  },
+  /** count an outside write (the first-run seed) as in flight */
+  track(p: Promise<unknown>) {
+    pending++;
+    void p.finally(() => {
+      pending--;
+      if (pending === 0) afterWrite?.();
+    });
+  },
+  /** writes still in flight */
+  pending: () => pending,
   subscribe(l: () => void) {
     listeners.add(l);
     return () => listeners.delete(l);
+  },
+  /** tests only */
+  _clear() {
+    state = null;
+    hydrated = false;
+    writer = null;
+    pending = 0;
   },
 };
 
 export function useGrowth(): GrowthState {
   return useSyncExternalStore(growthStore.subscribe, load, load);
+}
+
+export function useGrowthReady(): boolean {
+  return useSyncExternalStore(growthStore.subscribe, growthStore.isHydrated, growthStore.isHydrated);
 }

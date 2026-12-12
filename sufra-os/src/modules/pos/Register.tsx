@@ -9,13 +9,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { onSchedule, scheduleLabel } from "@/modules/menu/rules";
 import { Link, useSearchParams } from "react-router-dom";
 import { motion } from "motion/react";
-import { StickyNote, ArrowLeftRight, BellRing, Bike, Building2, ChefHat, ClipboardList, Hash, LayoutGrid, Maximize2, Minimize2, Minus, Plus, ReceiptText, RotateCcw, Shuffle, UserRound, Users, Wallet } from "lucide-react";
+import { Award, StickyNote, ArrowLeftRight, BellRing, Bike, Building2, ChefHat, ClipboardList, Hash, LayoutGrid, Maximize2, Minimize2, Minus, Plus, ReceiptText, RotateCcw, Shuffle, UserRound, Users, Wallet } from "lucide-react";
 import { useApproval } from "@/auth/approval";
 import { useSession } from "@/auth/session";
 import { useDb, useLive, useRepo, useRow } from "@/data/hooks";
 import { priceItems } from "@/data/pricing";
 import { ACTIVE_ORDER, activeOrderFor, recomputeCheck } from "@/data/ops";
-import type { Check, DeliveryInfo, Discount, MenuItem, Order, OrderItem, Payment, Receipt, StaffRequest } from "@/data/types";
+import type { Check, DeliveryInfo, Discount, MenuItem, Order, OrderItem, OrderMode, Payment, Receipt, StaffRequest } from "@/data/types";
 import { useT } from "@/i18n/i18n";
 import { cn } from "@/lib/cn";
 import { formatMoney, major, type Units } from "@/lib/money";
@@ -25,6 +25,10 @@ import { AnimatedMoney, Badge, Button, Dialog, Input, useCommands, useHotkeys, u
 import { MenuPanel } from "./components/MenuPanel";
 import { ModifierSheet, type ModifierChoice } from "./components/ModifierSheet";
 import { OrderNoteDialog } from "./components/OrderNoteDialog";
+import { LoyaltyDialog } from "./components/LoyaltyDialog";
+import { LOYALTY_REASON, burnDiscount, loyaltyAttach, loyaltyChannel, loyaltyLines, refundBp, type LoyaltyAttach } from "./loyaltyTill";
+import { posCommit, posReverse } from "@/modules/loyalty/posBridge";
+import { growthStore } from "@/modules/loyalty/store";
 import { useProfile } from "@/modules/onboarding/useProfile";
 import { notesFor } from "@/modules/onboarding/profile";
 import { incompleteLines, missingGroups } from "./requiredOptions";
@@ -210,6 +214,9 @@ export default function Register() {
   // ملف المطعم: ملاحظات كل فئة + العامة + الأكتر كتابة، وملاحظة الطلب كله
   const profile = useProfile();
   const [noteOpen, setNoteOpen] = useState(false);
+  // الولاء على الكاشير (posBridge): العضو المربوط بالشيك واللي هيتستبدل، والنقط بتتسجل لما الفاتورة تتدفع
+  const [loyOpen, setLoyOpen] = useState(false);
+  const [loyTick, setLoyTick] = useState(0);
   const [lineItem, setLineItem] = useState<OrderItem | null>(null);
   const [lineTab, setLineTab] = useState<"edit" | "discount" | "void">("edit");
   // a line reopened in the options sheet to change its size, extras or notes
@@ -782,6 +789,7 @@ export default function Register() {
     const r = reason.trim();
     // faster cancel: the screen moves on at once, the voids, refund and stock finish behind it
     toast({ title: L("الطلب اتلغى", "Order cancelled"), tone: "success" });
+    loyaltyAttach.drop(t.check.id);
     newTicket(kind);
     void (async () => {
       try {
@@ -836,6 +844,15 @@ export default function Register() {
     if (!closed || !receiptSrc) return;
     try {
       const res = await refundSale(db, closed.sale, picks, opt.method, { shift: shift ?? null, device, approvedBy: closedBy, reason, payMethodId: opt.payMethodId, label: opt.label, delivery });
+      // الولاء: المرتجع بيرجّع النقط اللي اتكسبت بنسبته، والمرتجع الكامل بيرجّع النقط اللي اتصرفت
+      if (profile.pos.loyaltyAtPos) {
+        const sum = (r: { payments: { amount: number }[] }) => r.payments.reduce((a, x) => a + x.amount, 0);
+        try {
+          growthStore.update((st) => posReverse(st, { checkId: closed.sale.checkId, refundBp: refundBp(sum(res.receipt), sum(closed.sale)), at: new Date().toISOString() }).state);
+        } catch {
+          /* bill had no loyalty member */
+        }
+      }
       setClosedAct(null);
       setClosed(null);
       setClosedDel(null);
@@ -861,6 +878,46 @@ export default function Register() {
       await run(() => setBillDiscount(db, check.id, d, reason, who.id));
     } else await run(() => setBillDiscount(db, check.id, null, null, null));
     setDlg(null);
+  };
+  /* ── الولاء على الكاشير ── */
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const loy = useMemo(() => loyaltyAttach.get(check?.id), [check?.id, loyTick]);
+  const catOf = (itemId: string) => menu.items.find((m) => m.id === itemId)?.categoryId ?? null;
+  const loyLines = loyaltyLines(items, catOf);
+  /** ربط العضو؛ النقط أو المكافأة المستبدلة بتنزل خصم على الفاتورة (من غير PIN مدير: العميل بيدفع بنقطه) */
+  const attachLoyalty = async (a: LoyaltyAttach) => {
+    if (!check) return;
+    const due = (check.total + (loy?.burnValue ?? 0)) as Units;
+    const d = burnDiscount(a.burnValue, due);
+    if (d || loy?.burnValue) await run(() => setBillDiscount(db, check.id, d, d ? `${LOYALTY_REASON}: ${a.rewardName ?? a.burnPoints} · ${a.name}` : null, d ? session.staff?.id ?? null : null));
+    loyaltyAttach.set({ ...a, burnValue: (d && d.kind === "amount" ? d.value : 0) as Units });
+    setLoyTick((n) => n + 1);
+    setLoyOpen(false);
+    toast({ tone: "success", title: L(`${a.name} اتربط بالشيك`, `${a.name} attached`) });
+  };
+  const detachLoyalty = async () => {
+    if (!check || !loy) return;
+    if (loy.burnValue) await run(() => setBillDiscount(db, check.id, null, null, null));
+    loyaltyAttach.drop(check.id);
+    setLoyTick((n) => n + 1);
+    setLoyOpen(false);
+  };
+  /** الفاتورة اتدفعت: اكسب واستبدل وسجّل الزيارة في برنامج الولاء (idempotent per check) */
+  const commitLoyalty = (checkId: string, total: Units, branchId: string, mode: OrderMode | undefined, aggregator: boolean) => {
+    const a = loyaltyAttach.get(checkId);
+    if (!a) return;
+    try {
+      let earned = 0;
+      growthStore.update((st) => {
+        const r = posCommit(st, { checkId, customerId: a.customerId, lines: loyLines, due: (total + a.burnValue) as Units, channel: loyaltyChannel(mode, aggregator), at: new Date().toISOString(), branchId, burnPoints: a.burnPoints || undefined, rewardId: a.rewardId, otpVerified: a.otpVerified });
+        earned = r.earned.restaurant + r.earned.network;
+        return r.state;
+      });
+      loyaltyAttach.drop(checkId);
+      if (earned) toast({ tone: "success", title: L(`${a.name} كسب ${earned} نقطة`, `${a.name} earned ${earned} points`) });
+    } catch (e) {
+      toast({ tone: "warn", title: L("النقاط ما اتسجلتش", "Points not recorded"), description: String((e as Error)?.message ?? e) });
+    }
   };
   /** كود مكافأة الاستطلاع: one use, before it expires; the discount needs no manager PIN (the restaurant set it) */
   const redeemReward = async (code: string): Promise<string | null> => {
@@ -965,6 +1022,7 @@ export default function Register() {
     const res = await run(() => closeCheck(db, check.id, { shift, device, background: true, kitchen: sendingNew }));
     // paid by any other method with the staff price on: the day's meal and discount are kept on the employee
     if (res && buyer && staffCalc && isStaffDiscount(check)) void recordStaffMeal(db, { memberId: buyer.memberId, checkId: check.id, branchId: check.branchId, data: { name: buyer.profile.name, cashier: session.staff?.name ?? "", cashierId: session.staff?.id ?? null, gross: staffCalc.gross, meal: staffCalc.meal, discount: staffCalc.discount, pct: buyer.profile.pct, lines: staffCalc.lines, finEmployeeId: buyer.profile.finEmployeeId, receiptRef: res.receipt.receiptNo } }).then(() => setStaffUsed(null)).catch(() => undefined);
+    if (res && profile.pos.loyaltyAtPos) commitLoyalty(check.id, check.total, check.branchId, order?.mode, channel?.kind === "aggregator");
     if (!res || !receiptSrc) return;
     const fresh = res.ticket ?? (await loadTicket(db, check.id));
     const pays = res.payments ?? (await db.list("payments", { where: { checkId: check.id } }));
@@ -1169,6 +1227,11 @@ export default function Register() {
           <StickyNote /> <span className="truncate">{order.note || L("ملاحظة للطلب كله", "Note for the whole order")}</span>
         </button>
       ) : null}
+      {check && profile.pos.loyaltyAtPos ? (
+        <button type="button" onClick={() => setLoyOpen(true)} className={cn(chip, loy ? "border-brass/60 bg-brass-soft text-brass-text" : "text-muted")} aria-label={L("الولاء والنقاط", "Loyalty")}>
+          <Award /> <span className="truncate">{loy ? (loy.burnPoints ? L(`${loy.name} · −${loy.burnPoints} نقطة`, `${loy.name} · −${loy.burnPoints} pts`) : loy.rewardName ? `${loy.name} · ${loy.rewardName}` : loy.name) : L("عضو ولاء", "Loyalty member")}</span>
+        </button>
+      ) : null}
     </div>
   );
 
@@ -1310,6 +1373,11 @@ export default function Register() {
       ) : null}
 
       {/* dialogs */}
+      {check && profile.pos.loyaltyAtPos ? (
+        <LoyaltyDialog open={loyOpen} onClose={() => setLoyOpen(false)} checkId={check.id} lines={loyLines} due={(check.total + (loy?.burnValue ?? 0)) as Units}
+          channel={loyaltyChannel(order?.mode, channel?.kind === "aggregator")} branchId={check.branchId} attached={loy}
+          onAttach={(a) => void attachLoyalty(a)} onDetach={() => void detachLoyalty()} />
+      ) : null}
       <OrderNoteDialog open={noteOpen} onClose={() => setNoteOpen(false)} value={order?.note ?? ""} presets={profile.notes.orderNotes}
         onSave={(v) => { setNoteOpen(false); void ticket().then((t) => t && run(() => setTicketMeta(db, t, { note: v }))); }} />
       <ModifierSheet

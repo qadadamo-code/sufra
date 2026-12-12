@@ -83,14 +83,16 @@ export const BATCHES: Batch[] = (() => {
   return out;
 })();
 
+/** two weeks of daily stock movement: enough history for the par suggestions (they need ≥ 7 days) */
+const DAYS = 14;
 export const STOCK_MOVES: StockMove[] = (() => {
   const r = rng(7);
   const out: StockMove[] = [];
   let n = 0;
   for (const item of ITEMS) for (const wh of ["wh-zamalek", "wh-maadi"]) {
     let cost = item.lastCost * 0.95;
-    out.push({ id: `mv-${++n}`, itemId: item.id, warehouseId: wh, kind: "receive", qty: item.par[wh] * 1.2, unitCost: cost, at: `${addDays(DEMO_TODAY, -30)}T08:00:00Z` });
-    for (let d = 29; d >= 0; d--) {
+    out.push({ id: `mv-${++n}`, itemId: item.id, warehouseId: wh, kind: "receive", qty: item.par[wh] * 1.2, unitCost: cost, at: `${addDays(DEMO_TODAY, -DAYS)}T08:00:00Z` });
+    for (let d = DAYS - 1; d >= 0; d--) {
       const use = Math.round((item.par[wh] / 5) * (0.7 + r() * 0.6));
       out.push({ id: `mv-${++n}`, itemId: item.id, warehouseId: wh, kind: "issue", qty: -use, unitCost: 0, at: `${addDays(DEMO_TODAY, -d)}T20:00:00Z` });
       if (d % 4 === 0) {

@@ -1287,6 +1287,8 @@ export interface Collections {
   boTempReadings: import("./backOfficeTypes").BoTempRow;
   boApprovalRules: import("./backOfficeTypes").BoApprovalRuleRow;
   boPeriods: import("./backOfficeTypes").BoPeriodRow;
+  /* الولاء والنمو: points, tiers, cards, gifts, campaigns, Sufra ads (0150_loyalty_growth.sql, ./loyaltyTypes.ts) */
+  lgDocs: import("./loyaltyTypes").LgDoc;
 }
 export type CollectionName = keyof Collections;
 export type RowOf<C extends CollectionName> = Collections[C];
@@ -1437,6 +1439,7 @@ export const TABLE_NAMES: { [C in CollectionName]: string } = {
   boTempReadings: "bo_temp_readings",
   boApprovalRules: "bo_approval_rules",
   boPeriods: "bo_periods",
+  lgDocs: "lg_docs",
 };
 export const COLLECTIONS = Object.keys(TABLE_NAMES) as CollectionName[];
 

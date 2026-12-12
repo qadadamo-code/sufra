@@ -157,7 +157,7 @@ function OffersDialog({ group, onClose, m, index, orders, anomalyPct }: { group:
           const packId = packOf[o.product.id] ?? o.packId;
           const pack = o.product.packs.find((p) => p.id === packId) ?? o.product.packs[0];
           const list = m.lists.find((l) => l.supplierId === o.supplier.id && l.active) ?? null;
-          const price = packPrice(o.product, pack, o.product.minQty || 1, list, new Date().toISOString().slice(0, 10));
+          const price = packPrice(o.product, pack, o.product.minQty || 1, list, new Date().toISOString().slice(0, 10), o.supplier.zonePricing?.[m.area] ?? 0);
           const kilo = perKilo(price, pack.base);
           const a = priceAnomaly(o.product.key, kilo, index, anomalyPct, paid);
           const q = cart.qtyOf(o.product.id, pack.id);
@@ -203,7 +203,7 @@ function CartDialog({ open, onClose, m, orders }: { open: boolean; onClose: () =
   const money = useMoney();
   const cart = useCart();
   const [checkout, setCheckout] = useState(false);
-  const carts = useMemo(() => splitCart(cart.lines, m.products, m.suppliers, m.lists, new Date().toISOString().slice(0, 10)), [cart.lines, m.products, m.suppliers, m.lists]);
+  const carts = useMemo(() => splitCart(cart.lines, m.products, m.suppliers, m.lists, new Date().toISOString().slice(0, 10), m.area), [cart.lines, m.products, m.suppliers, m.lists, m.area]);
   const total = carts.reduce((a, c) => a + c.totals.total, 0);
   const blocked = carts.some((c) => c.problems.some((p) => p === "min_order" || p === "min_lines"));
   return (

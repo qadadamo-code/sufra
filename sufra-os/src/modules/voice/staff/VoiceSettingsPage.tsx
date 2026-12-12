@@ -127,10 +127,10 @@ export default function VoiceSettingsPage() {
               <Segmented label={L("الاستماع", "Listening")} size="sm" value={s.sttProvider} onChange={(sttProvider) => set({ sttProvider })} options={[{ value: "browser", label: L("المتصفح", "Browser") }, { value: "server", label: L("السيرفر", "Server") }]} />
             </Row>
             <Row label={L("كود صوت ElevenLabs", "ElevenLabs voice id")} hint={L("فاضي = ELEVENLABS_VOICE_ID", "Empty = ELEVENLABS_VOICE_ID")}>
-              <Input size="sm" value={s.serverVoiceId} onChange={(e) => set({ serverVoiceId: e.target.value.replace(/[^A-Za-z0-9]/g, "").slice(0, 40) })} aria-label={L("كود الصوت", "Voice id")} />
+              <Input value={s.serverVoiceId} onChange={(e) => set({ serverVoiceId: e.target.value.replace(/[^A-Za-z0-9]/g, "").slice(0, 40) })} aria-label={L("كود الصوت", "Voice id")} />
             </Row>
             <Row label={L("مدة حفظ الأصوات (يوم)", "Audio cache (days)")}>
-              <Input size="sm" type="number" min={1} max={365} value={s.cacheDays} onChange={(e) => set({ cacheDays: num(e.target.value, 1, 365) })} aria-label={L("أيام", "Days")} />
+              <Input type="number" min={1} max={365} value={s.cacheDays} onChange={(e) => set({ cacheDays: num(e.target.value, 1, 365) })} aria-label={L("أيام", "Days")} />
             </Row>
           </div>
         </Card>
@@ -213,7 +213,7 @@ export default function VoiceSettingsPage() {
               </div>
             ))}
             <div className="grid gap-2 sm:grid-cols-[1fr_1fr_auto]">
-              <Input size="sm" aria-label={L("الكلمة", "Phrase")} placeholder={L("الكلمة", "Phrase")} value={alias.say} onChange={(e) => setAlias({ ...alias, say: e.target.value.slice(0, 30) })} />
+              <Input aria-label={L("الكلمة", "Phrase")} placeholder={L("الكلمة", "Phrase")} value={alias.say} onChange={(e) => setAlias({ ...alias, say: e.target.value.slice(0, 30) })} />
               <Select size="sm" aria-label={L("الصنف", "Dish")} value={alias.itemId} onChange={(e) => setAlias({ ...alias, itemId: e.target.value })} options={[{ value: "", label: L("اختار صنف", "Pick a dish") }, ...items.map((i) => ({ value: i.id, label: i.name[lang] || i.name.ar }))]} />
               <Button
                 size="sm"

@@ -8,6 +8,8 @@ import { Badge, Button, EmptyState, Input, Segmented, Switch, useToast } from "@
 import { PageHeader } from "@/shell/PageHeader";
 import { MoneyInput, NumberInput, Section } from "@/modules/marketing/ui";
 import { growthStore, useGrowth } from "../store";
+import { useGrowthSync } from "../sync";
+import { useDb, useLive } from "@/data/hooks";
 import { adInvoice, adTransition, bidderOf, policyCheck, runAuction } from "../ads";
 import { Kv } from "../bits";
 
@@ -22,16 +24,21 @@ export default function AdsAdminPage() {
   const { L, lang, loc } = useT();
   const { can } = useSession();
   const { toast } = useToast();
+  useGrowthSync();
+  const db = useDb();
   const state = useGrowth();
   const s = state.settings.ads;
+  // every restaurant's ads (platform admins read across tenants; RLS: lg_docs kind = 'ad')
+  const adRows = useLive("lgDocs", { where: { kind: "ad" } }, { unscoped: true });
+  const allAds = useMemo(() => adRows.data.map((row) => ({ row, ad: row.data as unknown as AdCampaign })), [adRows.data]);
   const admin = can("platform.admin");
   const money = (u: number) => formatMoney(u, { lang });
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [placement, setPlacement] = useState<AdPlacement>("search_top");
   const set = (x: Partial<AdsSettings>) => growthStore.update((st) => ({ ...st, settings: { ...st.settings, ads: { ...st.settings.ads, ...x } } }), { actor: "platform", action: "ads.policy", detail: Object.keys(x).join(",") });
 
-  const queue = state.ads.filter((a) => a.status === "pending_review");
-  const review = (a: AdCampaign, action: "approve" | "reject") => {
+  const queue = allAds.filter((x) => x.ad.status === "pending_review");
+  const review = async ({ row, ad: a }: (typeof allAds)[number], action: "approve" | "reject") => {
     const note = notes[a.id]?.trim() ?? "";
     if (action === "reject" && !note) {
       toast({ title: L("اكتب سبب الرفض", "Write a rejection reason"), tone: "error" });
@@ -39,24 +46,26 @@ export default function AdsAdminPage() {
     }
     try {
       const to = adTransition(a.status, action, "platform");
-      growthStore.update((st) => ({ ...st, ads: st.ads.map((x) => (x.id === a.id ? { ...x, status: to, review: { by: "platform", at: new Date().toISOString(), note, violations: policyCheck(x, s) } } : x)) }), { actor: "platform", action: `ad.${action}`, detail: `${a.id} ${note}` });
+      const next: AdCampaign = { ...a, status: to, review: { by: "platform", at: new Date().toISOString(), note, violations: policyCheck(a, s) } };
+      await db.update("lgDocs", row.id, { status: to, data: next as unknown as Record<string, unknown> });
+      await db.audit(`ad.${action}`, "lgDocs", row.id, { ad: a.id, restaurantId: row.restaurantId, note });
       toast({ title: action === "approve" ? L("اتوافق عليه", "Approved") : L("اترفض", "Rejected"), tone: "success" });
     } catch {
       toast({ title: L("مينفعش", "Not allowed"), tone: "error" });
     }
   };
 
-  const live = state.ads.filter((a) => a.status === "live" && a.placement === placement);
+  const live = allAds.map((x) => x.ad).filter((a) => a.status === "live" && a.placement === placement);
   const wins = useMemo(() => runAuction(live.map((a) => bidderOf(a, s)), s.slots[placement], s), [live, s, placement]);
   const billing = useMemo(() => {
     const by = new Map<string, { name: string; spend: number }>();
-    for (const a of state.ads) {
+    for (const { ad: a } of allAds) {
       const r = by.get(a.restaurantId) ?? { name: loc(a.restaurantName), spend: 0 };
       r.spend += a.stats.spend;
       by.set(a.restaurantId, r);
     }
     return [...by.entries()].filter(([, r]) => r.spend > 0);
-  }, [state.ads, loc]);
+  }, [allAds, loc]);
 
   return (
     <div className="grid gap-5">
@@ -66,10 +75,11 @@ export default function AdsAdminPage() {
           <EmptyState icon={<Check />} title={L("مفيش حاجة مستنية", "Queue is empty")} body={L("كل الإعلانات اتراجعت.", "Every ad has been reviewed.")} />
         ) : (
           <ul className="grid gap-3">
-            {queue.map((a) => {
+            {queue.map((item) => {
+              const a = item.ad;
               const v = policyCheck(a, s);
               return (
-                <li key={a.id} className="grid gap-2 rounded-2xl border border-line p-3">
+                <li key={item.row.id} className="grid gap-2 rounded-2xl border border-line p-3">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="font-bold">{loc(a.restaurantName)}</span>
                     <Badge size="sm" tone="info">{loc(PLACEMENT[a.placement])}</Badge>
@@ -84,8 +94,8 @@ export default function AdsAdminPage() {
                   {v.length ? <div className="flex flex-wrap gap-1">{v.map((x) => <Badge key={x} size="sm" tone="warn">{x}</Badge>)}</div> : <Badge size="sm" tone="ok" dot>{L("مفيش مخالفات", "No policy issues")}</Badge>}
                   <Input aria-label={L("ملاحظة المراجعة", "Review note")} placeholder={L("ملاحظة (لازم مع الرفض)", "Note (required to reject)")} value={notes[a.id] ?? ""} onChange={(e) => setNotes({ ...notes, [a.id]: e.target.value })} disabled={!admin} />
                   <div className="flex gap-2">
-                    <Button size="sm" icon={<Check className="size-4" />} disabled={!admin || v.length > 0} onClick={() => review(a, "approve")}>{L("موافقة", "Approve")}</Button>
-                    <Button size="sm" variant="soft" icon={<X className="size-4" />} disabled={!admin} onClick={() => review(a, "reject")}>{L("رفض", "Reject")}</Button>
+                    <Button size="sm" icon={<Check className="size-4" />} disabled={!admin || v.length > 0} onClick={() => void review(item, "approve")}>{L("موافقة", "Approve")}</Button>
+                    <Button size="sm" variant="soft" icon={<X className="size-4" />} disabled={!admin} onClick={() => void review(item, "reject")}>{L("رفض", "Reject")}</Button>
                   </div>
                 </li>
               );
@@ -99,7 +109,7 @@ export default function AdsAdminPage() {
           {wins.length === 0 ? <p className="text-muted">{L("مفيش إعلانات شغالة هنا", "No live ads here")}</p> : (
             <ol className="grid gap-2">
               {wins.map((w) => {
-                const a = state.ads.find((x) => x.id === w.id)!;
+                const a = allAds.find((x) => x.ad.id === w.id)!.ad;
                 return <li key={w.id} className="flex items-center justify-between gap-2 rounded-xl border border-line px-3 py-2"><span className="font-semibold">#{w.position} {loc(a.restaurantName)}</span><span className="num text-[13px]">{L("يدفع", "pays")} {money(w.price)} / {a.bidModel === "cpc" ? L("ضغطة", "click") : L("حجز", "booking")}</span></li>;
               })}
             </ol>

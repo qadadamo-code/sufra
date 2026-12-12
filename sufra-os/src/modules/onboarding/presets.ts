@@ -93,6 +93,7 @@ const BASE_POS: PosProfile = {
   autoPrintReceipt: true,
   openPriceItems: false,
   barcode: false,
+  loyaltyAtPos: true,
   favourites: [],
   approvals: { maxDiscountPct: 10, voidAfterSend: "manager", refund: "manager", reprint: "reason", noSale: "reason", priceOverride: "manager", ringSec: 30, onTimeout: "owner" },
   dayClose: {

@@ -124,7 +124,7 @@ export function searchMarket(products: MarketProduct[], suppliers: MarketSupplie
     const pack = p.packs[0];
     if (!pack) continue;
     const list = ctx.lists?.find((l) => l.supplierId === s.id && l.active) ?? null;
-    const price = packPrice(p, pack, p.minQty || 1, list, today);
+    const price = packPrice(p, pack, p.minQty || 1, list, today, s.zonePricing?.[ctx.area] ?? 0);
     if (f.maxPrice && price > f.maxPrice) continue;
     const isToday = deliversToday(s, ctx.point, ctx.now);
     if (f.today && !isToday) continue;

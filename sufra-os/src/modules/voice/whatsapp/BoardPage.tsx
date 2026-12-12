@@ -106,7 +106,7 @@ export default function BoardPage() {
         ]}
       />
       <div className="flex flex-wrap items-end gap-2">
-        <Input size="sm" wrapClassName="min-w-48 flex-1" aria-label={L("بحث", "Search")} placeholder={L("اسم أو رقم أو كلام", "Name, number or text")} value={f.q} onChange={(e) => setF({ ...f, q: e.target.value })} />
+        <Input wrapClassName="min-w-48 flex-1" aria-label={L("بحث", "Search")} placeholder={L("اسم أو رقم أو كلام", "Name, number or text")} value={f.q} onChange={(e) => setF({ ...f, q: e.target.value })} />
         <Select size="sm" aria-label={L("الفرع", "Branch")} value={f.branchId} onChange={(e) => setF({ ...f, branchId: e.target.value })} options={[{ value: "all", label: L("كل الفروع", "All branches") }, { value: "central", label: L("الرقم الرئيسي", "Central number") }, ...branches.map((b) => ({ value: b.id, label: b.name[lang] }))]} />
         <Select size="sm" aria-label={L("التصنيف", "Tag")} value={f.tag} onChange={(e) => setF({ ...f, tag: e.target.value })} options={[{ value: "all", label: L("كل التصنيفات", "All tags") }, ...tags.map((t) => ({ value: t, label: TAG_LABEL[t] ? L(TAG_LABEL[t].ar, TAG_LABEL[t].en) : t }))]} />
         <Select size="sm" aria-label={L("المسؤول", "Assignee")} value={f.assignee} onChange={(e) => setF({ ...f, assignee: e.target.value })} options={[{ value: "all", label: L("الكل", "Everyone") }, { value: "me", label: L("بتوعي", "Mine") }, { value: "unassigned", label: L("مش متوزعة", "Unassigned") }, ...members.map((m) => ({ value: m.id, label: m.name }))]} />
@@ -316,7 +316,7 @@ function ConversationPane({ c, messages, notes, members, branchName, vmenu, onCl
               setTag("");
             }}
           >
-            <Input size="sm" aria-label={L("تصنيف جديد", "New tag")} placeholder={L("+ تصنيف", "+ tag")} value={tag} onChange={(e) => setTag(e.target.value.slice(0, 24))} wrapClassName="w-28" />
+            <Input aria-label={L("تصنيف جديد", "New tag")} placeholder={L("+ تصنيف", "+ tag")} value={tag} onChange={(e) => setTag(e.target.value.slice(0, 24))} wrapClassName="w-28" />
           </form>
         </div>
 
@@ -419,7 +419,7 @@ function ConversationPane({ c, messages, notes, members, branchName, vmenu, onCl
               void addNote();
             }}
           >
-            <Input size="sm" wrapClassName="flex-1" aria-label={L("ملاحظة", "Note")} placeholder={L("اكتب ملاحظة… @اسم للإشارة", "Add a note… @name to mention")} value={note} onChange={(e) => setNote(e.target.value)} />
+            <Input wrapClassName="flex-1" aria-label={L("ملاحظة", "Note")} placeholder={L("اكتب ملاحظة… @اسم للإشارة", "Add a note… @name to mention")} value={note} onChange={(e) => setNote(e.target.value)} />
             <Button type="submit" size="sm" variant="outline" disabled={!note.trim()}>
               {L("أضف", "Add")}
             </Button>

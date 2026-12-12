@@ -415,3 +415,13 @@ describe("catalogue CSV import", () => {
     expect(parseCatalogCsv("key,name_ar\nx,y").errors[0].message).toMatch(/عمود ناقص/);
   });
 });
+
+describe("zone pricing", () => {
+  it("applies the supplier's area discount or surcharge after tiers, not over a contract override", () => {
+    const p = { id: "p", promo: null };
+    const pack = { id: "k", label: { ar: "كيلو", en: "kg" }, base: 1000, price: egp(100), tiers: [] };
+    expect(packPrice(p, pack, 1, null, undefined, 500)).toBe(egp(95));
+    expect(packPrice(p, pack, 1, null, undefined, -1000)).toBe(egp(110));
+    expect(packPrice(p, pack, 1, { discountBp: 0, active: true, overrides: [{ productId: "p", packId: "k", price: egp(90) }] }, undefined, 500)).toBe(egp(90));
+  });
+});

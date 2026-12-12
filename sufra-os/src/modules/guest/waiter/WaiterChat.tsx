@@ -233,7 +233,7 @@ export default function WaiterChat({ open, onClose, mode, settings, onService, s
             {busy ? (
               <div className="flex w-16 items-center justify-center gap-1 rounded-[20px] rounded-es-md bg-surface-2 py-3" aria-label={L("بيكتب…", "Typing…")}>
                 {[0, 1, 2].map((d) => (
-                  <span key={d} className="size-1.5 animate-bounce rounded-full bg-muted" style={{ animationDelay: `${d * 120}ms` }} />
+                  <span key={d} className="size-1.5 animate-bounce rounded-full bg-muted motion-reduce:animate-none" style={{ animationDelay: `${d * 120}ms` }} />
                 ))}
               </div>
             ) : null}
@@ -277,7 +277,7 @@ export default function WaiterChat({ open, onClose, mode, settings, onService, s
                 dir="auto"
                 placeholder={L("اسأل عن أي طبق…", "Ask about any dish…")}
                 aria-label={L("رسالتك", "Your message")}
-                className="max-h-28 min-h-11 flex-1 resize-none rounded-2xl border border-line bg-surface px-3.5 py-2.5 text-[15px] outline-none focus:border-primary"
+                className="max-h-28 min-h-11 flex-1 resize-none rounded-2xl border border-line bg-surface px-3.5 py-2.5 text-[15px] outline-none focus:border-primary focus-visible:ring-2 focus-visible:ring-primary/30"
               />
               <button type="submit" disabled={!text.trim() || busy} className="grid size-11 shrink-0 place-items-center rounded-2xl bg-primary text-primary-ink transition enabled:active:scale-95 disabled:opacity-40" aria-label={L("ابعت", "Send")}>
                 <ArrowUp className="size-5" />

@@ -482,3 +482,23 @@ export interface GrowthState {
   ads: AdCampaign[];
   audit: { at: string; actor: string; action: string; detail: string }[];
 }
+
+/* ───────────── storage on the shared data layer (collection `lgDocs`, table lg_docs, 0150) ───────────── */
+
+/** What one lg_docs row holds. One row per domain record; `key` is the record's own id. */
+export type LgDocKind =
+  | "settings" | "member" | "txn" | "tier" | "card" | "reward" | "network_member"
+  | "gift_card" | "gift_ledger" | "egift" | "corporate" | "campaign" | "send" | "journey" | "ad" | "audit";
+
+export interface LgDoc {
+  id: string;
+  createdAt: string;
+  updatedAt: string;
+  restaurantId: string;
+  kind: LgDocKind;
+  key: string;
+  /** mirrors data.status where the record has one (ads: the review gate reads this column) */
+  status: string;
+  customerId: string | null;
+  data: Record<string, unknown>;
+}

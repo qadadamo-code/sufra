@@ -78,6 +78,7 @@ export default function ProfileSettings() {
               <Switch label={L("طباعة الفاتورة بعد الدفع", "Auto-print receipt")} checked={p.pos.autoPrintReceipt} onChange={(v) => set("pos.autoPrintReceipt", v)} />
               <Switch label={L("صنف بسعر مفتوح", "Open-price items")} checked={p.pos.openPriceItems} onChange={(v) => set("pos.openPriceItems", v)} />
               <Switch label={L("قارئ باركود", "Barcode scanner")} checked={p.pos.barcode} onChange={(v) => set("pos.barcode", v)} />
+              <Switch label={L("الولاء والنقاط على الكاشير", "Loyalty at POS")} checked={p.pos.loyaltyAtPos} onChange={(v) => set("pos.loyaltyAtPos", v)} />
             </Grid>
             <div className="grid gap-3 px-5 pb-4">
               <Segmented label={L("خدمة الصالة", "Table service")} value={p.pos.tableService} onChange={(v) => set("pos.tableService", v)} options={[{ value: "full", label: L("كاملة", "Full") }, { value: "counter", label: L("كاونتر", "Counter") }, { value: "none", label: L("من غير صالة", "None") }]} />

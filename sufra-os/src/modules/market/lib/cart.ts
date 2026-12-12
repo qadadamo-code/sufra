@@ -18,7 +18,7 @@ export interface SupplierCart {
   shortBy: Units;
 }
 
-export function splitCart(cart: CartLine[], products: MarketProduct[], suppliers: MarketSupplier[], lists: MarketPriceList[] = [], today?: string): SupplierCart[] {
+export function splitCart(cart: CartLine[], products: MarketProduct[], suppliers: MarketSupplier[], lists: MarketPriceList[] = [], today?: string, area?: string): SupplierCart[] {
   const pById = new Map(products.map((p) => [p.id, p]));
   const groups = new Map<string, SupplierCart>();
   for (const line of cart) {
@@ -28,7 +28,7 @@ export function splitCart(cart: CartLine[], products: MarketProduct[], suppliers
     if (!s) continue;
     const pack = p.packs.find((x) => x.id === line.packId) ?? p.packs[0];
     const list = lists.find((l) => l.supplierId === s.id && l.active) ?? null;
-    const price = packPrice(p, pack, line.qty, list, today);
+    const price = packPrice(p, pack, line.qty, list, today, area ? s.zonePricing?.[area] ?? 0 : 0);
     const g = groups.get(s.id) ?? { supplier: s, lines: [], totals: { net: 0, vat: 0, total: 0 }, problems: [], shortBy: 0 };
     g.lines.push({ line, product: p, price, totals: lineTotals({ qty: line.qty, price, vatBp: p.vatBp }) });
     groups.set(s.id, g);

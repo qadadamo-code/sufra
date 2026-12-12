@@ -204,7 +204,7 @@ const recognitionCtor = (): (new () => RecognitionLike) | null => {
   return w.SpeechRecognition ?? w.webkitSpeechRecognition ?? null;
 };
 
-export const sttSupported = () => !!recognitionCtor() || (typeof navigator !== "undefined" && !!navigator.mediaDevices?.getUserMedia && typeof MediaRecorder !== "undefined");
+export const sttSupported = () => !!recognitionCtor() || (typeof navigator !== "undefined" && !!navigator.mediaDevices && typeof MediaRecorder !== "undefined");
 export const browserSttSupported = () => !!recognitionCtor();
 
 export interface ListenHandlers {
@@ -226,7 +226,7 @@ export interface ListenSession {
 export function listen(o: { dialect: Dialect; provider?: "browser" | "server"; maxSec?: number; silenceMs?: number; continuous?: boolean } & ListenHandlers): ListenSession | null {
   const Ctor = recognitionCtor();
   if (Ctor && o.provider !== "server") return browserListen(Ctor, o);
-  if (typeof navigator !== "undefined" && navigator.mediaDevices?.getUserMedia && typeof MediaRecorder !== "undefined") return serverListen(o);
+  if (typeof navigator !== "undefined" && !!navigator.mediaDevices && typeof MediaRecorder !== "undefined") return serverListen(o);
   if (Ctor) return browserListen(Ctor, o);
   o.onError?.("unsupported");
   return null;

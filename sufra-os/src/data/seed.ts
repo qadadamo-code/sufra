@@ -56,6 +56,7 @@ import { DEMO_BRANCH_ID, DEMO_RESTAURANT_ID, staffId, userId } from "./seedIds";
 import { addFloorDemo } from "./floorSeed";
 import { addVoiceDemo } from "@/modules/voice/seed";
 import { addBranchDemo } from "./branchSeed";
+import { addBackOfficeDemo } from "./backOfficeSeed";
 import { addLogisticsDemo } from "./logisticsSeed";
 import { addMarketDemo } from "./marketSeed";
 export { DEMO_BRANCH_ID, DEMO_RESTAURANT_ID, staffId, userId };
@@ -578,8 +579,10 @@ export function buildSeed(now: Date = new Date()): Seed {
     mfgProducts: [], mfgBatches: [], mfgSettings: [], checklistTemplates: [], checklistRuns: [], stockRequests: [], finAccounts: [], finEntries: [], finCentres: [], finSettings: [], finDocs: [], hrDocs: [], ccDocs: [],
     zatcaEgsUnits: [], zatcaInvoices: [],
     floorSections: [], sectionShifts: [], floorTemplates: [], tableCombos: [], busserTasks: [], lgxDocs: [], branchDocs: [],
+    boDocs: [], boSettings: [], boDrawerSessions: [], boCashMoves: [], boTempReadings: [], boApprovalRules: [], boPeriods: [],
     conversationNotes: [], voiceNotes: [], voiceSessions: [],
     marketSuppliers: [], marketSupplierUsers: [], marketProducts: [], marketPriceLists: [], marketRfqs: [], marketBids: [], marketOrders: [], marketDisputes: [], marketEvents: [], marketSettings: [], branchPurchaseRules: [], marketPrefs: [],
+    lgDocs: [], // الولاء والنمو: seeded on first open of /growth (src/modules/loyalty/sync.ts)
     ...demoAccountingRows({ restaurantId: R, branchId: B, now, id, staffId: S, staffCompensation }),
     ...delivery,
     ...demoMessagingRows({ restaurantId: R, T, id, customerId: cid, staffId: S, orderId: (k) => id(`order:${k}`) }),
@@ -604,6 +607,8 @@ export function buildSeed(now: Date = new Date()): Seed {
   addMarketDemo(data, now);
   // الفروع والصالة: three more branches, org/brand/branch rules, staff, sourcing, HQ stats, waitlist (./branchSeed.ts)
   addBranchDemo(data, now);
+  // المكتب الخلفي: books, drawers, custody, stores, recipe formulas, printers, approvals (local demo only, ./backOfficeSeed.ts)
+  addBackOfficeDemo(data, now);
   addKsaDemo(data, { created, userId });
   return { data, users, pins, pinHashes };
 }
