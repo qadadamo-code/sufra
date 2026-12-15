@@ -1,5 +1,6 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { Banknote, Bike, CreditCard, ShoppingBag, Store, Ticket, UtensilsCrossed } from "lucide-react";
+import DepotOrderButton from "@/components/ui/depot-order-button";
 import { LoadingButton } from "@/components/ui/loading-button";
 import { BreakdownTable } from "@/components/sufra/Breakdown";
 import { Photo } from "@/components/sufra/Photo";
@@ -25,6 +26,7 @@ export default function Checkout() {
   const [applied, setApplied] = useState<string | null>(null);
   const [codeMsg, setCodeMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [table, setTable] = useState("");
+  const sentRef = useRef(false); // one order per Depot press
 
   const lines = useMemo(() => (cart?.lines ?? []).map((l) => ({ ...l, ...itemIndex[l.itemId] })).filter((l) => l.item), [cart]);
   const subtotal = lines.reduce((a, l) => a + egp(l.item.price) * l.qty, 0);
@@ -60,11 +62,11 @@ export default function Checkout() {
     }
   };
 
-  const place = async () => {
+  // records the order in the account; returns its id (the caller decides when to leave the page)
+  const commit = (): string => {
     if (!acc) throw new Error("auth");
     if (belowMin) throw new Error("min");
     if (mode === "delivery" && !street.trim()) throw new Error("address");
-    await new Promise((res) => setTimeout(res, 1200));
     const o: Order = {
       id: "o-" + Date.now().toString(36),
       rid: r.id,
@@ -79,11 +81,29 @@ export default function Checkout() {
     };
     updateAccount((a) => ({ ...a, orders: [o, ...a.orders], points: a.points + Math.floor(b.total / 1000) }));
     addVisit(0);
-    window.setTimeout(() => {
-      cartClear();
-      navigate(`/order/${o.id}`);
-    }, 600);
+    return o.id;
   };
+
+  const leaveTo = (id: string, ms: number) => window.setTimeout(() => { cartClear(); navigate(`/order/${id}`); }, ms);
+
+  const place = async () => {
+    await new Promise((res) => setTimeout(res, 1200));
+    leaveTo(commit(), 600);
+  };
+
+  // delivery: the Depot van carries the parcel off, then we open tracking once it has left the pill
+  const placeDelivery = () => {
+    if (sentRef.current) return;
+    sentRef.current = true;
+    try {
+      const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      leaveTo(commit(), reduced ? 900 : 4300);
+    } catch {
+      sentRef.current = false;
+      notify({ title: L("مقدرناش نبعت الطلب", "Couldn't place the order"), tone: "danger", icon: "bell" });
+    }
+  };
+  const deliveryReady = mode === "delivery" && !belowMin && !!street.trim();
 
   const modes: { id: PriceMode; label: string; sub: string; Icon: typeof Bike; disabled?: boolean }[] = [
     { id: "delivery", label: L("توصيل", "Delivery"), sub: r.delivery ? L(`~${r.delivery.eta} دقيقة · ${r.delivery.fee} ج.م`, `~${r.delivery.eta} min · EGP ${r.delivery.fee}`) : L("مش متاح", "Not available"), Icon: Bike, disabled: !r.delivery },
@@ -215,6 +235,14 @@ export default function Checkout() {
             <p className="mt-2 text-xs text-muted-foreground">{L("الخدمة على الطلبات جوه المطعم بس. الضريبة 14٪ على المجموع بعد الخصم والخدمة. التوصيل من غير خدمة ولا ضريبة.", "Service applies to dine-in only. 14% VAT is on the subtotal after discount and service. Delivery carries neither.")}</p>
             {!acc ? (
               <button type="button" className="sf-btn sf-btn-primary mt-4 w-full" onClick={() => navigate("/account")}>{L("سجّل دخول عشان تطلب", "Sign in to order")}</button>
+            ) : deliveryReady ? (
+              <DepotOrderButton
+                onOrder={placeDelivery}
+                label={`${L("اطلب", "Place order")} · ${formatMoney(b.total, lang)}`}
+                doneLabel={L("الطلب في الطريق", "Order on its way")}
+                doneMessage={L("الطلب اتبعت للمطعم. بنفتحلك صفحة التتبع.", "Order sent to the restaurant. Opening tracking.")}
+                className="mt-4 max-w-none! [--dp-font:inherit]!"
+              />
             ) : (
               <LoadingButton
                 onAction={place}
