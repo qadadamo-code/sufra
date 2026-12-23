@@ -97,11 +97,55 @@ export interface AiWaiterSettings {
   houseNote: string;
 }
 
+/* ───────── Menu Studio (docs/spec/menu-studio.md): the restaurant's own public digital menu at /r/:slug/m ───────── */
+export type MenuTheme = "sufra" | "classic" | "midnight" | "garden" | "sunset" | "minimal";
+export type MenuLayout = "list" | "grid" | "cards" | "compact";
+/** full = cart → Sufra checkout · whatsapp = cart → one WhatsApp message to the restaurant · view = browse only */
+export type MenuOrdering = "full" | "whatsapp" | "view";
+export type MenuDark = "auto" | "light" | "dark";
+export const MENU_SOCIALS = ["instagram", "facebook", "tiktok", "x", "maps", "website"] as const;
+export type MenuSocial = (typeof MENU_SOCIALS)[number];
+
+export interface MenuDesign {
+  /** false = /r/:slug/m shows "menu coming soon" (the studio preview still works) */
+  published: boolean;
+  theme: MenuTheme;
+  /** "#rrggbb", "" = the theme's own colour */
+  primary: string;
+  accent: string;
+  dark: MenuDark;
+  layout: MenuLayout;
+  /** data:image/… (uploaded, resized) or https:// */
+  logo: string | null;
+  /** cover slider, up to 4 */
+  covers: string[];
+  tagline: { ar: string; en: string };
+  /** one line over the menu (offer of the week, Ramadan hours…) */
+  announcement: { ar: string; en: string };
+  showPrices: boolean;
+  showDescriptions: boolean;
+  showSoldOut: boolean;
+  showSearch: boolean;
+  showPopular: boolean;
+  showDietary: boolean;
+  showCalories: boolean;
+  showHours: boolean;
+  ordering: MenuOrdering;
+  /** restaurant WhatsApp for orders, Egyptian mobile 01xxxxxxxxx */
+  whatsapp: string;
+  langs: ("ar" | "en")[];
+  defaultLang: GuestLangDefault;
+  socials: Record<MenuSocial, string>;
+  /** hide the small "made with Sufra" line */
+  hideBranding: boolean;
+}
+
 export interface GuestExperienceSettings {
   qr: QrTableSettings;
   booking: BookingSettings;
   online: OnlineOrderSettings;
   waiter: AiWaiterSettings;
+  menu: MenuDesign;
 }
 
 export const DEFAULT_GUEST_SETTINGS: GuestExperienceSettings = {
@@ -174,6 +218,32 @@ export const DEFAULT_GUEST_SETTINGS: GuestExperienceSettings = {
     budgetHelper: true,
     houseNote: "",
   },
+  menu: {
+    published: true,
+    theme: "sufra",
+    primary: "",
+    accent: "",
+    dark: "auto",
+    layout: "list",
+    logo: null,
+    covers: [],
+    tagline: { ar: "", en: "" },
+    announcement: { ar: "", en: "" },
+    showPrices: true,
+    showDescriptions: true,
+    showSoldOut: true,
+    showSearch: true,
+    showPopular: true,
+    showDietary: true,
+    showCalories: false,
+    showHours: true,
+    ordering: "full",
+    whatsapp: "",
+    langs: ["ar", "en"],
+    defaultLang: "auto",
+    socials: { instagram: "", facebook: "", tiktok: "", x: "", maps: "", website: "" },
+    hideBranding: false,
+  },
 };
 
 const int = (v: unknown, lo: number, hi: number, d: number) => (typeof v === "number" && Number.isFinite(v) ? Math.min(hi, Math.max(lo, Math.round(v))) : d);
@@ -188,6 +258,7 @@ export function guestSettingsOf(raw: unknown): GuestExperienceSettings {
   const D = DEFAULT_GUEST_SETTINGS;
   const r = (raw ?? {}) as Partial<Record<keyof GuestExperienceSettings, Record<string, unknown>>>;
   const q = r.qr ?? {}, b = r.booking ?? {}, o = r.online ?? {}, w = r.waiter ?? {};
+  const menu = menuDesignOf(r.menu);
   const policy = (b.noShowPolicy ?? {}) as { ar?: unknown; en?: unknown };
   const tips = nums(q.tipPresetsPct, 0, 40, D.qr.tipPresetsPct);
   return {
@@ -257,6 +328,63 @@ export function guestSettingsOf(raw: unknown): GuestExperienceSettings {
       budgetHelper: bool(w.budgetHelper, D.waiter.budgetHelper),
       houseNote: text(w.houseNote, 200, D.waiter.houseNote),
     },
+    menu,
+  };
+}
+
+/** an uploaded (resized) image or an https link; anything else (javascript:, http:, svg data) is dropped */
+export function safeImage(v: unknown): string | null {
+  if (typeof v !== "string") return null;
+  if (/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(v) && v.length <= 700_000) return v;
+  if (/^https:\/\/[^\s"'<>]+$/.test(v) && v.length <= 600) return v;
+  return null;
+}
+const hex = (v: unknown) => (typeof v === "string" && /^#[0-9a-f]{6}$/i.test(v) ? v.toLowerCase() : "");
+const localized = (v: unknown, max: number) => {
+  const x = (v ?? {}) as { ar?: unknown; en?: unknown };
+  return { ar: text(x.ar, max, ""), en: text(x.en, max, "") };
+};
+/** a social link: https only (or a bare handle for instagram / tiktok / x / facebook) */
+function socialOf(k: MenuSocial, v: unknown): string {
+  const s = text(v, 200, "");
+  if (!s) return "";
+  if (/^https:\/\/[^\s"'<>]+$/.test(s)) return s;
+  const handle = s.replace(/^@/, "");
+  if (/^[A-Za-z0-9._]{1,40}$/.test(handle) && k !== "maps" && k !== "website") return handle;
+  return "";
+}
+
+export function menuDesignOf(raw: unknown): MenuDesign {
+  const D = DEFAULT_GUEST_SETTINGS.menu;
+  const m = (raw ?? {}) as Record<string, unknown>;
+  const langs = Array.isArray(m.langs) ? [...new Set(m.langs.filter((x): x is "ar" | "en" => x === "ar" || x === "en"))] : D.langs;
+  const wa = typeof m.whatsapp === "string" ? m.whatsapp.replace(/[^\d]/g, "") : "";
+  const soc = (m.socials ?? {}) as Record<string, unknown>;
+  return {
+    published: bool(m.published, D.published),
+    theme: pick(m.theme, ["sufra", "classic", "midnight", "garden", "sunset", "minimal"] as const, D.theme),
+    primary: hex(m.primary),
+    accent: hex(m.accent),
+    dark: pick(m.dark, ["auto", "light", "dark"] as const, D.dark),
+    layout: pick(m.layout, ["list", "grid", "cards", "compact"] as const, D.layout),
+    logo: safeImage(m.logo),
+    covers: Array.isArray(m.covers) ? m.covers.map(safeImage).filter((x): x is string => !!x).slice(0, 4) : [],
+    tagline: localized(m.tagline, 120),
+    announcement: localized(m.announcement, 160),
+    showPrices: bool(m.showPrices, D.showPrices),
+    showDescriptions: bool(m.showDescriptions, D.showDescriptions),
+    showSoldOut: bool(m.showSoldOut, D.showSoldOut),
+    showSearch: bool(m.showSearch, D.showSearch),
+    showPopular: bool(m.showPopular, D.showPopular),
+    showDietary: bool(m.showDietary, D.showDietary),
+    showCalories: bool(m.showCalories, D.showCalories),
+    showHours: bool(m.showHours, D.showHours),
+    ordering: pick(m.ordering, ["full", "whatsapp", "view"] as const, D.ordering),
+    whatsapp: /^01[0125]\d{8}$/.test(wa) ? wa : /^201[0125]\d{8}$/.test(wa) ? `0${wa.slice(2)}` : "",
+    langs: langs.length ? langs : D.langs,
+    defaultLang: pick(m.defaultLang, ["auto", "ar", "en"] as const, D.defaultLang),
+    socials: Object.fromEntries(MENU_SOCIALS.map((k) => [k, socialOf(k, soc[k])])) as Record<MenuSocial, string>,
+    hideBranding: bool(m.hideBranding, D.hideBranding),
   };
 }
 

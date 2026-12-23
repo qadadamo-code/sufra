@@ -12,7 +12,7 @@ import { ALLERGENS } from "../waiter/dietary";
 import { ItemSpeak } from "@/modules/voice/guest/GuestSpeak"; // Voice & Conversations: «اسمع»
 
 /** Item detail: photo, modifiers (radio/checkbox by group rules), notes, quantity → add to cart. */
-export function ItemSheet({ item, onClose, onAdded, facts = { allergens: true, calories: true } }: { item: MenuItemView | null; onClose: () => void; onAdded?: (qty: number) => void; facts?: { allergens: boolean; calories: boolean } }) {
+export function ItemSheet({ item, onClose, onAdded, facts = { allergens: true, calories: true }, readOnly = false }: { item: MenuItemView | null; onClose: () => void; onAdded?: (qty: number) => void; facts?: { allergens: boolean; calories: boolean }; readOnly?: boolean }) {
   const { menu, add } = useGuest();
   const { L, loc } = useT();
   const dietMap = useDietMap();
@@ -53,7 +53,11 @@ export function ItemSheet({ item, onClose, onAdded, facts = { allergens: true, c
       size="md"
       className="sm:max-w-[520px]"
       footer={
-        item ? (
+        item && readOnly ? (
+          <Button size="lg" variant="secondary" className="w-full" onClick={onClose}>
+            {L("تمام", "Done")}
+          </Button>
+        ) : item ? (
           <div className="flex w-full items-center gap-3">
             <QtyStepper value={qty} onChange={setQty} min={1} label={L("الكمية", "Quantity")} />
             <Button size="lg" className="min-w-0 flex-1 justify-between gap-2 px-4" onClick={submit} disabled={!item.available}>

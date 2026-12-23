@@ -23,6 +23,7 @@ import { driverView, intakeDispatch, venueZones, type DriverView } from "@/modul
 import { zoneFee } from "@/modules/delivery/geo";
 import { recordGuestConsent, type GuestConsentInput } from "@/lib/notify/guestConsent";
 import { deductForItems } from "@/modules/inventory/deduct";
+import { localHit, localStats, type MenuHitKind, type MenuStatRow } from "../studio/stats";
 
 /* ───────── shapes ───────── */
 
@@ -187,6 +188,24 @@ export class GuestService {
     } catch {
       return guestSettingsOf(null);
     }
+  }
+
+  /* Menu Studio: anonymous visit counters (studio/stats.ts) — never throws, never blocks the page */
+
+  async menuHit(slug: string, kind: MenuHitKind, ref = ""): Promise<void> {
+    try {
+      if (this.local) return localHit(slug, kind, ref);
+      await this.rpc("guest_menu_hit", { p_slug: slug, p_kind: kind, p_ref: ref });
+    } catch {
+      /* counting is best-effort */
+    }
+  }
+
+  /** staff: counters of the last `days` days */
+  async menuStats(slug: string, restaurantId: string, days: number): Promise<MenuStatRow[]> {
+    if (this.local) return localStats(slug, days);
+    const rows = await this.rpc<MenuStatRow[] | null>("menu_stats", { p_restaurant: restaurantId, p_days: days });
+    return rows ?? [];
   }
 
   /* ordering */

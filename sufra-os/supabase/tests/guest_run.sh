@@ -10,3 +10,4 @@ for f in supabase/migrations/*.sql; do psql -v ON_ERROR_STOP=1 -q -d "$DB" -f "$
 psql -v ON_ERROR_STOP=1 -q -d "$DB" -f supabase/seed.sql
 psql -v ON_ERROR_STOP=1 -d "$DB" -f supabase/tests/guest_experience_test.sql
 psql -v ON_ERROR_STOP=1 -d "$DB" -f supabase/tests/guest_deposits_test.sql
+psql -v ON_ERROR_STOP=1 -d "$DB" -f supabase/tests/menu_studio_test.sql

@@ -1,6 +1,6 @@
 import { lazy, Suspense, useMemo, useRef, useState, type DragEvent } from "react";
 import { Route, Routes } from "react-router-dom";
-import { ArrowDown, ArrowUp, BookOpen, Clock, GripVertical, Layers, LineChart, Pencil, Percent, Plus, Search, SlidersHorizontal, UtensilsCrossed } from "lucide-react";
+import { ArrowDown, ArrowUp, BookOpen, Clock, GripVertical, Layers, LineChart, Palette, Pencil, Percent, Plus, Search, SlidersHorizontal, UtensilsCrossed } from "lucide-react";
 import { useSession } from "@/auth/session";
 import { useDb, useLive } from "@/data/hooks";
 import type { MenuCategory, MenuItem } from "@/data/types";
@@ -20,6 +20,7 @@ import { ItemEditor } from "./ItemEditor";
 
 const ModifiersPage = lazy(() => import("./ModifiersPage"));
 const EngineeringPage = lazy(() => import("./EngineeringPage"));
+const StudioPage = lazy(() => import("./StudioPage"));
 
 export default function MenuPage() {
   const { L } = useT();
@@ -32,6 +33,7 @@ export default function MenuPage() {
           { to: "/menu", end: true, label: L("الأصناف", "Items"), icon: <UtensilsCrossed /> },
           { to: "/menu/modifiers", label: L("الإضافات", "Modifiers"), icon: <SlidersHorizontal /> },
           { to: "/menu/engineering", label: L("هندسة المنيو", "Menu engineering"), icon: <LineChart /> },
+          { to: "/menu/studio", label: L("استوديو المنيو", "Menu Studio"), icon: <Palette /> },
         ]}
       />
       <Suspense fallback={<Skeleton className="h-96" rounded="rounded-[20px]" />}>
@@ -39,6 +41,7 @@ export default function MenuPage() {
           <Route index element={<ItemsView />} />
           <Route path="modifiers" element={<ModifiersPage />} />
           <Route path="engineering" element={<EngineeringPage />} />
+          <Route path="studio" element={<StudioPage />} />
         </Routes>
       </Suspense>
     </div>

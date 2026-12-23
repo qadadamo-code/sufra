@@ -1,5 +1,5 @@
 import { startTransition, useEffect, useMemo, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { Bike, CalendarClock, CalendarDays, Clock3, CreditCard, MapPin, Phone, ShoppingBag, Smartphone, Store, Wallet } from "lucide-react";
 import type { OrderMode } from "@/data/types";
 import { useT } from "@/i18n/i18n";
@@ -58,7 +58,9 @@ function OnlineView() {
   const { toast } = useToast();
   const navigate = useNavigate();
   const [item, setItem] = useState<MenuItemView | null>(null);
-  const [cartOpen, setCartOpen] = useState(false);
+  // ?cart=1: arriving from the restaurant's digital menu (/r/:slug/m) with a cart already filled
+  const [search] = useSearchParams();
+  const [cartOpen, setCartOpen] = useState(() => search.get("cart") === "1" && cart.length > 0);
   const [kind, setKind] = useState<Kind>("delivery");
   const [profile, setProfile] = useState<Profile>(() => ({ name: "", phone: "", address: "", notes: "", zoneId: venue.zones[0]?.id ?? "", ...loadJSON<Partial<Profile>>(PROFILE_KEY, {}) }));
   const [slot, setSlot] = useState("");

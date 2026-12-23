@@ -27,6 +27,7 @@ export default defineModule({
     { path: "/r/:restaurantSlug/t/:tableCode", element: lazy(() => import("./TablePage")), layout: "guest" },
     { path: "/r/:restaurantSlug/o/:orderId", element: lazy(() => import("./TrackPage")), layout: "guest" },
     { path: "/r/:restaurantSlug/pay/:intentId", element: lazy(() => import("./CheckoutPage")), layout: "guest" },
+    { path: "/r/:restaurantSlug/m", element: lazy(() => import("./MenuSitePage")), layout: "guest" },
     { path: "/r/:restaurantSlug", element: lazy(() => import("./OnlinePage")), layout: "guest" },
     { path: "/settings/qr", element: lazy(() => import("./QrSettingsPage")), permission: "floor.edit", title: { ar: "أكواد QR", en: "QR codes" } },
     { path: "/settings/guest-experience", element: lazy(() => import("./GuestExperiencePage")), permission: "settings.edit", title: { ar: "تجربة الضيف", en: "Guest experience" } },

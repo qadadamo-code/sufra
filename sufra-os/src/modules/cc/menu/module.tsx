@@ -14,7 +14,9 @@ export default defineModule({
   routes: [
     // قراءة منيو بالذكاء الاصطناعي (صور / PDF / رابط ← مراجعة ← استيراد)
     { path: "/menu/scan", element: lazy(() => import("./scan/ScanPage")) },
+    // استوديو المنيو: المنيو الرقمي الخاص بالمطعم (/r/:slug/m) — الشكل والطلب والنشر والإحصائيات
+    { path: "/menu/studio", element: lazy(() => import("./StudioRoute")), permission: "settings.edit", title: { ar: "استوديو المنيو", en: "Menu Studio" } },
     { path: "/menu/*", element: lazy(() => import("./MenuPage")) },
   ],
-  keywords: ["menu", "منيو", "اصناف", "إضافات", "اضافات", "ملاحظات", "اكسترا", "كومبو", "قراءة منيو", "ذكاء اصطناعي", "scan"],
+  keywords: ["menu", "منيو", "اصناف", "إضافات", "اضافات", "ملاحظات", "اكسترا", "كومبو", "قراءة منيو", "ذكاء اصطناعي", "scan", "استوديو", "منيو رقمي", "منيو qr", "studio", "digital menu"],
 });

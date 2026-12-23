@@ -35,7 +35,7 @@ export const EGYPT_RESTAURANT_COA: BoAccount[] = [
     ["1102", "الخزينة الرئيسية", "Main safe", { cf: "cash" }],
     ["1103", "صندوق النثرية", "Petty cash", { cf: "cash" }],
     ["1104", "نقدية في الطريق للبنك", "Cash in transit", { cf: "cash" }],
-    ["1105", "نقدية بعملات أجنبية", "Foreign-currency cash", { cf: "cash" }],
+    ["1105", "خزينة العملات الأجنبية", "Foreign-currency safe", { cf: "cash" }],
     ["1110", "البنوك", "Banks", { cf: "cash" }],
     ["1120", "تسويات الفيزا", "Card clearing", { cf: "operating" }],
     ["1121", "تسويات المحافظ وإنستاباي", "Wallet / InstaPay clearing", { cf: "operating" }],

@@ -11,6 +11,21 @@ import type { MenuItemView } from "../cart";
 import { useGuest } from "./context";
 import { Photo } from "./bits";
 import { CategorySpeak } from "@/modules/voice/guest/GuestSpeak"; // Voice & Conversations: «اسمع القسم»
+import type { MenuLayout } from "@/data/guestTypes";
+
+/** how the menu looks (Menu Studio); every field optional, defaults = the QR / online look */
+export interface MenuLook {
+  layout?: MenuLayout;
+  prices?: boolean;
+  descriptions?: boolean;
+  /** false = sold-out dishes are hidden instead of greyed */
+  soldOut?: boolean;
+  search?: boolean;
+  popular?: boolean;
+  /** false = browse only (no + badge) */
+  canAdd?: boolean;
+  calories?: boolean;
+}
 
 const TAGS: Record<string, { icon: React.ReactNode; ar: string; en: string; tone: "brass" | "ok" | "danger" | "info" }> = {
   popular: { icon: <Star className="fill-current" />, ar: "الأكثر طلبًا", en: "Popular", tone: "brass" },
@@ -63,7 +78,8 @@ export function useDietMap(): Map<string, DietInfo> {
   }, [menu]);
 }
 
-export function MenuBrowser({ onOpen, topOffset = 0, header, dietary = true }: { onOpen: (item: MenuItemView) => void; topOffset?: number; header?: React.ReactNode; dietary?: boolean }) {
+export function MenuBrowser({ onOpen, topOffset = 0, header, dietary = true, look = {}, onCategory }: { onOpen: (item: MenuItemView) => void; topOffset?: number; header?: React.ReactNode; dietary?: boolean; look?: MenuLook; onCategory?: (categoryId: string) => void }) {
+  const { layout = "list", search = true, popular: showPopular = true, soldOut: showSoldOut = true } = look;
   const { menu, cart } = useGuest();
   const { t, L, loc } = useT();
   const reduced = useReduced();
@@ -82,17 +98,18 @@ export function MenuBrowser({ onOpen, topOffset = 0, header, dietary = true }: {
   }, [cart]);
 
   const filtered = useMemo(() => {
-    let items = q.trim() ? menu.items.filter((i) => matches(`${i.name.ar} ${i.name.en} ${i.description.ar} ${i.description.en}`, q)) : menu.items;
+    let items = showSoldOut ? menu.items : menu.items.filter((i) => i.available);
+    items = q.trim() ? items.filter((i) => matches(`${i.name.ar} ${i.name.en} ${i.description.ar} ${i.description.en}`, q)) : menu.items;
     if (diet.length) items = items.filter((i) => fitsDiet(dietMap.get(i.id)!, diet));
     return items;
-  }, [menu.items, q, diet, dietMap]);
+  }, [menu.items, q, diet, dietMap, showSoldOut]);
   const filtering = !!q.trim() || diet.length > 0;
   const byCat = useMemo(() => {
     const m = new Map<string, MenuItemView[]>();
     for (const i of filtered) m.set(i.categoryId, [...(m.get(i.categoryId) ?? []), i]);
     return m;
   }, [filtered]);
-  const popular = useMemo(() => menu.items.filter((i) => i.available && i.tags.includes("popular") && itemImage(i)).slice(0, 8), [menu.items]);
+  const popular = useMemo(() => (!showPopular ? [] : menu.items).filter((i) => i.available && i.tags.includes("popular") && itemImage(i)).slice(0, 8), [menu.items, showPopular]);
   const cats = menu.categories.filter((c) => byCat.has(c.id));
 
   // scroll-spy
@@ -108,6 +125,10 @@ export function MenuBrowser({ onOpen, topOffset = 0, header, dietary = true }: {
     sections.current.forEach((el) => io.observe(el));
     return () => io.disconnect();
   }, [cats.length, topOffset, q, diet]);
+
+  useEffect(() => {
+    if (active && onCategory) onCategory(active);
+  }, [active, onCategory]);
 
   // keep the active chip visible
   useEffect(() => {
@@ -125,7 +146,7 @@ export function MenuBrowser({ onOpen, topOffset = 0, header, dietary = true }: {
   return (
     <div>
       <div className="sticky z-20 border-b border-line/70 bg-bg/92 backdrop-blur-lg supports-[backdrop-filter]:bg-bg/80" style={{ top: topOffset }}>
-        <div className="mx-auto max-w-2xl px-4 pt-3">
+        <div className={cn("mx-auto max-w-2xl px-4 pt-3", !search && "hidden")}>
           <label className="relative block">
             <Search className="pointer-events-none absolute inset-y-0 start-3.5 my-auto size-[18px] text-muted" aria-hidden />
             <input
@@ -194,7 +215,7 @@ export function MenuBrowser({ onOpen, topOffset = 0, header, dietary = true }: {
                     {inCart.get(i.id) ? <span className="num absolute top-2 start-2 grid size-7 place-items-center rounded-full bg-primary text-[13px] font-bold text-primary-ink shadow">{inCart.get(i.id)}</span> : null}
                   </Photo>
                   <p className="mt-2 line-clamp-1 text-[14.5px] font-bold">{loc(i.name)}</p>
-                  <Money value={i.price} compact className="text-[13.5px] text-muted" />
+                  {look.prices === false ? null : <Money value={i.price} compact className="text-[13.5px] text-muted" />}
                 </button>
               ))}
             </div>
@@ -226,10 +247,14 @@ export function MenuBrowser({ onOpen, topOffset = 0, header, dietary = true }: {
                 {loc(c.name)}
                 <CategorySpeak categoryId={c.id} className="ms-1 align-middle" />
               </h2>
-              <ul className="grid gap-3 sm:grid-cols-2 sm:gap-3.5">
+              <ul className={cn("grid", layout === "grid" ? "grid-cols-2 gap-3 sm:grid-cols-3" : layout === "cards" ? "gap-4 sm:grid-cols-2" : layout === "compact" ? "gap-0 divide-y divide-line rounded-[20px] border border-line bg-surface" : "gap-3 sm:grid-cols-2 sm:gap-3.5")}>
                 {(byCat.get(c.id) ?? []).map((i) => (
                   <li key={i.id}>
-                    <ItemCard item={i} qty={inCart.get(i.id) ?? 0} onOpen={onOpen} soldOut={t("guest.soldOut")} />
+                    {layout === "list" ? (
+                      <ItemCard item={i} qty={inCart.get(i.id) ?? 0} onOpen={onOpen} soldOut={t("guest.soldOut")} look={look} />
+                    ) : (
+                      <LookCard item={i} qty={inCart.get(i.id) ?? 0} onOpen={onOpen} soldOut={t("guest.soldOut")} look={look} layout={layout} />
+                    )}
                   </li>
                 ))}
               </ul>
@@ -241,7 +266,7 @@ export function MenuBrowser({ onOpen, topOffset = 0, header, dietary = true }: {
   );
 }
 
-export const ItemCard = memo(function ItemCard({ item, qty, onOpen, soldOut }: { item: MenuItemView; qty: number; onOpen: (i: MenuItemView) => void; soldOut: string }) {
+export const ItemCard = memo(function ItemCard({ item, qty, onOpen, soldOut, look = {} }: { item: MenuItemView; qty: number; onOpen: (i: MenuItemView) => void; soldOut: string; look?: MenuLook }) {
   const { loc, L } = useT();
   const src = itemImage(item);
   return (
@@ -256,14 +281,14 @@ export const ItemCard = memo(function ItemCard({ item, qty, onOpen, soldOut }: {
     >
       <div className="flex min-w-0 flex-1 flex-col py-1 ps-1.5">
         <p className="text-[15.5px] font-bold leading-snug">{loc(item.name)}</p>
-        <p className="mt-0.5 line-clamp-2 text-[13px] leading-relaxed text-muted">{loc(item.description)}</p>
+        {look.descriptions === false ? null : <p className="mt-0.5 line-clamp-2 text-[13px] leading-relaxed text-muted">{loc(item.description)}</p>}
         <div className="mt-auto flex flex-wrap items-center gap-2 pt-2">
-          {item.available ? <Money value={item.price} compact className="text-[15px] font-bold" /> : <Badge tone="danger" size="sm">{soldOut}</Badge>}
+          {!item.available ? <Badge tone="danger" size="sm">{soldOut}</Badge> : look.prices === false ? null : <Money value={item.price} compact className="text-[15px] font-bold" />}
           <TagChips tags={item.tags} max={1} />
         </div>
       </div>
       <Photo src={src} alt={loc(item.name)} className={cn("aspect-square w-[104px] shrink-0 self-center rounded-2xl sm:w-[112px]", !item.available && "grayscale")}>
-        {item.available ? (
+        {item.available && look.canAdd !== false ? (
           <span
             aria-label={qty ? L(`في السلة ${qty}`, `${qty} in cart`) : L("أضف", "Add")}
             className={cn(
@@ -275,6 +300,43 @@ export const ItemCard = memo(function ItemCard({ item, qty, onOpen, soldOut }: {
           </span>
         ) : null}
       </Photo>
+    </button>
+  );
+});
+
+/** the other Menu Studio layouts: grid (2–3 per row), cards (big photo), compact (text rows, no photo) */
+const LookCard = memo(function LookCard({ item, qty, onOpen, soldOut, look, layout }: { item: MenuItemView; qty: number; onOpen: (i: MenuItemView) => void; soldOut: string; look: MenuLook; layout: MenuLayout }) {
+  const { loc } = useT();
+  const price = !item.available ? <Badge tone="danger" size="sm">{soldOut}</Badge> : look.prices === false ? null : <Money value={item.price} compact className="font-bold" />;
+  const badge =
+    item.available && look.canAdd !== false ? (
+      <span className={cn("grid size-8 shrink-0 place-items-center rounded-full", qty ? "num bg-primary text-[13px] font-bold text-primary-ink" : "bg-primary-soft text-primary")}>{qty ? qty : <Plus className="size-4" strokeWidth={2.5} />}</span>
+    ) : null;
+  if (layout === "compact")
+    return (
+      <button type="button" disabled={!item.available} onClick={() => onOpen(item)} className="flex w-full items-center gap-3 px-4 py-3 text-start transition hover:bg-surface-2 disabled:opacity-60">
+        <span className="min-w-0 flex-1">
+          <span className="block text-[15px] font-bold">{loc(item.name)}</span>
+          {look.descriptions === false ? null : <span className="mt-0.5 line-clamp-1 block text-[12.5px] text-muted">{loc(item.description)}</span>}
+        </span>
+        <span className="text-[14.5px]">{price}</span>
+        {badge}
+      </button>
+    );
+  const big = layout === "cards";
+  return (
+    <button type="button" disabled={!item.available} onClick={() => onOpen(item)} className={cn("group flex h-full w-full flex-col overflow-hidden rounded-[22px] border border-line bg-surface text-start shadow-sf-sm transition active:scale-[0.985] hover:shadow-sf", qty > 0 && "border-primary/45 ring-1 ring-primary/25")}>
+      <Photo src={itemImage(item)} alt={loc(item.name)} className={cn("w-full", big ? "aspect-[16/10]" : "aspect-square", !item.available && "grayscale")}>
+        <span className="absolute top-2 start-2"><TagChips tags={item.tags} max={1} /></span>
+      </Photo>
+      <span className={cn("flex flex-1 flex-col", big ? "p-4" : "p-2.5")}>
+        <span className={cn("font-bold leading-snug", big ? "text-[17px]" : "line-clamp-2 text-[14px]")}>{loc(item.name)}</span>
+        {look.descriptions === false || !big ? null : <span className="mt-1 line-clamp-2 text-[13px] leading-relaxed text-muted">{loc(item.description)}</span>}
+        <span className={cn("mt-auto flex items-center justify-between gap-2 pt-2", big ? "text-[16px]" : "text-[13.5px]")}>
+          {price}
+          {badge}
+        </span>
+      </span>
     </button>
   );
 });
