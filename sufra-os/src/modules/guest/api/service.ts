@@ -54,6 +54,29 @@ export interface PlaceOrderInput {
   /** pre-order pickup time (ISO) */
   pickupAt?: string | null;
   payment?: PayChoice;
+  /** one random key per checkout attempt: re-sending it returns the same order, never a second one (QA SUF-03) */
+  key?: string;
+}
+
+const ORDER_KEYS = "sufra.guest.orderKeys.v1";
+/** local mode: the same idempotency the cloud RPC gives (guest_place_order_v3) */
+function localKeyed(slug: string, key: string | undefined): { orderId: string; number: number } | null {
+  if (!key) return null;
+  try {
+    return (JSON.parse(sessionStorage.getItem(ORDER_KEYS) ?? "{}") as Record<string, { orderId: string; number: number }>)[`${slug}:${key}`] ?? null;
+  } catch {
+    return null;
+  }
+}
+function rememberKeyed(slug: string, key: string | undefined, res: { orderId: string; number: number }) {
+  if (!key) return;
+  try {
+    const m = JSON.parse(sessionStorage.getItem(ORDER_KEYS) ?? "{}") as Record<string, unknown>;
+    m[`${slug}:${key}`] = res;
+    sessionStorage.setItem(ORDER_KEYS, JSON.stringify(m));
+  } catch {
+    /* storage blocked */
+  }
 }
 
 export interface BillLineView {
@@ -184,7 +207,9 @@ export class GuestService {
       if (!this.local) return guestSettingsOf(await this.rpc<unknown>("guest_experience_settings", { p_slug: slug }));
       const [r] = await this.repo.list("restaurants", { where: { slug, active: true } });
       const [s] = r ? await this.repo.list("settings", { where: { restaurantId: r.id } }) : [];
-      return guestSettingsOf(s?.guest);
+      const g = guestSettingsOf(s?.guest);
+      // same rule as the server (0172, QA SUF-02): an unpublished menu design is not public
+      return g.menu.published ? g : { ...g, menu: { ...guestSettingsOf(null).menu, published: false } };
     } catch {
       return guestSettingsOf(null);
     }
@@ -194,7 +219,10 @@ export class GuestService {
 
   async menuHit(slug: string, kind: MenuHitKind, ref = ""): Promise<void> {
     try {
-      if (this.local) return localHit(slug, kind, ref);
+      if (this.local) {
+        const [r] = await this.repo.list("restaurants", { where: { slug, active: true } });
+        return localHit(slug, kind, ref, new Date(), r?.timezone || "Africa/Cairo");
+      }
       await this.rpc("guest_menu_hit", { p_slug: slug, p_kind: kind, p_ref: ref });
     } catch {
       /* counting is best-effort */
@@ -202,8 +230,8 @@ export class GuestService {
   }
 
   /** staff: counters of the last `days` days */
-  async menuStats(slug: string, restaurantId: string, days: number): Promise<MenuStatRow[]> {
-    if (this.local) return localStats(slug, days);
+  async menuStats(slug: string, restaurantId: string, days: number, tz = "Africa/Cairo"): Promise<MenuStatRow[]> {
+    if (this.local) return localStats(slug, days, new Date(), tz);
     const rows = await this.rpc<MenuStatRow[] | null>("menu_stats", { p_restaurant: restaurantId, p_days: days });
     return rows ?? [];
   }
@@ -215,12 +243,19 @@ export class GuestService {
     const customer = input.customer ? { name: input.customer.name.trim().slice(0, 80), phone: normalizePhone(input.customer.phone) ?? "" } : null;
     if (customer && (!customer.name || !customer.phone)) throw new GuestError("bad_customer");
     if (!input.tableCode && !customer) throw new GuestError("bad_customer");
+    if (!this.local && input.key)
+      return this.rpc("guest_place_order_v3", {
+        p_key: input.key, p_slug: slug, p_table_code: input.tableCode ?? null, p_mode: input.mode, p_lines: input.lines, p_customer: customer,
+        p_note: input.note ?? "", p_delivery: input.delivery ?? null, p_pickup_at: input.pickupAt ?? null, p_payment: input.payment ?? "cash",
+      });
     if (!this.local)
       return this.rpc("guest_place_order_v2", {
         p_slug: slug, p_table_code: input.tableCode ?? null, p_mode: input.mode, p_lines: input.lines, p_customer: customer,
         p_note: input.note ?? "", p_delivery: input.delivery ?? null, p_pickup_at: input.pickupAt ?? null, p_payment: input.payment ?? "cash",
       });
 
+    const again = localKeyed(slug, input.key);
+    if (again) return again;
     const venue = await this.venue(slug, input.tableCode);
     if (!venue) throw new GuestError("not_found");
     const zone = input.mode === "delivery" ? venue.zones.find((z) => z.id === input.delivery?.zoneId) : null;
@@ -229,6 +264,7 @@ export class GuestService {
     const payLabel = input.payment === "online" ? "💳 مدفوع أونلاين / paid online" : input.payment === "card" ? "💳 كارت عند الاستلام / card on delivery" : "💵 كاش عند الاستلام / cash on delivery";
     const note = [input.tableCode ? null : payLabel, input.note?.trim() || null].filter(Boolean).join(" · ");
     const res = await this.repo.guest.placeOrder(slug, { tableCode: input.tableCode ?? null, mode: input.mode, lines: input.lines, customer, note });
+    rememberKeyed(slug, input.key, res);
 
     const order = await this.repo.get("orders", res.orderId);
     if (!order) return res;

@@ -386,19 +386,20 @@ function PublishTab({ d, set, url, slug, restaurantId, itemName, catName, lang }
   const [stats, setStats] = useState<MenuStatsSummary | null>(null);
   const [err, setErr] = useState(false);
   const qrBox = useRef<HTMLDivElement>(null);
+  const tz = useSession().restaurant?.timezone || "Africa/Cairo"; // days are the venue's days (QA SUF-06)
 
   useEffect(() => {
     if (!slug) return;
     let live = true;
     setErr(false);
     svc
-      .menuStats(slug, restaurantId, Number(days))
-      .then((rows) => live && setStats(summarize(rows, Number(days))))
+      .menuStats(slug, restaurantId, Number(days), tz)
+      .then((rows) => live && setStats(summarize(rows, Number(days), new Date(), tz)))
       .catch(() => live && setErr(true));
     return () => {
       live = false;
     };
-  }, [svc, slug, restaurantId, days]);
+  }, [svc, slug, restaurantId, days, tz]);
 
   const copy = async () => {
     try {
@@ -451,8 +452,8 @@ function PublishTab({ d, set, url, slug, restaurantId, itemName, catName, lang }
           <>
             <div className="grid gap-2.5 sm:grid-cols-3">
               <StatTile label={L("زيارات المنيو", "Menu visits")} value={<span className="num">{stats.visits}</span>} spark={stats.daily.map((x) => x.visits)} />
-              <StatTile label={L("ضغطوا «كمّل الطلب»", "Went to checkout")} value={<span className="num">{stats.orderClicks}</span>} tone="ok" index={1} />
-              <StatTile label={L("طلبات اتبعتت واتساب", "WhatsApp orders sent")} value={<span className="num">{stats.whatsapp}</span>} tone="brass" index={2} />
+              <StatTile label={L("فتحوا صفحة إتمام الطلب", "Opened checkout")} value={<span className="num">{stats.orderClicks}</span>} tone="ok" index={1} />
+              <StatTile label={L("فتحوا واتساب بطلب", "Opened WhatsApp with an order")} value={<span className="num">{stats.whatsapp}</span>} tone="brass" index={2} />
             </div>
             <BarChart
               ariaLabel={L("الزيارات في اليوم", "Visits per day")}

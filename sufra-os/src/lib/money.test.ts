@@ -36,3 +36,20 @@ describe("money units", () => {
     expect(pctOf(major("33.33"), 1200)).toBe(399_960);
   });
 });
+
+describe("venue currency (QA SUF-01)", () => {
+  it("public pages price in the venue's currency, not the staff session's", async () => {
+    const m = await import("./money");
+    m.setDefaultCurrency("SAR"); // a KSA owner signed in on this browser
+    m.setVenueCurrency("EGP"); // …while a guest tab shows a Cairo menu
+    expect(m.formatMoney(m.major(421.8), { lang: "ar" })).toBe("421.80 ج.م");
+    expect(m.formatMoney(m.major(10), { lang: "en", currency: "SAR" })).toBe("SAR 10.00"); // explicit wins
+    m.setMoneyHidden(true); // staff "hide prices" never masks a public menu
+    expect(m.formatMoney(m.major(5), { lang: "en" })).toBe("EGP 5.00");
+    m.setVenueCurrency(null);
+    expect(m.formatMoney(m.major(5), { lang: "en" })).toBe("•••");
+    m.setMoneyHidden(false);
+    expect(m.formatMoney(m.major(5), { lang: "en" })).toBe("SAR 5.00");
+    m.setDefaultCurrency("EGP");
+  });
+});

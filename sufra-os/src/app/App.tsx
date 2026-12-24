@@ -23,10 +23,23 @@ import { LoginPage } from "@/pages/LoginPage";
 import { PinLoginPage } from "@/pages/PinLoginPage";
 import { NotFound } from "@/pages/NotFound";
 import { BootScreen, RequirePermission, RequireStaff, RoleHome } from "./guards";
+import { VenueCurrency } from "@/modules/guest/ui/VenueCurrency";
+import { DemoNotice } from "@/modules/guest/ui/DemoNotice";
 
 function ModuleElement({ module, route }: { module: ModuleDef; route: ModuleRoute }) {
   const El = route.element;
-  const body = El ? <El /> : <ComingSoon />;
+  const body0 = El ? <El /> : <ComingSoon />;
+  // public venue pages price in the venue's currency, never the staff session's (QA SUF-01)
+  const venuePage = route.layout === "guest" && route.path.includes(":restaurantSlug");
+  // public venue pages: the venue's currency, and a plain "demo" strip when nothing reaches a real restaurant (QA SUF-01/07)
+  const body = venuePage ? (
+    <VenueCurrency fallback={<BootScreen />}>
+      <DemoNotice />
+      {body0}
+    </VenueCurrency>
+  ) : (
+    body0
+  );
   return (
     <ModuleCtx.Provider value={{ module, route }}>
       {route.layout === "guest" ? <Suspense fallback={<BootScreen />}>{body}</Suspense> : <RequirePermission permission={route.permission ?? module.permission} screen={module.id}>{body}</RequirePermission>}

@@ -155,3 +155,15 @@ describe("helpers", () => {
     expect(stageOf({ ...o("takeaway"), status: "void" }, [{ status: "sent" }])).toBe("cancelled");
   });
 });
+
+describe("Menu Studio: unpublished design is not public (QA SUF-02)", () => {
+  it("guestSettings hides an unpublished design but keeps it unpublished", async () => {
+    const { repo, svc } = await setup();
+    const [r] = await repo.list("restaurants", { where: { slug: DEMO_SLUG } });
+    const [s] = await repo.list("settings", { where: { restaurantId: r.id } });
+    await repo.update("settings", s.id, { guest: { ...(s.guest ?? {}), menu: { published: false, primary: "#123456" } } } as never);
+    const g = await svc.guestSettings(DEMO_SLUG);
+    expect(g.menu.published).toBe(false);
+    expect(g.menu.primary).not.toBe("#123456");
+  });
+});

@@ -88,7 +88,7 @@ export default function Track({ id }: { id: string }) {
           <section className="sf-card p-5 sm:p-6">
             <ProgressBar value={pct} label={done ? L("خلص", "Complete") : L("التقدّم", "Progress")} pendingLabel={L("بنجهّز", "Preparing")} completeLabel={L("خلص", "Complete")} />
             <TaskSteps steps={steps} current={current} label={L("مراحل الطلب", "Order steps")} className="mt-5" />
-            {!order.seeded && !done ? <p className="mt-4 text-xs text-muted-foreground">{L("نسخة تجريبية: المراحل متسرّعة (كل مرحلة ثواني).", "Demo: stages are sped up (seconds each).")}</p> : null}
+            {!order.seeded ? <p className="mt-4 rounded-xl bg-amber-500/10 px-3 py-2 text-xs font-semibold text-amber-700 dark:text-amber-300">{L("نسخة تجريبية: الطلب ده محفوظ في المتصفح ده بس وماوصلش لأي مطعم، ومفيش دفع ولا توصيل فعلي. المراحل متسرّعة (ثواني).", "Demo: this order is saved in this browser only and reached no restaurant; no real payment or delivery. Stages are sped up (seconds).")}</p> : null}
           </section>
           {order.mode === "delivery" ? (
             <section aria-label={L("خريطة التوصيل", "Delivery map")}>

@@ -11,10 +11,12 @@ import { GuestProvider, useGuest } from "./ui/context";
 import { GuestToggles, TotalsList } from "./ui/bits";
 import { ContactRestaurant } from "@/modules/ops/support/ContactRestaurant";
 import { STAGE_COPY, Timeline } from "./ui/Tracker";
+import { DemoNotice } from "./ui/DemoNotice";
 import { FeedbackCard, LoyaltyCard, ReceiptCard } from "./ui/AfterMeal";
 import { useLiveFetch } from "./ui/useLiveFetch";
 import { usePayment } from "./ui/usePayment";
 import { getNotifier } from "./notify/notifier";
+import { optedIn } from "./notify/optIn";
 import type { NotifyStage } from "./notify/templates";
 import type { Stage } from "./stages";
 
@@ -69,7 +71,7 @@ function TrackView() {
 
   // WhatsApp stage messages (logged preview until the Cloud API is connected; deduped per order+stage)
   useEffect(() => {
-    if (!o?.customer) return;
+    if (!o?.customer || !optedIn(o.orderId)) return; // only guests who ticked "send me updates" (QA SUF-04)
     const ns = NOTIFY[o.stage];
     if (!ns) return;
     const link = `${window.location.origin}${import.meta.env.BASE_URL}r/${slug}/o/${o.orderId}`;
@@ -136,6 +138,7 @@ function TrackView() {
     <div className="min-h-dvh bg-bg pb-16">
       {header}
       <main className="mx-auto grid max-w-xl gap-4 px-4 pt-4">
+        <DemoNotice strong />
         {/* status hero */}
         <section className={cn("relative overflow-hidden rounded-[28px] p-5 text-white shadow-sf-lg", o.stage === "cancelled" ? "bg-[linear-gradient(150deg,#8f2a1c,#4a140d)]" : "bg-[linear-gradient(150deg,#0d5a53,#062b27)]")}>
           <div className="pointer-events-none absolute -end-10 -top-10 size-48 rounded-full bg-white/8" />

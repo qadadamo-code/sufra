@@ -1,4 +1,4 @@
-import { startTransition, useEffect, useMemo, useState } from "react";
+import { startTransition, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { Bike, CalendarClock, CalendarDays, Clock3, CreditCard, MapPin, Phone, ShoppingBag, Smartphone, Store, Wallet } from "lucide-react";
 import type { OrderMode } from "@/data/types";
@@ -13,6 +13,7 @@ import { cartCount, cartTotals, type MenuItemView } from "./cart";
 import { normalizePhone, type PayChoice } from "./api/service";
 import { pickProvider } from "./pay";
 import { getNotifier } from "./notify/notifier";
+import { rememberOptIn } from "./notify/optIn";
 import { GuestProvider, useGuest } from "./ui/context";
 import { GuestToggles, Photo, TotalsList } from "./ui/bits";
 import { ContactRestaurant } from "@/modules/ops/support/ContactRestaurant";
@@ -26,7 +27,9 @@ import { CartBar, CartSheet } from "./ui/Cart";
 import { SmartWaiter, useGuestSettings } from "./waiter/SmartWaiter";
 import { LoyaltyBadge } from "./ui/LoyaltyBadge";
 import { VoiceChatLink } from "@/modules/voice/guest/GuestSpeak"; // Voice & Conversations: mic → voice waiter
-import { formatMoney } from "@/lib/money";
+import { formatMoney, type Units } from "@/lib/money";
+import { uuid } from "@/lib/id";
+import type { PromoResult } from "@/lib/promo";
 import { zoneFee, zoneFor } from "@/modules/delivery/geo";
 import { LocateFixed } from "lucide-react";
 
@@ -68,7 +71,8 @@ function OnlineView() {
   const [payment, setPayment] = useState<PayChoice>("cash");
   const [tried, setTried] = useState(false);
   const [placing, setPlacing] = useState(false);
-  const [waOptIn, setWaOptIn] = useState(true);
+  // WhatsApp status updates are opt-in: unticked until the guest chooses (QA SUF-04)
+  const [waOptIn, setWaOptIn] = useState(false);
   const [now, setNow] = useState(() => venueMinutes(new Date(), venue.timezone));
   useEffect(() => {
     const id = setInterval(() => setNow(venueMinutes(new Date(), venue.timezone)), 60_000);
@@ -112,6 +116,12 @@ function OnlineView() {
   const repo = useRepo();
   const promoApi = useMemo(() => new PromoPublic(repo), [repo]);
   const [codes, setCodes] = useState<string[]>([]);
+  // what the guest SAW in the coupon box: the order is placed only at this saving (QA SUF-03)
+  const [promoSeen, setPromoSeen] = useState<PromoResult | null>(null);
+  const saving = (r: PromoResult | null): Units => (r ? r.discount + r.deliveryDiscount : 0);
+  // one key per checkout attempt (same payload ⇒ same key ⇒ same order on retry / double tap)
+  const attempt = useRef<{ sig: string; key: string } | null>(null);
+  const inFlight = useRef(false);
   const minOk = kind !== "delivery" || !zone || totals.subtotal >= zone.minOrder;
   const phoneOk = !!normalizePhone(profile.phone);
   const online = !!pickProvider(svc.local ? "local" : "supabase");
@@ -122,8 +132,30 @@ function OnlineView() {
   const place = async () => {
     setTried(true);
     if (!st.open || !profile.name.trim() || !phoneOk || (kind === "delivery" && (!zone || !profile.address.trim())) || !minOk || (kind === "later" && !slot)) return;
+    if (inFlight.current) return; // second tap while the first is on its way
+    inFlight.current = true;
     setPlacing(true);
     try {
+      // re-price the offers NOW: an expired / used-up / wrong code must not change the total behind the guest's back
+      if (codes.length || promoSeen?.applied.length) {
+        let fresh: PromoResult;
+        try {
+          fresh = await promoApi.checkCart(slug, menu, cart, { mode, channel: "online", deliveryFee: fee, codes, phone: profile.phone });
+        } catch {
+          toast({ title: L("مقدرناش نتأكد من العرض دلوقتي — جرّب تاني", "Couldn't confirm the offer right now — try again"), tone: "error" });
+          return;
+        }
+        if (saving(fresh) !== saving(promoSeen)) {
+          setPromoSeen(fresh);
+          const newTotal = Math.max(0, totals.total - saving(fresh));
+          toast({
+            title: L("العرض اتغيّر", "The offer changed"),
+            description: L(`الإجمالي بقى ${formatMoney(newTotal, { lang })} تقريبًا — راجع واضغط تأكيد تاني.`, `The total is now about ${formatMoney(newTotal, { lang })} — check it and confirm again.`),
+            tone: "warn",
+          });
+          return;
+        }
+      }
       saveJSON(PROFILE_KEY, profile);
       let pickupAt: string | null = null;
       if (kind === "later" && slot) {
@@ -132,7 +164,7 @@ function OnlineView() {
         const ahead = (mins - now + 1440) % 1440;
         pickupAt = new Date(Date.now() + ahead * 60_000).toISOString();
       }
-      const res = await svc.placeOrder(slug, {
+      const payload = {
         mode,
         lines: cart.map((l) => ({ itemId: l.itemId, qty: l.qty, modifierIds: l.modifierIds, notes: l.notes })),
         customer: { name: profile.name, phone: profile.phone },
@@ -140,12 +172,19 @@ function OnlineView() {
         delivery: kind === "delivery" ? { zoneId: profile.zoneId, address: profile.address, notes: profile.notes, lat: gps?.lat ?? null, lng: gps?.lng ?? null } : null,
         pickupAt,
         payment,
-      });
-      await promoApi.applyToOrder(slug, res.orderId, codes, profile.phone).catch(() => null);
+      };
+      const sig = JSON.stringify([slug, payload, codes]);
+      if (attempt.current?.sig !== sig) attempt.current = { sig, key: uuid().replace(/-/g, "") };
+      const res = await svc.placeOrder(slug, { ...payload, key: attempt.current.key });
+      attempt.current = null; // placed: the next checkout is a new attempt
+      const applied = await promoApi.applyToOrder(slug, res.orderId, codes, profile.phone).catch(() => "failed" as const);
+      if (applied === "failed" || (applied && saving(applied) !== saving(promoSeen)))
+        toast({ title: L("الخصم ماتسجلش أوتوماتيك", "The discount wasn't recorded automatically"), description: L("طلبك وصل، والمطعم هيراجع الخصم قبل التحصيل.", "Your order is in; the restaurant will check the discount before charging."), tone: "warn" });
+      rememberOptIn(res.orderId, waOptIn);
       // consent for WhatsApp order updates (recorded with the exact wording; 0007_messaging.sql)
       void svc.recordConsent(slug, { phone: profile.phone, name: profile.name, source: "online_checkout", granted: waOptIn, wording: L(WA_WORDING.ar, WA_WORDING.en) }).catch(() => undefined);
-      // WhatsApp "order received" (logged preview until the Cloud API is connected)
-      void getNotifier()
+      // WhatsApp "order received" — ONLY when the guest ticked the box (QA SUF-04); a logged preview until the Cloud API is connected
+      if (waOptIn) void getNotifier()
         .send({
           restaurantId: venue.restaurantId,
           to: profile.phone,
@@ -157,7 +196,7 @@ function OnlineView() {
             number: res.number,
             restaurant: loc(menu.restaurant.name),
             items: cart.map((l) => `${l.qty}× ${loc(menu.items.find((i) => i.id === l.itemId)?.name)}`).join("، "),
-            total: formatMoney(totals.total, { lang }),
+            total: formatMoney(Math.max(0, totals.total - saving(promoSeen)), { lang }),
             payment: payment === "online" ? L("أونلاين", "Online") : payment === "card" ? L("كارت عند الاستلام", "Card on delivery") : L("كاش عند الاستلام", "Cash on delivery"),
             link: `${window.location.origin}${import.meta.env.BASE_URL}r/${slug}/o/${res.orderId}`,
           },
@@ -170,6 +209,7 @@ function OnlineView() {
       const m = (e as Error).message;
       toast({ title: m === "item_unavailable" ? L("في صنف خلص — راجع طلبك", "An item just sold out — check your order") : L("الطلب ماوصلش، جرّب تاني", "Couldn't place the order, try again"), tone: "error" });
     } finally {
+      inFlight.current = false;
       setPlacing(false);
     }
   };
@@ -240,7 +280,7 @@ function OnlineView() {
       </div>
       <div className="grid gap-3 sm:grid-cols-2">
         <Input label={L("الاسم", "Name")} value={profile.name} onChange={(e) => set({ name: e.target.value })} autoComplete="name" error={tried && !profile.name.trim() ? L("مطلوب", "Required") : undefined} />
-        <Input label={L("الموبايل", "Mobile")} value={profile.phone} onChange={(e) => set({ phone: e.target.value })} inputMode="tel" autoComplete="tel" dir="ltr" placeholder="01xxxxxxxxx" error={tried && !phoneOk ? L("رقم موبايل مصري صحيح", "A valid Egyptian mobile") : undefined} hint={L("هنبعتلك حالة الطلب على واتساب", "We'll send order updates on WhatsApp")} />
+        <Input label={L("الموبايل", "Mobile")} value={profile.phone} onChange={(e) => set({ phone: e.target.value })} inputMode="tel" autoComplete="tel" dir="ltr" placeholder="01xxxxxxxxx" error={tried && !phoneOk ? L("رقم موبايل مصري صحيح", "A valid Egyptian mobile") : undefined} hint={L("للتواصل بخصوص الطلب ده بس", "Only to contact you about this order")} />
       </div>
       <label className="flex cursor-pointer items-center gap-2.5 text-[13.5px]">
         <input type="checkbox" className="size-5 accent-[var(--sf-primary)]" checked={waOptIn} onChange={(e) => setWaOptIn(e.target.checked)} />
@@ -273,7 +313,10 @@ function OnlineView() {
           ))}
         </div>
       </div>
-      <CouponBox mode={mode} channel="online" deliveryFee={fee} phone={profile.phone} onChange={(c) => setCodes(c)} />
+      <CouponBox mode={mode} channel="online" deliveryFee={fee} phone={profile.phone} onChange={(c, r) => {
+          setCodes(c);
+          setPromoSeen(r);
+        }} />
       {!minOk && zone ? (
         <p className="rounded-xl bg-warn-soft px-3 py-2 text-[13px] font-semibold text-warn">
           {L("أقل طلب للمنطقة دي", "Minimum order for this area is")} <Money value={zone.minOrder} compact /> — {L("زوّد", "add")} <Money value={zone.minOrder - totals.subtotal} />

@@ -3,6 +3,9 @@
  * docs/spec/menu-studio.md). Theme colours, cover slider, logo, social links, layout and the ordering mode
  * (Sufra checkout, one WhatsApp message, or browse only) all come from settings.guest.menu.
  * ?preview=1 (inside the studio's phone frame): shows the unsaved design the studio posts, counts nothing.
+ * Preview is honoured only inside a same-origin frame AND for a signed-in staff member of THIS restaurant who
+ * may edit settings (QA SUF-02) — anyone else gets the published menu or "coming soon". Ordering and WhatsApp
+ * are switched off in preview. Counters (QA SUF-06): published menus only, once per visit / item / cart.
  */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
@@ -10,6 +13,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { AtSign, Clock3, Globe, Languages, MapPin, Megaphone, MessageCircle, Moon, Phone, ShoppingBag, Sun, UtensilsCrossed } from "lucide-react";
 import { menuDesignOf, type MenuDesign } from "@/data/guestTypes";
 import { useT } from "@/i18n/i18n";
+import { useSession } from "@/auth/session";
 import { useTheme } from "@/theme/theme";
 import { cn } from "@/lib/cn";
 import { formatMoney } from "@/lib/money";
@@ -41,7 +45,15 @@ function MenuSite() {
   const theme = useTheme();
   const navigate = useNavigate();
   const [params] = useSearchParams();
-  const preview = params.get("preview") === "1";
+  const session = useSession();
+  const framed = (() => {
+    try {
+      return window.parent !== window && window.parent.location.origin === window.location.origin;
+    } catch {
+      return false; // cross-origin parent
+    }
+  })();
+  const preview = params.get("preview") === "1" && framed && session.restaurant?.id === venue.restaurantId && session.can("settings.edit");
   const [saved, setSaved] = useState<MenuDesign | null>(null);
   const [draft, setDraft] = useState<MenuDesign | null>(null);
   const [item, setItem] = useState<MenuItemView | null>(null);
@@ -97,22 +109,27 @@ function MenuSite() {
     document.title = `${loc(menu.restaurant.name)} · ${L("المنيو", "Menu")}`;
   }, [menu, loc, L]);
 
-  // counters (never in the studio preview)
-  useEffect(() => {
-    if (!preview) void svc.menuHit(slug, "visit");
-  }, [svc, slug, preview]);
-  const seen = useRef(new Set<string>());
-  const onCategory = useCallback(
-    (id: string) => {
-      if (preview || seen.current.has(id)) return;
-      seen.current.add(id);
-      void svc.menuHit(slug, "category", id);
+  // counters: published menu only, never the studio preview, each thing once per visit (refresh ≠ new visit)
+  const counting = !preview && !!saved?.published;
+  const hit = useCallback(
+    (kind: "visit" | "category" | "item" | "order_click" | "whatsapp", ref = "") => {
+      if (!counting) return;
+      const key = `sufra.m.seen.${slug}.${kind}.${ref}`;
+      try {
+        if (sessionStorage.getItem(key)) return;
+        sessionStorage.setItem(key, "1");
+      } catch {
+        /* storage blocked: still count, server throttles */
+      }
+      void svc.menuHit(slug, kind, ref);
     },
-    [svc, slug, preview],
+    [counting, svc, slug],
   );
+  useEffect(() => hit("visit"), [hit]);
+  const onCategory = useCallback((id: string) => hit("category", id), [hit]);
   const open = (i: MenuItemView) => {
     setItem(i);
-    if (!preview) void svc.menuHit(slug, "item", i.id);
+    hit("item", i.id);
   };
 
   if (!design) return <MenuSkeleton />;
@@ -126,6 +143,8 @@ function MenuSite() {
   const canAdd = design.ordering !== "view";
   const totals = cartTotals(menu, cart, { mode: "takeaway", tax: venue.tax });
   const wa = waNumber(design.whatsapp);
+  // one count per distinct cart (pressing again with the same cart is not a new order intent)
+  const cartKey = cart.map((l) => `${l.itemId}x${l.qty}`).sort().join(",").slice(0, 80);
   const menuLink = `${window.location.origin}${import.meta.env.BASE_URL.replace(/\/$/, "")}/r/${slug}/m`;
 
   const sendWhatsApp = () => {
@@ -146,11 +165,13 @@ function MenuSite() {
         };
       }),
     });
-    if (!preview) void svc.menuHit(slug, "whatsapp");
+    if (preview) return; // studio preview: nothing leaves the page
+    hit("whatsapp", cartKey);
     window.open(`https://wa.me/${wa}?text=${encodeURIComponent(text)}`, "_blank", "noopener");
   };
   const toCheckout = () => {
-    if (!preview) void svc.menuHit(slug, "order_click");
+    if (preview) return;
+    hit("order_click", cartKey);
     navigate(`/r/${slug}?cart=1`);
   };
 
@@ -183,16 +204,16 @@ function MenuSite() {
             mode="takeaway"
             action={
               design.ordering === "whatsapp" ? (
-                <Button size="lg" block icon={<MessageCircle />} onClick={sendWhatsApp} disabled={!wa || !cart.length}>
+                <Button size="lg" block icon={<MessageCircle />} onClick={sendWhatsApp} disabled={preview || !wa || !cart.length}>
                   {wa ? L("ابعت الطلب على واتساب", "Send order on WhatsApp") : L("رقم واتساب المطعم مش متسجل", "Restaurant WhatsApp not set")}
                 </Button>
               ) : (
-                <Button size="lg" block icon={<ShoppingBag />} onClick={toCheckout} disabled={!cart.length}>
+                <Button size="lg" block icon={<ShoppingBag />} onClick={toCheckout} disabled={preview || !cart.length}>
                   {L("كمّل الطلب", "Continue to checkout")}
                 </Button>
               )
             }
-            footerNote={design.ordering === "whatsapp" ? L("هيفتح واتساب برسالة فيها طلبك، والمطعم بيأكد معاك.", "WhatsApp opens with your order; the restaurant confirms with you.") : undefined}
+            footerNote={preview ? L("دي معاينة — الطلب مقفول هنا.", "Preview — ordering is off here.") : design.ordering === "whatsapp" ? L("هيفتح واتساب برسالة فيها طلبك، والمطعم بيأكد معاك.", "WhatsApp opens with your order; the restaurant confirms with you.") : undefined}
           />
         </>
       ) : null}

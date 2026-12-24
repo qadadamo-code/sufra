@@ -59,7 +59,14 @@ export interface MoneyFormat {
 let defaultCurrency: Currency = "EGP";
 /** The signed-in restaurant's currency (set by the session) — used when a format doesn't name one (KSA tenants: SAR). */
 export const setDefaultCurrency = (c: Currency) => void (defaultCurrency = c);
-export const getDefaultCurrency = () => defaultCurrency;
+/**
+ * Public (guest) pages price everything in the VENUE's currency, never the signed-in staff restaurant's
+ * (a staff tab on the same browser must not turn a Cairo menu into SAR — QA SUF-01). Set by GuestProvider;
+ * wins over the session default, loses only to an explicit `currency` on the format.
+ */
+let venueCurrency: Currency | null = null;
+export const setVenueCurrency = (c: Currency | null) => void (venueCurrency = c);
+export const getDefaultCurrency = () => venueCurrency ?? defaultCurrency;
 
 let hidden = false;
 /** Prices are masked for a signed-in user whose type has no "see prices" permission (set by the shell). */
@@ -69,7 +76,8 @@ export const MONEY_MASK = "•••";
 
 /** Parts so components can style digits (mono) and currency (text) separately. */
 export function moneyParts(u: Units, f: MoneyFormat): { sign: string; digits: string; currency: string } {
-  if (hidden) return { sign: "", digits: MONEY_MASK, currency: "" };
+  // a staff user's "hide prices" never applies to a public menu
+  if (hidden && !venueCurrency) return { sign: "", digits: MONEY_MASK, currency: "" };
   const r = f.whole ? Math.round(u / UNITS_PER_MAJOR) * UNITS_PER_MAJOR : roundMinor(u);
   const neg = r < 0;
   const abs = Math.abs(r);
@@ -78,7 +86,7 @@ export function moneyParts(u: Units, f: MoneyFormat): { sign: string; digits: st
   const grouped = whole.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ",");
   const digits = (f.compact || f.whole) && frac === 0 ? grouped : `${grouped}.${String(frac).padStart(2, "0")}`;
   const sign = neg ? "-" : f.signed && r > 0 ? "+" : "";
-  return { sign, digits, currency: f.bare ? "" : CUR[f.currency ?? defaultCurrency][f.lang] };
+  return { sign, digits, currency: f.bare ? "" : CUR[f.currency ?? venueCurrency ?? defaultCurrency][f.lang] };
 }
 
 /**

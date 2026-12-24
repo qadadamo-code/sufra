@@ -58,6 +58,8 @@ describe("tour targeting", () => {
     expect(shouldAutoStart(tour, { t: { status: "done", step: 2, at: 0 } }, "owner")).toBe(false);
     expect(shouldAutoStart(tour, { t: { status: "skipped", step: 0, at: 0 } }, "owner")).toBe(false);
     expect(shouldAutoStart(tour, {}, "waiter")).toBe(false);
+    // QA SUF-05: a tour left half-way is not pushed again on the next sign-in
+    expect(shouldAutoStart(tour, { t: { status: "in_progress", step: 1, at: 0 } }, "owner")).toBe(false);
     expect(resumeStep(tour, { t: { status: "in_progress", step: 9, at: 0 } }, 3)).toBe(2);
     expect(resumeStep(tour, { t: { status: "done", step: 2, at: 0 } }, 3)).toBe(0);
   });

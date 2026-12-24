@@ -5,6 +5,7 @@
  * Opening a screen marks its "What's new" notes as seen (the sidebar dots).
  */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { useLocation, useNavigate } from "react-router-dom";
 import { AnimatePresence, motion } from "motion/react";
 import { Compass, X } from "lucide-react";
@@ -44,8 +45,10 @@ export function TourRunner() {
       if (!t) return;
       const n = stepsFor(t, ctx).length;
       if (!n) return;
-      setI(restart ? 0 : resumeStep(t, readProgress(who), n));
+      const at = restart ? 0 : resumeStep(t, readProgress(who), n);
+      setI(at);
       setTour(t);
+      writeProgress(who, t.id, "in_progress", at); // offered: never auto-started again (QA SUF-05)
     },
     [ctx, who],
   );
@@ -116,14 +119,26 @@ export function TourRunner() {
 
   useOverlayKeys(!!tour, { onClose: () => finish("skipped"), onNext: () => go(1), onPrev: () => go(-1) }, cardRef);
 
+  // while the tour is up the app behind it is inert: not clickable, not focusable, hidden from screen readers (QA SUF-05)
+  const open = !!(tour && step);
+  useEffect(() => {
+    const root = document.getElementById("root");
+    if (!open || !root) return;
+    root.setAttribute("inert", "");
+    return () => root.removeAttribute("inert");
+  }, [open]);
+
+
   const pad = 8;
   const hole = rect ? { top: rect.top - pad, left: rect.left - pad, width: rect.width + pad * 2, height: rect.height + pad * 2 } : null;
   const place = placeCard(hole ? { ...hole, bottom: hole.top + hole.height, right: hole.left + hole.width } : null, cardSize, vp.w, vp.h);
 
-  return (
+  return createPortal(
     <AnimatePresence>
       {tour && step ? (
         <div className="fixed inset-0 z-[115]" role="dialog" aria-modal="true" aria-label={loc(tour.title)}>
+          {/* a click on the dim (anywhere but the card / spotlight) closes the tour — the screen is never stuck behind it */}
+          <button type="button" tabIndex={-1} aria-hidden className="absolute inset-0 cursor-default" onClick={() => finish("skipped")} />
           {/* the dim with a hole cut around the target */}
           <motion.div
             className="absolute rounded-2xl"
@@ -179,7 +194,8 @@ export function TourRunner() {
           </motion.div>
         </div>
       ) : null}
-    </AnimatePresence>
+    </AnimatePresence>,
+    document.body,
   );
 }
 

@@ -68,12 +68,12 @@ export default function CheckoutPage() {
       <main className="mx-auto max-w-md overflow-hidden rounded-[22px] bg-white shadow-[0_20px_60px_-20px_rgb(0_0_0/0.35)] dark:bg-[#151a21]">
         <div className="border-b border-black/5 p-5 dark:border-white/10">
           <p className="text-[13px] text-[#5b6472] dark:text-[#9aa4b2]">{L("الدفع لـ", "Paying")} · {pi.request.restaurantSlug}</p>
-          <Money value={pi.charge} className="mt-1 text-[34px] font-bold" />
+          <Money value={pi.charge} currency={pi.currency} className="mt-1 text-[34px] font-bold" />
           <p className="mt-1 text-[12.5px] text-[#5b6472] dark:text-[#9aa4b2]">
             {pi.request.splitLabel ? `${pi.request.splitLabel} · ` : ""}
             {pi.tip ? (
               <>
-                {L("شامل بقشيش", "incl. tip")} <Money value={pi.tip} />
+                {L("شامل بقشيش", "incl. tip")} <Money value={pi.tip} currency={pi.currency} />
               </>
             ) : null}
           </p>
@@ -101,7 +101,7 @@ export default function CheckoutPage() {
             <Input label={L("رقم المحفظة", "Wallet number")} defaultValue="010 0000 0000" dir="ltr" readOnly className="num" hint={L("هيوصلك طلب تأكيد على الموبايل", "You'd confirm on your phone")} />
           )}
           <Button size="lg" block onClick={() => finish("succeeded")} loading={busy === "succeeded"} disabled={!!busy} className="bg-[#14181f] text-white hover:bg-black dark:bg-white dark:text-[#14181f]">
-            {L("ادفع", "Pay")} <Money value={pi.charge} />
+            {L("ادفع", "Pay")} <Money value={pi.charge} currency={pi.currency} />
           </Button>
           <div className={cn("flex items-center justify-between text-[13px]", busy && "pointer-events-none opacity-50")}>
             <button type="button" className="font-semibold text-[#c2412d]" onClick={() => finish("failed")}>

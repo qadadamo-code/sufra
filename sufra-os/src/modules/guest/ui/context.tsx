@@ -3,6 +3,7 @@ import { UtensilsCrossed } from "lucide-react";
 import { useRepo } from "@/data/hooks";
 import type { GuestMenu } from "@/data/repo";
 import { useT } from "@/i18n/i18n";
+import { setVenueCurrency } from "@/lib/money";
 import { EmptyState, Skeleton } from "@/ui";
 import { GuestService, type Venue } from "../api/service";
 import { addLine, loadCart, pruneUnavailable, saveCart, setQty, type CartLine } from "../cart";
@@ -70,6 +71,10 @@ export function GuestProvider({ slug, tableCode, children, fallback }: { slug: s
   }, [svc, rid, load]);
 
   useEffect(() => saveCart(slug, scope, cart), [slug, scope, cart]);
+
+  // Every amount on a public page is in THIS venue's currency — not the staff session's (QA SUF-01).
+  // Set during render (before children format anything); the route's <VenueCurrency> clears it on leave.
+  if (data) setVenueCurrency(data.venue.currency);
 
   const value = useMemo<GuestCtxValue | null>(
     () =>

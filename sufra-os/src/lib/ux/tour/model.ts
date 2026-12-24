@@ -110,8 +110,9 @@ export interface TourProgress {
 /** should the tour be offered automatically? not when done or skipped */
 export function shouldAutoStart(t: Tour, progress: TourProgress, role: string): boolean {
   if (!tourAppliesTo(t, role)) return false;
-  const p = progress[t.id];
-  return !p || p.status === "in_progress";
+  // offered by itself ONCE per person and device: a tour left half-way (navigated away, signed out) is not pushed again
+  // on every sign-in (QA SUF-05) — it can be resumed from the user menu / ⌘K «جولة تعريفية»
+  return !progress[t.id];
 }
 
 export function resumeStep(t: Tour, progress: TourProgress, count: number): number {
