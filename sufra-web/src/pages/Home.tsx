@@ -20,7 +20,6 @@ import { askSufra, toolLabel } from "@/lib/ask";
 import { dayMoment, MOMENT } from "@/lib/taste";
 import { useMediaQuery, useNow, useTaste } from "@/lib/hooks";
 import { useLang } from "@/lib/i18n";
-import { allImages, imgUrl } from "@/lib/media";
 import { personalScore, type Answer } from "@/lib/recommend";
 import { navigate } from "@/lib/router";
 import { setGuestArea, useAccount, useHome, useStore } from "@/lib/store";
@@ -95,16 +94,8 @@ export default function Home() {
     return () => window.clearTimeout(id);
   }, [suggestProgress, suggestReady]);
 
-  const heroImages = useMemo(() => {
-    const dishes = allImages.filter((k) => k.startsWith("dish-"));
-    const venues = allImages.filter((k) => k.startsWith("venue-"));
-    const out: { src: string; alt: string }[] = [];
-    for (let i = 0; i < Math.max(dishes.length, venues.length) && out.length < 28; i++) {
-      if (venues[i]) out.push({ src: imgUrl(venues[i])!, alt: "" });
-      if (dishes[i]) out.push({ src: imgUrl(dishes[i])!, alt: "" });
-    }
-    return out;
-  }, []);
+  // real photos of real places only (Wikimedia Commons) — no stock pictures
+  const heroImages = useMemo(() => allRestaurants.concat(hotels).flatMap((r) => (r.photos ?? []).slice(0, 2).map((ph) => ({ src: ph.url, alt: r[lang] }))).slice(0, 28), [lang]);
 
   // everything below is for the chosen city (القاهرة / الجيزة / الإسكندرية)
   const city = useCity(areaId, source === "gps");
@@ -149,8 +140,7 @@ export default function Home() {
   const picks = useMemo(() => {
     const seen = new Set<string>();
     return [...restaurants]
-      .filter((r) => r.verified !== false)
-      .sort((a, b) => b.rating - a.rating || b.visits - a.visits)
+      .filter((r) => r.verified !== false && !!r.photos?.length)
       .filter((r) => (seen.has(r.cuisine) ? false : (seen.add(r.cuisine), true)))
       .slice(0, 10);
   }, [restaurants]);
@@ -285,7 +275,7 @@ export default function Home() {
                 {answer.picks.map((p, i) => (
                   <li key={p.r.id}>
                     <a href={`#/r/${p.r.slug}`} className="flex h-full gap-3 rounded-2xl border bg-card p-3 transition-shadow hover:shadow-sf">
-                      <Photo k={p.r.cover} label={p.r[lang]} className="size-20 shrink-0 rounded-xl" />
+                      <Photo k={p.r.cover} src={p.r.photos?.[0]?.url} label={p.r[lang]} className="size-20 shrink-0 rounded-xl" />
                       <div className="min-w-0">
                         <p className="num text-xs text-brass">0{i + 1}</p>
                         <p className="truncate font-display text-lg font-semibold">{p.r[lang]}</p>
@@ -349,23 +339,13 @@ export default function Home() {
             {L("من الكشري", "From koshari")} <span className="text-brass">{L("للسوشي،", "to sushi,")}</span> {L("ومن الفطار للسهر.", "from breakfast to late.")}
           </p>
         </div>
-        <ParallaxStrip className="mt-8" distance={180}>
-          {allImages.filter((k) => k.startsWith("dish-")).slice(0, 12).map((k) => (
-            <img key={k} src={imgUrl(k)!} alt="" loading="lazy" className="h-40 w-56 rounded-2xl object-cover sm:h-56 sm:w-80" />
-          ))}
-        </ParallaxStrip>
-        <ParallaxStrip className="mt-3" distance={-180}>
-          {allImages.filter((k) => k.startsWith("venue-")).slice(0, 12).map((k) => (
-            <img key={k} src={imgUrl(k)!} alt="" loading="lazy" className="h-40 w-56 rounded-2xl object-cover sm:h-56 sm:w-80" />
-          ))}
-        </ParallaxStrip>
       </section>
 
       <Rail kicker={L(`للإقامة في ${cityInfo.ar}`, `Stay in ${cityInfo.en}`)} title={L("فنادق", "Hotels")} items={cityHotels} now={now} more="#/explore?type=hotel" empty={L("لسه مفيش فنادق هنا.", "No hotels here yet.")} />
-      <Rail kicker={L("الناس رايحة فين", "Where people go")} title={L("الأكثر زيارة", "Most visited")} items={visited} now={now} more="#/explore?sort=visits" />
+      {visited.some((r) => r.visits > 0) ? <Rail kicker={L("الناس رايحة فين", "Where people go")} title={L("الأكثر زيارة", "Most visited")} items={visited} now={now} more="#/explore?sort=visits" /> : null}
       <SponsoredBanner city={city} now={now} />
       {google.length ? <Rail kicker="Google" title={L("الأعلى تقييمًا على جوجل", "Top rated on Google")} items={google} now={now} more="#/explore?sort=google" /> : null}
-      <Rail kicker={L("رأي مستخدمين سُفرة", "Sufra diners say")} title={L("الأعلى تقييمًا على سُفرة", "Top rated on Sufra")} items={sufra} now={now} more="#/explore?sort=rating" />
+      {sufra.some((r) => r.ratingCount > 0) ? <Rail kicker={L("رأي مستخدمين سُفرة", "Sufra diners say")} title={L("الأعلى تقييمًا على سُفرة", "Top rated on Sufra")} items={sufra.filter((r) => r.ratingCount > 0)} now={now} more="#/explore?sort=rating" /> : null}
       {acc && !suggestReady ? (
         <section className="wrap gutter mt-16 sm:mt-24">
           <SectionHead kicker={L("من ذوقك ومفضلتك", "From your taste")} title={L("مقترح ليك", "Suggested for you")} />
@@ -388,6 +368,7 @@ export default function Home() {
       )}
 
       {/* offers */}
+      {offers.length ? (
       <section className="mt-16 bg-brass-soft/60 py-14 sm:mt-24 sm:py-20">
         <div className="wrap gutter">
           <Reveal>
@@ -415,6 +396,7 @@ export default function Home() {
           </div>
         </div>
       </section>
+      ) : null}
 
       {/* cuisines */}
       <section className="wrap gutter mt-16 sm:mt-24" aria-labelledby="cui-title">
@@ -461,14 +443,15 @@ export default function Home() {
         </a>
       </section>
 
-      <Rail kicker={L("لسه فاتحين", "Just opened")} title={L("جديد في سُفرة", "New on Sufra")} items={fresh} now={now} more="#/explore?new=1" />
+      {fresh.length ? <Rail kicker={L("لسه فاتحين", "Just opened")} title={L("جديد في سُفرة", "New on Sufra")} items={fresh} now={now} more="#/explore?new=1" /> : null}
       <SponsoredRail city={city} now={now} />
 
       {/* editor's picks */}
+      {picks.length >= 3 ? (
       <section className="mt-20 sm:mt-28" aria-labelledby="picks-title">
         <div className="wrap gutter">
           <Reveal>
-            <p className="sf-kicker">{L("مختارة بإيد فريقنا", "Hand-picked by our team")}</p>
+            <p className="sf-kicker">{L("بصور حقيقية من ويكيميديا", "With real photos from Wikimedia")}</p>
             <h2 id="picks-title" className="text-[30px] font-bold sm:text-[40px]">
               {L("اختيارات سُفرة", "Sufra's picks")}
             </h2>
@@ -476,7 +459,7 @@ export default function Home() {
           </Reveal>
         </div>
         <PolaroidLineCarousel
-          slides={picks.map((r) => ({ image: imgUrl(r.cover) ?? undefined, title: r[lang], caption: `${cuisineName(r.cuisine, lang)} · ${areaName(r.area, lang)} — ${r[lang === "ar" ? "descAr" : "descEn"]}` }))}
+          slides={picks.map((r) => ({ image: r.photos![0].url, title: r[lang], caption: `${cuisineName(r.cuisine, lang)} · ${areaName(r.area, lang)}` }))}
           height="min(620px, 92svh)"
           cardWidth={280}
           rtl={dir === "rtl"}
@@ -488,6 +471,7 @@ export default function Home() {
           onOpen={(i) => navigate(`/r/${picks[i].slug}`)}
         />
       </section>
+      ) : null}
 
       {/* closing CTA */}
       <section className="wrap gutter mt-16">

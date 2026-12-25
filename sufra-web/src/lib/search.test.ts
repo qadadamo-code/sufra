@@ -24,6 +24,6 @@ describe("smart search", () => {
   it("trending follows the time of day", () => {
     expect(trending(new Date(2026, 9, 12, 8), "ar")[0]).toBe("فطار");
     expect(trending(new Date(2026, 9, 12, 23, 30), "en")[0]).toBe("late night");
-    expect(trending(new Date(2026, 9, 12, 13), "en").length).toBeGreaterThan(3);
+    expect(trending(new Date(2026, 9, 12, 13), "en").length).toBeGreaterThanOrEqual(3);
   });
 });

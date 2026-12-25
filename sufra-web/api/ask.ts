@@ -51,7 +51,7 @@ const tools: Anthropic.Tool[] = [
   },
   {
     name: "get_restaurant",
-    description: "Full details for one restaurant by id: address, phone, weekly hours (and whether they are estimated), how busy it is now, popular dishes, offers.",
+    description: "Full details for one restaurant by id: address (and whether it is approximate), phone, website, menu link, weekly hours when the place published them.",
     eager_input_streaming: true,
     input_schema: { type: "object", properties: { id: { type: "string" } }, required: ["id"], additionalProperties: false },
   },
@@ -92,7 +92,7 @@ How to work:
 - Reply in the user's language and dialect: Egyptian Arabic if they wrote Arabic (Levantine if they did), otherwise English.
 - Keep the visible answer short: 1–3 sentences naming your picks and the single most useful reason for each. No markdown headings, no lists.
 - Then call show_picks once with 2–4 ids and 2–3 short reasons each, in the user's language.
-- Be honest about data quality: names and locations are real (OpenStreetMap); menus, prices, ratings and offers are samples unless the tool says otherwise; when hours_are_estimated is true, suggest calling ahead.
+- Be honest about data quality: names and locations are real (OpenStreetMap). The tools only return real facts: a null price, rating or hours means nobody knows it yet — say so and never guess; when hours_known is false, suggest calling ahead. No place has a menu on Sufra yet: point to its menu link, website or phone. suggested_moods are suggestions from the type of place, not reviews.
 - If the question isn't about eating or going out in Cairo, answer briefly and steer back.
 
 Catalogue (id | English name | Arabic name | cuisine | area | price | moods | osm✓ = verified on OpenStreetMap):

@@ -169,6 +169,8 @@ export function TiltedGridHero({
                       alt={k === 0 ? (img.alt ?? "") : ""}
                       draggable={false}
                       decoding="async"
+                      referrerPolicy="no-referrer"
+                      onError={(e) => void (e.currentTarget.style.visibility = "hidden")}
                       className="absolute top-0 max-w-none object-cover"
                       style={{ left: u(-k * share), width: u(aspectRatio), height: u(1) }}
                     />

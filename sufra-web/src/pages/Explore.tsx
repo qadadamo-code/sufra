@@ -5,7 +5,7 @@ import { SufraMap, type MapPoint } from "@/components/sufra/map/SufraMap";
 import { LocateButton } from "@/components/sufra/LocateButton";
 import { SmartSearch } from "@/components/sufra/SmartSearch";
 import { RestaurantCard } from "@/components/sufra/bits";
-import { AMENITIES, anyGoogle, areaName, areas, cityById, cityOf, cuisineName, cuisines, GROUPS, kindOf, MOODS, places, restaurants, type Amenity, type CityId, type CuisineGroup, type Mood, type PlaceKind, type Restaurant } from "@/lib/data";
+import { AMENITIES, anyGoogle, known, areaName, areas, cityById, cityOf, cuisineName, cuisines, GROUPS, kindOf, MOODS, places, restaurants, type Amenity, type CityId, type CuisineGroup, type Mood, type PlaceKind, type Restaurant } from "@/lib/data";
 import { setCity, useCity } from "@/lib/city";
 import { CitySwitcher } from "@/components/sufra/CitySwitcher";
 import { directionsUrl, fmtKm, haversineKm, travel } from "@/lib/geo";
@@ -72,7 +72,11 @@ function fromQuery(q: URLSearchParams): { f: F; sort: Sort; view: ViewMode } {
       veg: q.get("veg") === "1",
       verified: q.get("real") === "1",
     },
-    sort: ((q.get("sort") as Sort) === "google" && !anyGoogle ? "rating" : (q.get("sort") as Sort)) || "distance",
+    sort: (() => {
+      const v = q.get("sort") as Sort | null;
+      const ok = !v ? false : v === "google" ? anyGoogle : v === "rating" ? known.ratings : v === "visits" ? known.visits : v.startsWith("price") ? known.price : true;
+      return ok ? v! : "distance";
+    })(),
     view: (q.get("view") as ViewMode) || "grid",
   };
 }
@@ -267,13 +271,12 @@ export default function Explore({ route }: { route: Route }) {
 
   const sorts: { id: Sort; label: string }[] = [
     { id: "distance", label: L("الأقرب", "Closest") },
-    { id: "visits", label: L("الأكثر زيارة", "Most visited") },
+    ...(known.visits ? [{ id: "visits" as Sort, label: L("الأكثر زيارة", "Most visited") }] : []),
     { id: "foryou", label: L("الأنسب ليك", "Best for you") },
     // Google sort only when the data really carries Google ratings (the OSM data doesn't — never fake it)
     ...(anyGoogle ? [{ id: "google" as Sort, label: L("تقييم جوجل", "Google rating") }] : []),
-    { id: "rating", label: L("تقييم سُفرة", "Sufra rating") },
-    { id: "price-asc", label: L("الأرخص", "Price: low → high") },
-    { id: "price-desc", label: L("الأغلى", "Price: high → low") },
+    ...(known.ratings ? [{ id: "rating" as Sort, label: L("تقييم سُفرة", "Sufra rating") }] : []),
+    ...(known.price ? [{ id: "price-asc" as Sort, label: L("الأرخص", "Price: low → high") }, { id: "price-desc" as Sort, label: L("الأغلى", "Price: high → low") }] : []),
   ];
 
   const hotelsOnly = f.type === "hotel";
@@ -310,13 +313,13 @@ export default function Explore({ route }: { route: Route }) {
           </Chip>
         ))}
       </Group>
-      {hotelsOnly ? null : <><Group title={L("السعر", "Price")}>
+      {hotelsOnly ? null : <>{known.price ? <Group title={L("السعر", "Price")}>
         {[1, 2, 3, 4].map((p) => (
           <Chip key={p} on={f.prices.includes(p)} onClick={() => toggle("prices", p)}>
             <span className="num" dir="ltr">{"$".repeat(p)}</span>
           </Chip>
         ))}
-      </Group>
+      </Group> : null}
       <Group title={L("المواعيد", "Hours")}>
         <Chip on={f.open} onClick={() => set("open", !f.open)}>
           <span className="size-2 rounded-full bg-ok" aria-hidden />
@@ -343,13 +346,13 @@ export default function Explore({ route }: { route: Route }) {
         ))}
       </Group>
       </>}
-      <Group title={L("أقل تقييم", "Minimum rating")}>
+      {known.ratings ? <Group title={L("أقل تقييم", "Minimum rating")}>
         {SS.ratingSteps.map((v) => (
           <Chip key={v} on={f.minRating === v} onClick={() => set("minRating", v)}>
             {v ? <span className="num">★ {v}+</span> : L("أي تقييم", "Any")}
           </Chip>
         ))}
-      </Group>
+      </Group> : null}
       <Group title={source === "gps" ? L("المسافة من مكانك", "Distance from you") : L("المسافة من بيتك", "Distance from home")}>
         {SS.distanceSteps.map((v) => (
           <Chip key={v} on={f.maxKm === v} onClick={() => set("maxKm", v)}>
@@ -358,12 +361,12 @@ export default function Explore({ route }: { route: Route }) {
         ))}
       </Group>
       {hotelsOnly ? null : <Group title={L("كمان", "More")}>
-        <Chip on={f.offer} onClick={() => set("offer", !f.offer)}>{L("عليه عرض", "Has an offer")}</Chip>
-        <Chip on={f.delivery} onClick={() => set("delivery", !f.delivery)}>{L("بيوصّل", "Delivers")}</Chip>
+        {known.offers ? <Chip on={f.offer} onClick={() => set("offer", !f.offer)}>{L("عليه عرض", "Has an offer")}</Chip> : null}
+        {known.delivery ? <Chip on={f.delivery} onClick={() => set("delivery", !f.delivery)}>{L("بيوصّل", "Delivers")}</Chip> : null}
         <Chip on={f.reservations} onClick={() => set("reservations", !f.reservations)}>{L("بيقبل حجز", "Reservations")}</Chip>
-        <Chip on={f.isNew} onClick={() => set("isNew", !f.isNew)}>{L("جديد", "New")}</Chip>
+        {known.isNew ? <Chip on={f.isNew} onClick={() => set("isNew", !f.isNew)}>{L("جديد", "New")}</Chip> : null}
       </Group>}
-      {hotelsOnly ? null : <Group title={L("الأكل", "Dietary")}>
+      {hotelsOnly || !known.menus ? null : <Group title={L("الأكل", "Dietary")}>
         <Chip on={f.veg} onClick={() => set("veg", !f.veg)}>{L("فيه أكل نباتي (تقديري)", "Veggie options (estimate)")}</Chip>
       </Group>}
       <Group title={L("دقة البيانات", "Data accuracy")}>

@@ -20,7 +20,7 @@ describe("concierge tools (same engine as the site)", () => {
     for (const r of out.results) {
       expect(r.link).toMatch(/^#\/r\//);
       expect(r.area).toBe("zamalek");
-      expect(typeof r.rating_is_sample).toBe("boolean");
+      expect(r.sufra_rating).toBeNull(); // real places have no ratings yet — never a sample number
     }
   });
   it("like_restaurant finds similar places by name", () => {

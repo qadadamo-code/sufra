@@ -1,6 +1,6 @@
 import { Car, Footprints, Heart, Star, Tag } from "lucide-react";
 import { motion, useReducedMotion } from "motion/react";
-import { areaName, hasGoogle, isHotel, kindLabel, type Restaurant } from "@/lib/data";
+import { areaName, hasGoogle, hasRatings, hoursKnown, isHotel, kindLabel, priceKnown, type Restaurant } from "@/lib/data";
 import { fmtKm, haversineKm, travel } from "@/lib/geo";
 import { fmtTime, openState } from "@/lib/hours";
 import { useLang } from "@/lib/i18n";
@@ -13,6 +13,13 @@ import { HotelStars, photoCredit, PlaceLogo } from "./PlaceBits";
 
 export function OpenBadge({ r, now, className, long = false }: { r: Restaurant; now: Date; className?: string; long?: boolean }) {
   const { L, lang } = useLang();
+  if (!hoursKnown(r))
+    return (
+      <span className={cn("inline-flex items-center gap-1.5 text-[13px] text-muted-foreground", className)}>
+        <span className="size-2 rounded-full bg-muted-foreground/40" aria-hidden />
+        {L("المواعيد مش معروفة", "Hours unknown")}
+      </span>
+    );
   const st = openState(r.hours, now);
   const tone = st.open ? (st.closingSoon ? "text-warn" : "text-ok") : "text-danger";
   const label = st.open ? (st.closingSoon ? L("بيقفل قريب", "Closing soon") : L("مفتوح", "Open")) : L("مقفول", "Closed");
@@ -41,12 +48,17 @@ export function PriceLevel({ level, className }: { level: number; className?: st
 
 export function Ratings({ r, className }: { r: Restaurant; className?: string }) {
   const { L } = useLang();
+  if (!hasRatings(r) && !hasGoogle(r)) return null;
   return (
     <span className={cn("inline-flex items-center gap-2 text-[13px]", className)}>
       <span className="inline-flex items-center gap-1 font-semibold" title={L("تقييم سُفرة", "Sufra rating")}>
-        <Star className="size-3.5 fill-brass text-brass" aria-hidden />
-        <span className="num">{r.rating.toFixed(1)}</span>
-        <span className="sr-only">{L("على سُفرة", "on Sufra")}</span>
+        {hasRatings(r) ? (
+          <>
+            <Star className="size-3.5 fill-brass text-brass" aria-hidden />
+            <span className="num">{r.rating.toFixed(1)}</span>
+            <span className="sr-only">{L("على سُفرة", "on Sufra")}</span>
+          </>
+        ) : null}
       </span>
       {hasGoogle(r) ? (
         <span className="inline-flex items-center gap-1 text-muted-foreground" title={L("تقييم جوجل", "Google rating")}>
@@ -128,6 +140,13 @@ export function OfferBadge({ r, className }: { r: Restaurant; className?: string
   );
 }
 
+/** "Not confirmed yet" — the place is on OpenStreetMap but nobody has confirmed it is still open for business. */
+export function Unverified({ r, className }: { r: Restaurant; className?: string }) {
+  const { L } = useLang();
+  if (r.verified !== false) return null;
+  return <span className={cn("inline-flex items-center rounded-full border border-dashed px-2 py-0.5 text-[11px] text-muted-foreground", className)} title={L("المكان موجود على OpenStreetMap بس محدش أكّد إنه لسه شغال", "Listed on OpenStreetMap; nobody has confirmed it is still open")}>{L("لم يتم التأكد", "Not confirmed")}</span>;
+}
+
 export function RestaurantCard({ r, now, layout = "grid", className, eager }: { r: Restaurant; now: Date; layout?: "grid" | "list" | "rail"; className?: string; eager?: boolean }) {
   const { L, lang } = useLang();
   const href = `#/r/${r.slug}`;
@@ -145,12 +164,12 @@ export function RestaurantCard({ r, now, layout = "grid", className, eager }: { 
               {r.logo ? <PlaceLogo r={r} size={22} /> : null}
               <span className="truncate">{r[lang]}</span>
             </h3>
-            {hotel ? <HotelStars stars={r.stars} className="shrink-0" /> : <PriceLevel level={r.price} className="shrink-0" />}
+            {hotel ? <HotelStars stars={r.stars} className="shrink-0" /> : priceKnown(r) ? <PriceLevel level={r.price} className="shrink-0" /> : null}
           </div>
           <p className="truncate text-[13px] text-muted-foreground">
             {hotel ? kindLabel({ ...r, stars: null }, lang) : kindLabel(r, lang)} · {areaName(r.area, lang)}
           </p>
-          {hotel ? null : <OpenBadge r={r} now={now} />}
+          <div className="flex flex-wrap items-center gap-2">{hotel ? null : <OpenBadge r={r} now={now} />}<Unverified r={r} /></div>
           <div className="mt-auto flex flex-wrap items-center gap-x-3 gap-y-1">
             <Ratings r={r} />
             <Distance r={r} compact />
@@ -178,11 +197,11 @@ export function RestaurantCard({ r, now, layout = "grid", className, eager }: { 
             {r.logo ? <PlaceLogo r={r} size={26} /> : null}
             <span className="truncate">{r[lang]}</span>
           </h3>
-          {hotel ? <HotelStars stars={r.stars} className="mt-1 shrink-0" /> : <PriceLevel level={r.price} className="mt-1 shrink-0" />}
+          {hotel ? <HotelStars stars={r.stars} className="mt-1 shrink-0" /> : priceKnown(r) ? <PriceLevel level={r.price} className="mt-1 shrink-0" /> : null}
         </div>
         <p className="truncate text-[13px] text-muted-foreground">
           {hotel ? kindLabel({ ...r, stars: null }, lang) : kindLabel(r, lang)} · {areaName(r.area, lang)}
-          {hotel ? null : (
+          {hotel || !priceKnown(r) ? null : (
             <>
               {" · "}
               <span className="num">{r.avg}</span> {L("ج.م للفرد", "EGP pp")}
@@ -191,6 +210,7 @@ export function RestaurantCard({ r, now, layout = "grid", className, eager }: { 
         </p>
         <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1">
           {hotel ? <span className="text-[13px] text-muted-foreground">{r.phone ? <span className="num" dir="ltr">{r.phone}</span> : r.website ? L("ليه موقع رسمي", "Has a website") : L("فندق", "Hotel")}</span> : <OpenBadge r={r} now={now} />}
+          <Unverified r={r} />
         </div>
         <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
           <Ratings r={r} />

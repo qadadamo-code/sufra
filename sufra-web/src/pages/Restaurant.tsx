@@ -8,9 +8,10 @@ import { LocateButton } from "@/components/sufra/LocateButton";
 import { bookActionFor } from "@/lib/partners";
 import { Distance, FavButton, OpenBadge, PriceLevel, Ratings, RestaurantCard } from "@/components/sufra/bits";
 import { Photo } from "@/components/sufra/Photo";
+import { SufraMap } from "@/components/sufra/map/SufraMap";
 import { Reveal } from "@/components/sufra/Reveal";
 import { ClaimCta, GoogleMapEmbed, googleMapsUrls, HotelStars, photoCredit, PlaceLogo, SocialLinks } from "@/components/sufra/PlaceBits";
-import { amenityById, areaName, bySlug, cityName, cityOf, cuisineName, DAYS_AR, DAYS_EN, hotels, isHotel, isSample, kindLabel, moodById, restaurants, serviceRateOf, TAGS, type ItemTag, type Restaurant } from "@/lib/data";
+import { amenityById, areaName, bySlug, cityName, cityOf, cuisineName, DAYS_AR, DAYS_EN, hotels, isHotel, isSample, hasRatings, kindOf, hoursKnown, priceKnown, kindLabel, moodById, restaurants, serviceRateOf, TAGS, type ItemTag, type Restaurant } from "@/lib/data";
 import { directionsUrl, fmtKm, haversineKm, travel } from "@/lib/geo";
 import { useGoogleRating, hasGoogleKey } from "@/lib/google";
 import { busyHint, noteBusy } from "@/lib/smart-notify";
@@ -134,10 +135,10 @@ export default function RestaurantPage({ slug, route }: { slug: string; route: R
   // real Commons photos first (with their credit), then stock photos clearly labelled as illustrative
   const slides = [
     ...realPhotos.map((ph) => ({ image: ph.url, title: r[lang], caption: `${L("صورة حقيقية", "Real photo")} · ${photoCredit(ph)}` })),
-    ...r.gallery.slice(0, realPhotos.length ? 3 : 7).map((k, i) => ({ image: imgUrl(k) ?? undefined, title: r[lang], caption: `${L("صورة تعبيرية — مش من المكان", "Illustrative photo — not of this place")}${i === 0 && !realPhotos.length ? ` · ${kindLabel(r, lang)} · ${areaName(r.area, lang)}` : ""}` })),
+    ...r.gallery.slice(0, 7).map((k) => ({ image: imgUrl(k) ?? undefined, title: r[lang], caption: kindLabel(r, lang) })),
   ];
   const hour = now.getHours();
-  const busyNow = r.busy[hour];
+  const busyNow = r.busy[hour] ?? 0;
   const quiet = busyHint(r, now)?.quietAt ?? null;
   const busyLabel = busyNow > 75 ? L("زحمة جدًا", "Very busy") : busyNow > 45 ? L("زحمة متوسطة", "Moderately busy") : L("هادي", "Not busy");
   const dishVideo = videoUrl(allVideos.find((v) => v.includes(r.cuisine)) ?? allVideos[0]);
@@ -149,6 +150,7 @@ export default function RestaurantPage({ slug, route }: { slug: string; route: R
     <div className="pb-28">
       {/* gallery hero */}
       <div className="relative">
+        {slides.length ? (
         <LensZoomCarousel
           slides={slides}
           height="min(68svh, 640px)"
@@ -169,6 +171,23 @@ export default function RestaurantPage({ slug, route }: { slug: string; route: R
             </div>
           </div>
         </LensZoomCarousel>
+        ) : (
+          <div className="relative">
+            <SufraMap points={[{ id: r.id, lat: r.lat, lng: r.lng, label: r[lang], kind: kindOf(r) }]} selectedId={r.id} center={{ lat: r.lat, lng: r.lng }} zoom={16} legend={false} className="h-[min(52svh,460px)] min-h-[320px] [&_.maplibregl-ctrl-top-left]:!mt-14" ariaLabel={L(`مكان ${r.ar} على الخريطة`, `${r.en} on the map`)} />
+            <p className="pointer-events-none absolute bottom-10 start-4 rounded-full bg-card/90 px-3 py-1 text-xs text-muted-foreground shadow backdrop-blur sm:bottom-14">{L("مكانه الحقيقي على الخريطة — لسه مفيش صور حقيقية للمكان ده", "Its real location — no real photos of this place yet")}</p>
+            <div className="absolute inset-x-0 top-0 flex items-center justify-between p-4">
+              <button type="button" onClick={() => (history.length > 1 ? history.back() : navigate("/explore"))} className="grid size-10 place-items-center rounded-full bg-card/90 text-foreground shadow backdrop-blur" aria-label={L("رجوع", "Back")}>
+                <Back className="size-5" aria-hidden />
+              </button>
+              <div className="flex gap-2">
+                <button type="button" onClick={share} className="grid size-10 place-items-center rounded-full bg-card/90 text-foreground shadow backdrop-blur" aria-label={L("شارك", "Share")}>
+                  <Share2 className="size-[18px]" aria-hidden />
+                </button>
+                <FavButton r={r} />
+              </div>
+            </div>
+          </div>
+        )}
       </div>
 
       <div className="wrap gutter">
@@ -189,17 +208,18 @@ export default function RestaurantPage({ slug, route }: { slug: string; route: R
               {lang === "ar" && r.en !== r.ar ? <p className="mt-0.5 text-sm text-muted-foreground" lang="en" dir="ltr">{r.en}</p> : lang === "en" && r.ar !== r.en ? <p className="mt-0.5 text-sm text-muted-foreground" lang="ar" dir="rtl">{r.ar}</p> : null}
               <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-2">
                 <Ratings r={r} className="text-[15px]" />
-                <span className="text-sm text-muted-foreground">
-                  <span className="num">{r.ratingCount.toLocaleString("en-US")}</span> {L("تقييم", "reviews")}
-                  {isSample(r, "ratings") ? <span className="ms-1.5 rounded bg-muted px-1.5 py-0.5 text-[11px]">{L("تجريبي", "sample")}</span> : null}
-                </span>
+                {hasRatings(r) ? (
+                  <span className="text-sm text-muted-foreground">
+                    <span className="num">{r.ratingCount.toLocaleString("en-US")}</span> {L("تقييم", "reviews")}
+                  </span>
+                ) : null}
                 {g.state === "ok" && g.data ? <GoogleBadge rating={g.data.rating} count={g.data.count} url={g.data.url} /> : null}
                 {hotel ? (
                   <>
                     <HotelStars stars={r.stars} className="text-[15px]" />
                     {r.rooms ? <span className="text-sm text-muted-foreground"><span className="num">{r.rooms}</span> {L("غرفة", "rooms")}</span> : null}
                   </>
-                ) : (
+                ) : !priceKnown(r) ? null : (
                   <>
                     <PriceLevel level={r.price} />
                     <span className="text-sm text-muted-foreground">
@@ -211,10 +231,12 @@ export default function RestaurantPage({ slug, route }: { slug: string; route: R
               {hotel ? null : (
                 <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1">
                   <OpenBadge r={r} now={now} long />
-                  <span className="text-sm text-muted-foreground">
-                    {L("النهارده", "Today")}: <span className="num">{fmtRange(r.hours[today], lang)}</span>
-                    {r.hoursSource === "estimated" ? <EstimatedHours /> : <OsmHours />}
-                  </span>
+                  {hoursKnown(r) ? (
+                    <span className="text-sm text-muted-foreground">
+                      {L("النهارده", "Today")}: <span className="num">{fmtRange(r.hours[today], lang)}</span>
+                      <OsmHours />
+                    </span>
+                  ) : null}
                 </div>
               )}
             </div>
@@ -258,10 +280,22 @@ export default function RestaurantPage({ slug, route }: { slug: string; route: R
                   <span className="num text-[12px] opacity-80" dir="ltr">{book.phone}</span>
                 </a>
               ) : null}
-              <a href="#menu" onClick={(e) => { e.preventDefault(); document.getElementById("menu")?.scrollIntoView({ behavior: "smooth" }); }} className="sf-btn sf-btn-ghost flex-1 bg-card sm:flex-none">
-                <ShoppingBag className="size-[18px]" aria-hidden />
-                {r.delivery ? L("اطلب دليفري أو تيك أواي", "Order delivery / pickup") : L("اطلب تيك أواي", "Order pickup")}
-              </a>
+              {r.menu.length ? (
+                <a href="#menu" onClick={(e) => { e.preventDefault(); document.getElementById("menu")?.scrollIntoView({ behavior: "smooth" }); }} className="sf-btn sf-btn-ghost flex-1 bg-card sm:flex-none">
+                  <ShoppingBag className="size-[18px]" aria-hidden />
+                  {r.delivery ? L("اطلب دليفري أو تيك أواي", "Order delivery / pickup") : L("اطلب تيك أواي", "Order pickup")}
+                </a>
+              ) : r.menuUrl ? (
+                <a href={r.menuUrl} target="_blank" rel="noopener noreferrer" className="sf-btn sf-btn-ghost flex-1 bg-card sm:flex-none">
+                  <BookOpen className="size-[18px]" aria-hidden />
+                  {L("المنيو على موقعهم", "Their menu")}
+                </a>
+              ) : r.website ? (
+                <a href={r.website} target="_blank" rel="noopener noreferrer" className="sf-btn sf-btn-ghost flex-1 bg-card sm:flex-none">
+                  <Globe className="size-[18px]" aria-hidden />
+                  {L("موقعهم الرسمي", "Their website")}
+                </a>
+              ) : null}
               <button type="button" onClick={() => navigate(`/plan/new?r=${r.slug}`)} className="sf-btn sf-btn-ghost flex-1 bg-card sm:flex-none">
                 <Users className="size-[18px]" aria-hidden />
                 {L("خطّط مع صحابك", "Plan with friends")}
@@ -278,7 +312,7 @@ export default function RestaurantPage({ slug, route }: { slug: string; route: R
               : [
                   ["about", L("نظرة عامة", "Overview")],
                   ["menu", L("المنيو", "Menu")],
-                  ["reviews", L("التقييمات", "Reviews")],
+                  ...(r.reviews.length || hasRatings(r) ? [["reviews", L("التقييمات", "Reviews")]] : []),
                   ["location", L("المكان والمواعيد", "Location & hours")],
                 ]
             ).map(([id, label]) => (
@@ -293,10 +327,10 @@ export default function RestaurantPage({ slug, route }: { slug: string; route: R
         <section id="about" className="mt-10 grid scroll-mt-24 gap-6 lg:grid-cols-[1.3fr_1fr]">
           <div className="grid content-start gap-6">
             <Reveal>
-              <p className="font-display text-[22px] leading-relaxed sm:text-[26px]">{r[lang === "ar" ? "descAr" : "descEn"]}</p>
-              {realPhotos.length ? <PhotoCredits r={r} /> : <p className="mt-2 text-xs text-muted-foreground">{L("الصور اللي فوق تعبيرية — لسه مفيش صور حقيقية للمكان ده.", "The photos above are illustrative — no real photos of this place yet.")}</p>}
+              {r[lang === "ar" ? "descAr" : "descEn"] ? <p className="font-display text-[22px] leading-relaxed sm:text-[26px]">{r[lang === "ar" ? "descAr" : "descEn"]}</p> : null}
+              {realPhotos.length ? <PhotoCredits r={r} /> : null}
               <div className="mt-4 flex flex-wrap gap-2">
-                {hotel ? null : r.moods.map((m) => (
+                {hotel || isSample(r, "moods") ? null : r.moods.map((m) => (
                   <a key={m} href={`#/explore?mood=${m}`} className="rounded-full bg-primary-soft px-3 py-1 text-[13px] font-medium text-primary">
                     {moodById[m][lang]}
                   </a>
@@ -339,7 +373,7 @@ export default function RestaurantPage({ slug, route }: { slug: string; route: R
               </Reveal>
             ) : null}
           </div>
-          {hotel ? <ClaimCta r={r} className="self-start" /> : <Reveal>
+          {hotel || !r.busy.length ? <ClaimCta r={r} className="self-start" /> : <Reveal>
             <div className="rounded-[24px] border bg-card p-5">
               <div className="flex items-baseline justify-between gap-2">
                 <h2 className="text-xl font-bold">{L("أوقات الزحمة النهارده", "Popular times today")}</h2>
@@ -355,6 +389,7 @@ export default function RestaurantPage({ slug, route }: { slug: string; route: R
 
         {hotel ? null : <>
         {/* from the kitchen */}
+        {isSample(r, "description") ? null : (
         <section className="mt-16" aria-label={L("من المطبخ", "From the kitchen")}>
           <Reveal>
             <VoxelStoryVideoCard
@@ -371,6 +406,7 @@ export default function RestaurantPage({ slug, route }: { slug: string; route: R
             />
           </Reveal>
         </section>
+        )}
 
         {/* menu */}
         <section id="menu" className="mt-16 scroll-mt-20" aria-labelledby="menu-title">
@@ -384,20 +420,31 @@ export default function RestaurantPage({ slug, route }: { slug: string; route: R
                   <ExternalLink className="size-3.5 shrink-0 opacity-70" aria-hidden />
                 </a>
               ) : null}
-              {isSample(r, "menu") ? (
+              {!r.menu.length ? (
+                <div className="mt-2 rounded-2xl border border-dashed bg-card/60 p-5">
+                  <p className="font-semibold">{L("المنيو مش متاح على سُفرة لسه", "The menu isn't on Sufra yet")}</p>
+                  <p className="mt-1 text-sm text-muted-foreground">{L("هيظهر هنا بأسعاره الحقيقية أول ما المكان ينضم لسُفرة ويرفعه بنفسه. لحد ده:", "It will appear here with real prices once the place joins Sufra and uploads it. Until then:")}</p>
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    {r.website ? <a href={r.website} target="_blank" rel="noopener noreferrer" className="sf-btn sf-btn-ghost sf-btn-sm bg-card"><Globe className="size-4" aria-hidden />{L("موقعهم الرسمي", "Their website")}</a> : null}
+                    {r.phone ? <a href={`tel:${r.phone.replace(/\s+/g, "")}`} className="sf-btn sf-btn-ghost sf-btn-sm bg-card"><Phone className="size-4" aria-hidden /><span className="num" dir="ltr">{r.phone}</span></a> : null}
+                    <a href={gm.open} target="_blank" rel="noopener noreferrer" className="sf-btn sf-btn-ghost sf-btn-sm bg-card"><ExternalLink className="size-4" aria-hidden />{L("شوفه على خرائط جوجل", "See it on Google Maps")}</a>
+                  </div>
+                </div>
+              ) : null}
+              {r.menu.length && isSample(r, "menu") ? (
                 <p className="mb-1 inline-flex items-center gap-1.5 rounded-full bg-muted px-2.5 py-0.5 text-[12px] font-medium text-muted-foreground" title={L("المنيو والأسعار أمثلة لحد ما المطعم ينضم لسُفرة ويرفع المنيو بتاعه.", "Menu and prices are examples until this restaurant joins Sufra and uploads its own.")}>
                   {r.menuUrl ? L("المنيو اللي تحت تجريبي — الأسعار الحقيقية في الرابط", "The menu below is a sample — real prices at the link") : L("منيو تجريبي — الأسعار تقريبية", "Sample menu — indicative prices")}
                 </p>
               ) : null}
-              <p className="text-sm text-muted-foreground">{L("الأسعار قبل ضريبة القيمة المضافة 14٪ والخدمة.", "Prices exclude 14% VAT and service.")} {r.delivery ? L(`توصيل ${r.delivery.fee} ج.م · حوالي ${r.delivery.eta} دقيقة · أقل طلب ${r.delivery.min} ج.م`, `Delivery EGP ${r.delivery.fee} · ~${r.delivery.eta} min · min. order EGP ${r.delivery.min}`) : L("المطعم ده تيك أواي بس (مفيش توصيل).", "Pickup only (no delivery).")}</p>
+              {r.menu.length ? <p className="text-sm text-muted-foreground">{L("الأسعار قبل ضريبة القيمة المضافة 14٪ والخدمة.", "Prices exclude 14% VAT and service.")} {r.delivery ? L(`توصيل ${r.delivery.fee} ج.م · حوالي ${r.delivery.eta} دقيقة · أقل طلب ${r.delivery.min} ج.م`, `Delivery EGP ${r.delivery.fee} · ~${r.delivery.eta} min · min. order EGP ${r.delivery.min}`) : L("المطعم ده تيك أواي بس (مفيش توصيل).", "Pickup only (no delivery).")}</p> : null}
             </div>
-            <div className="relative w-full sm:w-72">
+            {r.menu.length ? <div className="relative w-full sm:w-72">
               <Search className="pointer-events-none absolute start-3.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
               <label htmlFor="menu-q" className="sr-only">{L("دوّر في المنيو", "Search the menu")}</label>
               <input id="menu-q" type="search" value={menuQ} onChange={(e) => setMenuQ(e.target.value)} placeholder={L("دوّر في المنيو…", "Search the menu…")} className="sf-input h-11 rounded-full ps-10" />
-            </div>
+            </div> : null}
           </div>
-          <nav className="no-scrollbar sticky top-16 z-20 -mx-4 mt-4 flex gap-2 overflow-x-auto border-b border-border/60 bg-background/90 px-4 py-3 backdrop-blur-xl md:-mx-8 md:px-8" aria-label={L("أقسام المنيو", "Menu sections")}>
+          {r.menu.length ? <nav className="no-scrollbar sticky top-16 z-20 -mx-4 mt-4 flex gap-2 overflow-x-auto border-b border-border/60 bg-background/90 px-4 py-3 backdrop-blur-xl md:-mx-8 md:px-8" aria-label={L("أقسام المنيو", "Menu sections")}>
             {sections.map((s) => (
               <button
                 key={s.idx}
@@ -410,8 +457,8 @@ export default function RestaurantPage({ slug, route }: { slug: string; route: R
                 <span className="num text-[11px] opacity-70">{s.items.length}</span>
               </button>
             ))}
-          </nav>
-          {!sections.length ? <p className="mt-6 rounded-2xl border border-dashed p-6 text-center text-muted-foreground">{L("مفيش أصناف بالاسم ده.", "No dishes match that.")}</p> : null}
+          </nav> : null}
+          {r.menu.length && !sections.length ? <p className="mt-6 rounded-2xl border border-dashed p-6 text-center text-muted-foreground">{L("مفيش أصناف بالاسم ده.", "No dishes match that.")}</p> : null}
           {sections.map((s) => (
             <section key={s.idx} ref={(el) => void (secRefs.current[s.idx] = el)} data-idx={s.idx} className="scroll-mt-36 pt-8" aria-labelledby={`sec-${s.idx}`}>
               <h3 id={`sec-${s.idx}`} className="text-2xl font-bold">{s[lang]}</h3>
@@ -462,6 +509,7 @@ export default function RestaurantPage({ slug, route }: { slug: string; route: R
         </section>
 
         {/* reviews */}
+        {r.reviews.length || hasRatings(r) ? (
         <section id="reviews" className="mt-16 scroll-mt-24" aria-labelledby="rev-title">
           <h2 id="rev-title" className="text-[30px] font-bold sm:text-[38px]">{L("التقييمات", "Reviews")}</h2>
           <div className="mt-5 grid gap-6 lg:grid-cols-[320px_1fr]">
@@ -514,6 +562,7 @@ export default function RestaurantPage({ slug, route }: { slug: string; route: R
             </div>
           </div>
         </section>
+        ) : null}
 
         </>}
 
@@ -529,7 +578,7 @@ export default function RestaurantPage({ slug, route }: { slug: string; route: R
                     <MapPin className="mt-0.5 size-4 shrink-0 text-brass" aria-hidden />
                     <span>
                       {lang === "ar" ? r.addressAr : r.addressEn}
-                      {r.addressSource === "nearest-street" ? <span className="ms-1.5 text-xs font-normal text-muted-foreground">{L("(أقرب شارع على الخريطة)", "(nearest mapped street)")}</span> : null}
+                      {r.addressSource && r.addressSource !== "osm" ? <span className="ms-1.5 text-xs font-normal text-muted-foreground">{L("(عنوان تقريبي — المكان الدقيق على الخريطة)", "(approximate address — exact spot on the map)")}</span> : null}
                     </span>
                   </p>
                   <Distance r={r} className="mt-1" />
@@ -576,8 +625,8 @@ export default function RestaurantPage({ slug, route }: { slug: string; route: R
             <div className="grid content-start gap-4">
               <div className="rounded-2xl border bg-card p-5">
                 <h3 className="text-lg font-bold">{L("مواعيد الأسبوع", "Opening hours")}</h3>
-                {hotel && r.hoursSource === "estimated" ? (
-                  <p className="mt-3 text-sm text-muted-foreground">{L("الفندق ما نشرش مواعيد على OpenStreetMap — اتصل بالاستقبال للتأكيد.", "This hotel hasn't published hours on OpenStreetMap — call reception to confirm.")}</p>
+                {!hoursKnown(r) ? (
+                  <p className="mt-3 text-sm text-muted-foreground">{hotel ? L("الفندق ما نشرش مواعيد على OpenStreetMap — اتصل بالاستقبال للتأكيد.", "This hotel hasn't published hours on OpenStreetMap — call reception to confirm.") : L("المكان ما نشرش مواعيده — اتصل قبل ما تروح.", "This place hasn't published its hours — call ahead.")}</p>
                 ) : (
                   <table className="mt-3 w-full text-sm">
                     <caption className="sr-only">{L("مواعيد الأسبوع", "Weekly hours")}</caption>
@@ -594,14 +643,12 @@ export default function RestaurantPage({ slug, route }: { slug: string; route: R
                     </tbody>
                   </table>
                 )}
-                {hotel ? null : (
+                {hotel || !hoursKnown(r) ? null : (
                   <p className="mt-3 text-xs text-muted-foreground">
                     {st.open ? L("مفتوح دلوقتي.", "Open now.") : L("مقفول دلوقتي.", "Closed now.")}
                   </p>
                 )}
-                {r.hoursSource === "estimated" && !hotel ? (
-                  <p className="mt-2 text-xs text-muted-foreground">{L("مواعيد تقريبية — المكان ما نشرش مواعيده على OpenStreetMap، فقدّرناها من نوعه. اتصل قبل ما تروح.", "Approximate hours — this place hasn't published hours on OpenStreetMap, so we estimated them from its type. Call ahead.")}</p>
-                ) : r.hoursSource === "osm" ? (
+                {hoursKnown(r) && r.hoursSource === "osm" ? (
                   <p className="mt-2 text-xs text-muted-foreground">
                     {L("المواعيد حسب OpenStreetMap", "Hours per OpenStreetMap")}
                     {r.openingHoursRaw ? <span dir="ltr" className="num mt-0.5 block text-start">{r.openingHoursRaw}</span> : null}
@@ -745,9 +792,9 @@ function SourcesNote({ r }: { r: Restaurant }) {
       {r.photos?.length ? <p>{L("الصور الحقيقية: ويكيميديا كومنز — المصوّر والرخصة مكتوبين جنب كل صورة.", "Real photos: Wikimedia Commons — author and licence next to each photo.")}</p> : null}
       <p className="mt-1">
         {hotel
-          ? L("تقييم سُفرة تجريبي. مفيش منيو أو توصيل للفنادق.", "The Sufra rating is a sample. Hotels have no menu or delivery here.")
-          : L("تجريبي (لحد ما المكان ينضم): المنيو والأسعار، تقييمات سُفرة والمراجعات، العروض، أوقات الزحمة، الوصف، رسوم التوصيل", "Sample (until the place joins): menu & prices, Sufra ratings & reviews, offers, popular times, description, delivery fee")}
-        {r.photos?.length ? "" : L("، والصور (تعبيرية).", ", and photos (illustrative).")}
+          ? L("مفيش تقييمات ولا حجز للفنادق على سُفرة لسه.", "No ratings or bookings for hotels on Sufra yet.")
+          : L("لحد ما المكان ينضم لسُفرة مش بنعرض منيو ولا أسعار ولا تقييمات ولا عروض — بنعرض بس اللي متأكدين منه.", "Until the place joins Sufra we show no menu, prices, ratings or offers — only what we know is true.")}
+        {r.photos?.length ? "" : L(" ولسه مفيش صور حقيقية ليه.", " No real photos of it yet.")}
       </p>
     </div>
   );

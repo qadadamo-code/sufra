@@ -3,7 +3,7 @@
  * It parses Arabic (Egyptian/Levantine) and English intent out of a free-text question, filters/scores the dataset
  * and explains its picks. Relative imports only: api/ask.ts bundles this file for the edge runtime.
  */
-import { areaById, areas, cuisines, hasGoogle, restaurants as ALL, amenityById, moodById, type Amenity, type Lang, type Mood, type Restaurant } from "./data";
+import { areaById, areas, cuisines, hasGoogle, hasRatings, priceKnown, restaurants as ALL, amenityById, moodById, type Amenity, type Lang, type Mood, type Restaurant } from "./data";
 import { haversineKm, travel, fmtKm, type LatLng } from "./geo";
 import { fmtTime, openState } from "./hours";
 import { canon, editDistance, fuzzyScore, hasPhrase, norm, tokens } from "./arabic";
@@ -305,8 +305,8 @@ export function scorePlaces(f: Filters, ctx: ScoreCtx, pool: Restaurant[] = ALL,
     if (st.open && st.at != null) reasons.push(L(`مفتوح لحد ${fmtTime(st.at, lang)}`, `open till ${fmtTime(st.at, lang)}`));
     else if (!st.open && st.at != null) reasons.push(L(`بيفتح ${fmtTime(st.at, lang)}`, `opens ${fmtTime(st.at, lang)}`));
     if (f.offer && r.offers[0]) reasons.push(r.offers[0][lang]);
-    if (f.price || f.maxAvg) reasons.push(L(`حوالي ${r.avg} ج.م للفرد`, `about EGP ${r.avg} per person`));
-    reasons.push(L(`تقييم ${r.rating} على سُفرة`, `rated ${r.rating} on Sufra`));
+    if ((f.price || f.maxAvg) && priceKnown(r)) reasons.push(L(`حوالي ${r.avg} ج.م للفرد`, `about EGP ${r.avg} per person`));
+    if (hasRatings(r)) reasons.push(L(`تقييم ${r.rating} على سُفرة`, `rated ${r.rating} on Sufra`));
     out.push({ r, score: s, km, reasons });
   }
   return out.sort((a, b) => b.score - a.score);

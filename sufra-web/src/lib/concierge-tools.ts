@@ -42,15 +42,14 @@ export function brief(r: Restaurant, ctx: AskContext, why?: string[]) {
     minutes_walking: t.walk,
     open_now: st.open,
     [st.open ? "closes_at" : "opens_at"]: st.at != null ? fmtTime(st.at, "en") : null,
-    hours_are_estimated: r.hoursSource === "estimated",
-    price_level: r.price,
-    avg_egp_per_person: r.avg,
-    prices_are_sample: isSample(r, "price"),
-    sufra_rating: r.rating,
-    rating_is_sample: isSample(r, "ratings"),
-    moods: r.moods,
+    hours_known: r.hours.length > 0,
+    // only real facts go to the concierge: unknown price/rating are null, never a sample number
+    price_level: isSample(r, "price") ? null : r.price,
+    avg_egp_per_person: isSample(r, "price") ? null : r.avg,
+    sufra_rating: r.ratingCount > 0 ? r.rating : null,
+    suggested_moods: r.moods,
     amenities: r.amenities,
-    offer: r.offers[0] ? { en: r.offers[0].en, ar: r.offers[0].ar, sample: isSample(r, "offers") } : null,
+    offer: r.offers[0] ? { en: r.offers[0].en, ar: r.offers[0].ar } : null,
     delivers: !!r.delivery,
     osm_verified: !!r.verified,
     ...(why?.length ? { why } : {}),
@@ -105,13 +104,11 @@ export function getRestaurant(input: Record<string, unknown>, ctx: AskContext) {
     address_en: r.addressEn,
     phone: r.phone || null,
     website: r.website ?? null,
-    description_en: r.descEn,
-    description_is_sample: isSample(r, "description"),
-    hours: Object.fromEntries(r.hours.map((x, i) => [days[i], fmtRange(x, "en")])),
-    hours_source: r.hoursSource ?? "unknown",
+    address_is_approximate: !!r.addressSource && r.addressSource !== "osm",
+    description_en: r.descEn || null,
+    hours: r.hours.length ? Object.fromEntries(r.hours.map((x, i) => [days[i], fmtRange(x, "en")])) : null,
     busy_now_pct: r.busy?.[h] ?? null,
-    busy_is_estimate: isSample(r, "busy"),
-    menu_is_sample: isSample(r, "menu"),
+    menu_url: r.menuUrl ?? null,
     popular_dishes: r.menu.flatMap((s) => s.items).filter((i) => i.tags.includes("best")).slice(0, 5).map((i) => ({ en: i.en, ar: i.ar, egp: i.price })),
     offers: r.offers.map((o) => ({ en: o.en, ar: o.ar, code: o.code })),
     area_name: areaById[r.area]?.en,
@@ -132,7 +129,7 @@ export function openNow(input: Record<string, unknown>, ctx: AskContext) {
       at: fmtTime(when.getHours() * 60 + when.getMinutes(), "en"),
       places: ids.map((id) => byId[id]).filter(Boolean).map((r) => {
         const st = openState(r.hours, when);
-        return { id: r.id, name_en: r.en, open: st.open, [st.open ? "closes_at" : "opens_at"]: st.at != null ? fmtTime(st.at, "en") : null, hours_are_estimated: r.hoursSource === "estimated" };
+        return { id: r.id, name_en: r.en, open: st.open, [st.open ? "closes_at" : "opens_at"]: st.at != null ? fmtTime(st.at, "en") : null, hours_known: r.hours.length > 0 };
       }),
     };
   }
@@ -154,6 +151,6 @@ export function validatePicks(input: unknown): { id: string; reasons: string[] }
 /** One line per place — the cached catalogue in the system prompt (stable order → stable cache prefix). */
 export function catalogue(): string {
   return restaurants
-    .map((r) => [r.id, r.en, r.ar, r.cuisine, r.area, "$".repeat(r.price), r.moods.join(","), r.verified ? "osm✓" : ""].join(" | "))
+    .map((r) => [r.id, r.en, r.ar, r.cuisine, r.area, isSample(r, "price") ? "" : "$".repeat(r.price), r.moods.join(","), r.verified ? "osm✓" : ""].join(" | "))
     .join("\n");
 }

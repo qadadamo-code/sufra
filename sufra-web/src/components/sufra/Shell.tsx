@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Bell, Compass, Home, Languages, Map as MapIcon, Monitor, Moon, ShoppingBag, Sun, User } from "lucide-react";
-import { dataAttribution } from "@/lib/data";
+import { dataAttribution, known } from "@/lib/data";
 import { OSM_ATTRIBUTION } from "@/data/osm-attribution";
 import { clearInbox, markAllRead, useInbox } from "@/lib/smart-notify";
 import { LocateButton } from "./LocateButton";
@@ -147,7 +147,7 @@ export function Footer() {
           <p className="mt-3 max-w-xs text-sm text-muted-foreground">{L("سُفرة بتجمعلك مطاعم وكافيهات القاهرة: اكتشف، احجز ترابيزة، واطلب أكلك — من غير لف.", "Sufra brings Cairo's restaurants and cafés together: discover, book a table and order — no runaround.")}</p>
           <p className="mt-3 text-xs text-muted-foreground">
             {dataAttribution.real
-              ? L("أسماء المطاعم ومواقعها حقيقية من OpenStreetMap؛ المنيو والأسعار والتقييمات والعروض تجريبية لحد ما المطاعم تنضم.", "Restaurant names and locations are real (OpenStreetMap); menus, prices, ratings and offers are samples until each place joins.")
+              ? L("أسماء المطاعم ومواقعها حقيقية من OpenStreetMap. المنيو والأسعار والتقييمات والعروض بتظهر بس لما المطعم ينضم ويرفعها بنفسه.", "Restaurant names and locations are real (OpenStreetMap). Menus, prices, ratings and offers appear only once a place joins and adds them itself.")
               : L("نسخة تجريبية — كل المطاعم والبيانات خيالية.", "Demo build — all restaurants and data are fictional.")}
           </p>
           <p className="mt-2 text-xs text-muted-foreground">
@@ -162,7 +162,7 @@ export function Footer() {
           <p className="font-semibold">{L("اكتشف", "Discover")}</p>
           <a className="text-muted-foreground hover:text-foreground" href="#/explore">{L("كل المطاعم", "All restaurants")}</a>
           <a className="text-muted-foreground hover:text-foreground" href="#/explore?open=1">{L("مفتوح دلوقتي", "Open now")}</a>
-          <a className="text-muted-foreground hover:text-foreground" href="#/explore?offer=1">{L("عروض وخصومات", "Offers")}</a>
+          {known.offers ? <a className="text-muted-foreground hover:text-foreground" href="#/explore?offer=1">{L("عروض وخصومات", "Offers")}</a> : null}
           <a className="text-muted-foreground hover:text-foreground" href="#/explore?view=map">{L("الخريطة", "Map")}</a>
         </div>
         <div className="grid content-start gap-2 text-sm">

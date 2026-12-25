@@ -74,6 +74,54 @@ const data = JSON.parse(latin(JSON.stringify(raw))) as {
   attribution?: { text?: string; url?: string; license?: string; fetchedAt?: string };
 };
 
+/**
+ * Only real facts reach the screen. For a real (OpenStreetMap) place every part the generator only illustrated —
+ * stock cover photo, sample menu, ratings, reviews, offers, busy hours, description, amenities, delivery terms —
+ * is dropped here, and estimated opening hours are dropped too. Unverified places go last.
+ * (Demo records without a `sample` map are left as they are.)
+ */
+export function onlyReal(r: Restaurant): Restaurant {
+  const s = r.sample;
+  if (!s) return r;
+  return {
+    ...r,
+    cover: s.photos ? "" : r.cover,
+    gallery: s.photos ? [] : r.gallery,
+    menu: s.menu ? [] : r.menu,
+    offers: s.offers ? [] : r.offers,
+    reviews: s.reviews ? [] : r.reviews,
+    rating: s.ratings ? 0 : r.rating,
+    ratingCount: s.ratings ? 0 : r.ratingCount,
+    busy: s.busy ? [] : r.busy,
+    descAr: s.description ? "" : r.descAr,
+    descEn: s.description ? "" : r.descEn,
+    amenities: s.amenities ? [] : r.amenities,
+    delivery: s.delivery ? null : r.delivery,
+    hours: r.hoursSource === "estimated" ? [] : r.hours,
+    visits: 0,
+    isNew: false,
+  };
+}
+data.restaurants = data.restaurants.map(onlyReal).sort((a, b) => Number(b.verified !== false) - Number(a.verified !== false));
+/** Are these opening hours known (from the place's own OpenStreetMap record)? */
+export const hoursKnown = (r: Restaurant) => r.hours.length > 0;
+/** Is the price level real (not illustrative)? */
+export const priceKnown = (r: Restaurant) => !isSample(r, "price");
+/** Is the street address an estimate from the nearest street / area rather than the place's own record? */
+export const addressApprox = (r: Restaurant) => !!r.addressSource && r.addressSource !== "osm";
+/** Has anyone actually rated it (real ratings only — samples are zeroed above)? */
+export const hasRatings = (r: Restaurant) => r.ratingCount > 0;
+/** Which facts exist anywhere in the data — filters and sorts for facts nobody has are hidden, never faked. */
+export const known = {
+  ratings: data.restaurants.some(hasRatings),
+  offers: data.restaurants.some((r) => r.offers.length > 0),
+  delivery: data.restaurants.some((r) => !!r.delivery),
+  visits: data.restaurants.some((r) => r.visits > 0),
+  isNew: data.restaurants.some((r) => r.isNew),
+  price: data.restaurants.some(priceKnown),
+  menus: data.restaurants.some((r) => r.menu.length > 0),
+};
+
 /** "© OpenStreetMap contributors" line for the footer/About (from the dataset when it carries one). */
 export const dataAttribution = {
   text: data.attribution?.text ?? "Restaurant data © OpenStreetMap contributors (ODbL)",

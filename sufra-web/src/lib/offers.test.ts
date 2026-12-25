@@ -1,9 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { applyCode } from "./offers";
-import { restaurants } from "./data";
+import { restaurants, type Offer, type Restaurant } from "./data";
 import { validEgMobile } from "./phone";
 
-const withKind = (k: string) => restaurants.find((r) => r.offers.some((o) => o.kind === k))!;
+// Real places carry no offers (samples are stripped), so the rules are tested on a synthetic place.
+const OFFERS: Offer[] = [
+  { id: "t-fd", kind: "free-delivery", value: 0, ar: "توصيل ببلاش", en: "Free delivery", code: "FREEDEL", days: [0, 1, 2, 3, 4, 5, 6], endsInDays: 30 },
+  { id: "t-pc", kind: "percent", value: 15, ar: "خصم 15٪", en: "15% off", code: "SAVE15", days: [0, 1, 2, 3, 4, 5, 6], endsInDays: 30 },
+];
+const withKind = (k: string): Restaurant => ({ ...restaurants[0], delivery: { fee: 20, eta: 30, min: 100 }, offers: OFFERS.filter((o) => o.kind === k) });
 
 describe("applyCode", () => {
   it("rejects unknown codes", () => {
