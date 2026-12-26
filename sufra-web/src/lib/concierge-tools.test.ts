@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { catalogue, getRestaurant, openNow, searchRestaurants, toFilters, validatePicks, type AskContext } from "./concierge-tools";
-import { areaById, restaurants } from "./data";
+import { areaById, hoursKnown, restaurants } from "./data";
 
 const ctx: AskContext = { origin: { lat: areaById.zamalek.lat, lng: areaById.zamalek.lng }, now: new Date(2026, 9, 12, 20, 0), lang: "ar", favourites: [], recent: [] };
 
@@ -29,7 +29,7 @@ describe("concierge tools (same engine as the site)", () => {
     expect(out.results.every((r) => !r.name_en.toLowerCase().includes("abou tarek"))).toBe(true);
   });
   it("get_restaurant and open_now", () => {
-    const r = restaurants[0];
+    const r = restaurants.find(hoursKnown)!; // a place whose opening hours are published
     const d = getRestaurant({ id: r.id }, ctx) as Record<string, unknown>;
     expect(d.name_en).toBe(r.en);
     expect(Object.keys(d.hours as object)).toHaveLength(7);

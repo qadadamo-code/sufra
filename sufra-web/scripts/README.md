@@ -94,6 +94,33 @@ OpenStreetMap data is © OpenStreetMap contributors and licensed under the
 4. Keep the OSM API usage policy: identify the client (User-Agent), stay ≤ 1 request/s, use the cache
    instead of re-downloading, and never bulk-scrape — refresh at most occasionally.
 
+## 1b. Egypt-wide places (OSM extract + Overture Maps)
+
+Adds restaurants, cafés, cafeterias (كافتيريا) and ahwas (قهوة بلدي) in all 27 governorates on top of the
+Cairo/Giza/Alex base. No Overpass (rate-limited); everything comes from bulk, freely licensed files:
+
+```sh
+pip install osmium duckdb shapely
+# 1. OSM Egypt extract (ODbL): https://download.openstreetmap.fr/extracts/africa/egypt-latest.osm.pbf
+# 2. Overture Maps places (CDLA-Permissive-2.0 / Apache-2.0 / CC0 by upstream), read over HTTPS by DuckDB
+python3 scripts/extract-egypt.py --pbf egypt-latest.osm.pbf --overture 2026-12-16.0 --min-confidence 0.5 --out egypt-raw.json
+node scripts/build-real-data.mjs                      # Cairo/Giza/Alex base (as above)
+node scripts/build-egypt.mjs --raw=egypt-raw.json     # adds the rest, writes data/restaurants.json
+```
+
+- `extract-egypt.py` assigns each point its governorate from OSM `admin_level=4` boundaries and keeps food
+  places (OSM `amenity=restaurant|cafe|fast_food|…`, Overture restaurant/café/coffee shop/cafeteria/hookah…)
+  plus settlements (for area names).
+- `build-egypt.mjs` classifies (ahwa / cafeteria / café / restaurant), drops closed, non-food, chain and
+  page-like names, de-duplicates within 200 m, caps per area and per chain, and picks the best-attested
+  places up to `--restaurants=2500 --cafes=1200 --cafeterias=600 --ahwas=600`. Real fields only: name,
+  location, phone/website/socials when listed, the place's own address. No menus, prices, ratings, hours
+  or photos are invented; Overture places are «لم يتم التأكد» unless confidence ≥ 0.9 with a phone.
+- The JSON is compact: fields equal to `defaults` are dropped and `source` is a short code (`n123` = OSM
+  node, `ov:meta` = Overture + upstream). `src/lib/data.ts` (`hydrate`) restores them on load.
+- Credit: each Overture place page names Overture Maps + its upstream dataset and licence; the footer and
+  About page credit both sources.
+
 ## 2. Fictional fallback
 
 ```sh

@@ -32,11 +32,12 @@ describe("distance & time", () => {
 });
 
 describe("location helpers", () => {
-  it("nearest area and Cairo bounds", () => {
+  it("nearest area and Egypt bounds", () => {
     expect(nearestArea({ lat: 30.061, lng: 31.221 }).id).toBe("zamalek");
     expect(inCairo({ lat: 30.06, lng: 31.22 })).toBe(true);
     expect(inCairo({ lat: 31.2, lng: 29.9 })).toBe(true); // Alexandria is covered now
-    expect(inCairo({ lat: 24.09, lng: 32.9 })).toBe(false); // Aswan
+    expect(inCairo({ lat: 24.09, lng: 32.9 })).toBe(true); // Aswan — every governorate is covered now
+    expect(inCairo({ lat: 21.49, lng: 39.19 })).toBe(false); // Jeddah
   });
   it("Photon properties → short readable label", () => {
     expect(photonLabel({ name: "Cairo Tower", district: "Zamalek", city: "Cairo" })).toBe("Cairo Tower، Zamalek");

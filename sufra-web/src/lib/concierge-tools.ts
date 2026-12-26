@@ -3,7 +3,7 @@
  * the website (recommend.ts) on the bundled data, so Claude's picks match what the user sees.
  * Pure + relative imports only: bundled into the Vercel edge function and unit-tested with vitest.
  */
-import { AMENITIES, areaById, areas, byId, cuisines, isSample, MOODS, restaurants, type Amenity, type Lang, type Mood, type Restaurant } from "./data";
+import { addressApprox, AMENITIES, areaById, areas, byId, cuisines, isSample, MOODS, restaurants, type Amenity, type Lang, type Mood, type Restaurant } from "./data";
 import { haversineKm, travel, type LatLng } from "./geo";
 import { fmtRange, fmtTime, openState } from "./hours";
 import { diversify, findByName, scoreRelaxed, type Filters, type Pick } from "./recommend";
@@ -104,7 +104,7 @@ export function getRestaurant(input: Record<string, unknown>, ctx: AskContext) {
     address_en: r.addressEn,
     phone: r.phone || null,
     website: r.website ?? null,
-    address_is_approximate: !!r.addressSource && r.addressSource !== "osm",
+    address_is_approximate: addressApprox(r),
     description_en: r.descEn || null,
     hours: r.hours.length ? Object.fromEntries(r.hours.map((x, i) => [days[i], fmtRange(x, "en")])) : null,
     busy_now_pct: r.busy?.[h] ?? null,

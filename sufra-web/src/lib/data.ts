@@ -6,8 +6,9 @@ export type Amenity =
   | "wifi" | "outlets" | "quiet" | "parking" | "outdoor" | "kids" | "wheelchair" | "shisha" | "live-music"
   | "prayer" | "sports-screens" | "pet-friendly" | "valet" | "nile-view" | "rooftop" | "reservations";
 export type CuisineGroup = "eastern" | "western" | "asian" | "sweets" | "drinks" | "stay";
-export type CityId = "cairo" | "giza" | "alex";
-export type PlaceKind = "restaurant" | "cafe" | "hotel";
+/** "cairo" | "giza" | "alex" | … — one per Egyptian governorate that has places (see data/restaurants.json `cities`). */
+export type CityId = string;
+export type PlaceKind = "restaurant" | "cafe" | "cafeteria" | "ahwa" | "hotel";
 export type ItemTag = "veg" | "spicy" | "new" | "best" | "share";
 export type OfferKind = "percent" | "happy-hour" | "free-delivery" | "first-visit" | "plus" | "bogo" | "group";
 
@@ -35,7 +36,7 @@ export interface Restaurant {
   /** optional per-restaurant service charge (defaults below) */
   serviceRate?: number;
   /* ── real-data (OpenStreetMap) fields; all optional so the demo data still type-checks ── */
-  source?: { kind: string; type?: string; id?: number | string; url?: string } | null;
+  source?: { kind: string; type?: string; id?: number | string; url?: string; dataset?: string | null; license?: string | null } | null;
   verified?: boolean;
   hoursSource?: "osm" | "estimated";
   openingHoursRaw?: string | null;
@@ -71,8 +72,43 @@ export const hasGoogle = (r: Restaurant): r is Restaurant & { google: number; go
 const latin = (s: string) => s.replace(/[٠-٩]/g, (d) => String("٠١٢٣٤٥٦٧٨٩".indexOf(d)));
 const data = JSON.parse(latin(JSON.stringify(raw))) as {
   areas: Area[]; cuisines: Record<string, Cuisine>; restaurants: Restaurant[];
-  attribution?: { text?: string; url?: string; license?: string; fetchedAt?: string };
+  attribution?: { text?: string; url?: string; license?: string; fetchedAt?: string; egypt?: { overture?: string; overtureLicense?: string } };
+  defaults?: Record<string, unknown>; moodsByCuisine?: Record<string, Mood[]>;
 };
+
+/** Licence of each Overture Maps upstream source (shown with the place's data credit). */
+const OVERTURE_LICENSE: Record<string, string> = { meta: "CDLA-Permissive-2.0", Microsoft: "CDLA-Permissive-2.0", Foursquare: "Apache-2.0", AllThePlaces: "CC0-1.0", PinMeTo: "CDLA-Permissive-2.0", Uberall: "CDLA-Permissive-2.0" };
+/**
+ * The dataset is stored compactly (scripts/build-egypt.mjs): fields equal to `defaults` are left out, `city`
+ * comes from the area, suggested `moods` from the cuisine, and `source` is a short code ("n123" = OSM node 123,
+ * "ov:meta" = Overture Maps, upstream Meta). Restore the full record shape here.
+ */
+function hydrate(r: Restaurant, defaults: Record<string, unknown>, moodsBy: Record<string, Mood[]>, areaCity: Record<string, string | undefined>): Restaurant {
+  const x = { ...r } as Record<string, unknown>;
+  for (const [k, v] of Object.entries(defaults)) if (!(k in x)) x[k] = Array.isArray(v) ? [] : v && typeof v === "object" ? { ...v } : v;
+  const out = x as unknown as Restaurant;
+  out.city ??= areaCity[out.area] ?? "cairo";
+  if (!("moods" in r)) {
+    const key = out.kind === "ahwa" ? "shisha" : out.kind === "cafeteria" ? "cafe" : moodsBy[out.cuisine] ? out.cuisine : out.kind === "cafe" ? "cafe" : "egyptian";
+    out.moods = [...(moodsBy[key] ?? [])];
+  }
+  const src = (r as { source?: unknown }).source;
+  if (typeof src === "string") {
+    const m = /^([nwr])(\d+)$/.exec(src);
+    if (m) {
+      const type = m[1] === "n" ? "node" : m[1] === "w" ? "way" : "relation";
+      out.source = { kind: "osm", type, id: Number(m[2]), url: `https://www.openstreetmap.org/${type}/${m[2]}` };
+    } else if (src.startsWith("ov:")) {
+      const dataset = src.slice(3) || null;
+      out.source = { kind: "overture", dataset, license: (dataset && OVERTURE_LICENSE[dataset]) || "CDLA-Permissive-2.0" };
+    }
+  }
+  return out;
+}
+if (data.defaults) {
+  const areaCity = Object.fromEntries(data.areas.map((a) => [a.id, a.city]));
+  data.restaurants = data.restaurants.map((r) => hydrate(r, data.defaults!, data.moodsByCuisine ?? {}, areaCity));
+}
 
 /**
  * Only real facts reach the screen. For a real (OpenStreetMap) place every part the generator only illustrated —
@@ -108,7 +144,7 @@ export const hoursKnown = (r: Restaurant) => r.hours.length > 0;
 /** Is the price level real (not illustrative)? */
 export const priceKnown = (r: Restaurant) => !isSample(r, "price");
 /** Is the street address an estimate from the nearest street / area rather than the place's own record? */
-export const addressApprox = (r: Restaurant) => !!r.addressSource && r.addressSource !== "osm";
+export const addressApprox = (r: Restaurant) => r.addressSource === "nearest-street" || r.addressSource === "area";
 /** Has anyone actually rated it (real ratings only — samples are zeroed above)? */
 export const hasRatings = (r: Restaurant) => r.ratingCount > 0;
 /** Which facts exist anywhere in the data — filters and sorts for facts nobody has are hidden, never faked. */
@@ -163,7 +199,7 @@ export const cityName = (id: CityId, lang: Lang) => cityById[id]?.[lang] ?? id;
 /** Service charge is configurable per restaurant; counter-service places (cafés, bakeries, ahwas) charge 10 %. */
 export function serviceRateOf(r: Restaurant): number {
   if (typeof r.serviceRate === "number") return r.serviceRate;
-  return ["cafe", "bakery", "shisha", "dessert"].includes(r.cuisine) ? 0.1 : 0.12;
+  return ["cafe", "bakery", "shisha", "dessert", "ahwa", "cafeteria"].includes(r.cuisine) ? 0.1 : 0.12;
 }
 
 export const GROUPS: { id: CuisineGroup; ar: string; en: string }[] = [
@@ -227,7 +263,18 @@ export function kindLabel(r: Restaurant, lang: Lang): string {
     const t = r.stayType === "hostel" ? (lang === "ar" ? "هوستل" : "Hostel") : r.stayType === "guest_house" ? (lang === "ar" ? "بيت ضيافة" : "Guest house") : lang === "ar" ? "فندق" : "Hotel";
     return r.stars ? `${t} ${"★".repeat(Math.round(r.stars))}` : t;
   }
+  if (k === "ahwa" && !cuisines[r.cuisine]) return lang === "ar" ? "قهوة بلدي" : "Ahwa";
+  if (k === "cafeteria" && !cuisines[r.cuisine]) return lang === "ar" ? "كافتيريا" : "Cafeteria";
   return cuisineName(r.cuisine, lang);
 }
+/** Plural label for a kind of place ("مطاعم", "كافتيريات"…). */
+export const KINDS: { id: PlaceKind; ar: string; en: string }[] = [
+  { id: "restaurant", ar: "مطاعم", en: "Restaurants" },
+  { id: "cafe", ar: "كافيهات", en: "Cafés" },
+  { id: "cafeteria", ar: "كافتيريات", en: "Cafeterias" },
+  { id: "ahwa", ar: "قهاوي", en: "Ahwas" },
+  { id: "hotel", ar: "فنادق", en: "Hotels" },
+];
+export const kindById = Object.fromEntries(KINDS.map((k) => [k.id, k])) as Record<PlaceKind, (typeof KINDS)[number]>;
 export const areaName = (id: string, lang: Lang) => areaById[id]?.[lang] ?? id;
 export const name = (x: { ar: string; en: string }, lang: Lang) => x[lang];

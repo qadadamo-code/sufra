@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
-import { BedDouble, Bookmark, BookmarkCheck, Car, Coffee, Footprints, LayoutGrid, List, Map as MapIcon, Navigation, SlidersHorizontal, Sparkles, UtensilsCrossed, X } from "lucide-react";
+import { BedDouble, Bookmark, BookmarkCheck, Car, Coffee, CupSoda, Footprints, LayoutGrid, List, Map as MapIcon, Navigation, Sandwich, SlidersHorizontal, Sparkles, UtensilsCrossed, X } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { SufraMap, type MapPoint } from "@/components/sufra/map/SufraMap";
 import { LocateButton } from "@/components/sufra/LocateButton";
 import { SmartSearch } from "@/components/sufra/SmartSearch";
 import { RestaurantCard } from "@/components/sufra/bits";
-import { AMENITIES, anyGoogle, known, areaName, areas, cityById, cityOf, cuisineName, cuisines, GROUPS, kindOf, MOODS, places, restaurants, type Amenity, type CityId, type CuisineGroup, type Mood, type PlaceKind, type Restaurant } from "@/lib/data";
+import { AMENITIES, anyGoogle, known, areaName, areas, KINDS, kindById, cityById, cityOf, cuisineName, cuisines, GROUPS, kindOf, MOODS, places, restaurants, type Amenity, type CityId, type CuisineGroup, type Mood, type PlaceKind, type Restaurant } from "@/lib/data";
 import { setCity, useCity } from "@/lib/city";
 import { CitySwitcher } from "@/components/sufra/CitySwitcher";
 import { directionsUrl, fmtKm, haversineKm, travel } from "@/lib/geo";
@@ -54,7 +54,7 @@ function fromQuery(q: URLSearchParams): { f: F; sort: Sort; view: ViewMode } {
     f: {
       ...EMPTY,
       q: q.get("q") ?? "",
-      type: (["restaurant", "cafe", "hotel"].includes(q.get("type") ?? "") ? q.get("type") : "") as PlaceKind | "",
+      type: (KINDS.some((k) => k.id === q.get("type")) ? q.get("type") : "") as PlaceKind | "",
       group: (q.get("group") as CuisineGroup) ?? "",
       cuisine: q.get("cuisine") ?? "",
       areas: list("area"),
@@ -80,6 +80,9 @@ function fromQuery(q: URLSearchParams): { f: F; sort: Sort; view: ViewMode } {
     view: (q.get("view") as ViewMode) || "grid",
   };
 }
+const AREA_CHIPS = 14;
+const placesPerArea = places.reduce<Record<string, number>>((m, r) => ((m[r.area] = (m[r.area] ?? 0) + 1), m), {});
+
 function toQuery(f: F, sort: Sort, view: ViewMode, city: CityId) {
   const q = new URLSearchParams();
   q.set("city", city);
@@ -134,6 +137,7 @@ export default function Explore({ route }: { route: Route }) {
   const reduced = useReducedMotion();
   const init = useMemo(() => fromQuery(route.query), [route.query]);
   const [f, setF] = useState<F>(init.f);
+  const [allAreas, setAllAreas] = useState(false);
   const [sort, setSort] = useState<Sort>(init.sort);
   const [view, setView] = useState<ViewMode>(init.view);
   const [sheet, setSheet] = useState(false);
@@ -280,7 +284,11 @@ export default function Explore({ route }: { route: Route }) {
   ];
 
   const hotelsOnly = f.type === "hotel";
-  const cityAreas = areas.filter((a) => (a.city ?? "cairo") === city);
+  // busiest areas first; the long tail behind "كل المناطق" (a governorate can have 50+ areas)
+  const cityAreas = areas
+    .filter((a) => (a.city ?? "cairo") === city && (placesPerArea[a.id] ?? 0) > 0)
+    .sort((a, b) => (placesPerArea[b.id] ?? 0) - (placesPerArea[a.id] ?? 0));
+  const shownAreas = allAreas || cityAreas.length <= AREA_CHIPS ? cityAreas : cityAreas.filter((a, i) => i < AREA_CHIPS || f.areas.includes(a.id));
   const filters = (
     <div>
       {hotelsOnly ? null : <Group title={L("المطبخ", "Cuisine")}>
@@ -307,11 +315,16 @@ export default function Explore({ route }: { route: Route }) {
         </label>
       </Group>}
       <Group title={L("المنطقة", "Area")}>
-        {cityAreas.map((a) => (
+        {shownAreas.map((a) => (
           <Chip key={a.id} on={f.areas.includes(a.id)} onClick={() => toggle("areas", a.id)}>
             {a[lang]}
           </Chip>
         ))}
+        {cityAreas.length > AREA_CHIPS ? (
+          <button type="button" className="text-[13px] font-semibold text-primary hover:underline" aria-expanded={allAreas} onClick={() => setAllAreas((v) => !v)}>
+            {allAreas ? L("أقل", "Fewer") : L(`كل المناطق (${cityAreas.length})`, `All areas (${cityAreas.length})`)}
+          </button>
+        ) : null}
       </Group>
       {hotelsOnly ? null : <>{known.price ? <Group title={L("السعر", "Price")}>
         {[1, 2, 3, 4].map((p) => (
@@ -386,7 +399,7 @@ export default function Explore({ route }: { route: Route }) {
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <p className="sf-kicker">{L(`استكشف ${cityById[city].ar}`, `Explore ${cityById[city].en}`)}</p>
-          <h1 className="text-[32px] font-bold leading-tight sm:text-[44px]">{f.type === "hotel" ? L("الفنادق", "Hotels") : f.type === "cafe" ? L("الكافيهات", "Cafés") : f.type === "restaurant" ? L("المطاعم", "Restaurants") : L("كل الأماكن", "Every place")}</h1>
+          <h1 className="text-[32px] font-bold leading-tight sm:text-[44px]">{f.type ? L(kindById[f.type].ar, kindById[f.type].en) : L("كل الأماكن", "Every place")}</h1>
         </div>
         <div className="flex flex-wrap items-center gap-3">
           <LocateButton />
@@ -405,6 +418,8 @@ export default function Explore({ route }: { route: Route }) {
               ["", L("الكل", "All"), null],
               ["restaurant", L("مطاعم", "Restaurants"), UtensilsCrossed],
               ["cafe", L("كافيهات", "Cafés"), Coffee],
+              ["cafeteria", L("كافتيريات", "Cafeterias"), Sandwich],
+              ["ahwa", L("قهاوي", "Ahwas"), CupSoda],
               ["hotel", L("فنادق", "Hotels"), BedDouble],
             ] as [PlaceKind | "", string, typeof Coffee | null][]
           ).map(([id, label, Icon]) => (
@@ -515,7 +530,7 @@ export default function Explore({ route }: { route: Route }) {
 
       {activeCount ? (
         <div className="mt-3 flex flex-wrap items-center gap-2">
-          {f.type ? <ActiveChip label={f.type === "hotel" ? L("فنادق", "Hotels") : f.type === "cafe" ? L("كافيهات", "Cafés") : L("مطاعم", "Restaurants")} onClear={() => set("type", "")} /> : null}
+          {f.type ? <ActiveChip label={L(kindById[f.type].ar, kindById[f.type].en)} onClear={() => set("type", "")} /> : null}
           {f.open ? <ActiveChip label={L("مفتوح دلوقتي", "Open now")} onClear={() => set("open", false)} /> : null}
           {f.group ? <ActiveChip label={GROUPS.find((g) => g.id === f.group)![lang]} onClear={() => set("group", "")} /> : null}
           {f.cuisine ? <ActiveChip label={cuisineName(f.cuisine, lang)} onClear={() => set("cuisine", "")} /> : null}

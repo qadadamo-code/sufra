@@ -147,12 +147,16 @@ export function Footer() {
           <p className="mt-3 max-w-xs text-sm text-muted-foreground">{L("سُفرة بتجمعلك مطاعم وكافيهات القاهرة: اكتشف، احجز ترابيزة، واطلب أكلك — من غير لف.", "Sufra brings Cairo's restaurants and cafés together: discover, book a table and order — no runaround.")}</p>
           <p className="mt-3 text-xs text-muted-foreground">
             {dataAttribution.real
-              ? L("أسماء المطاعم ومواقعها حقيقية من OpenStreetMap. المنيو والأسعار والتقييمات والعروض بتظهر بس لما المطعم ينضم ويرفعها بنفسه.", "Restaurant names and locations are real (OpenStreetMap). Menus, prices, ratings and offers appear only once a place joins and adds them itself.")
+              ? L("أسماء الأماكن ومواقعها حقيقية في محافظات مصر كلها (OpenStreetMap وOverture Maps). المنيو والأسعار والتقييمات والعروض بتظهر بس لما المكان ينضم ويرفعها بنفسه.", "Place names and locations are real across every Egyptian governorate (OpenStreetMap and Overture Maps). Menus, prices, ratings and offers appear only once a place joins and adds them itself.")
               : L("نسخة تجريبية — كل المطاعم والبيانات خيالية.", "Demo build — all restaurants and data are fictional.")}
           </p>
           <p className="mt-2 text-xs text-muted-foreground">
             <a className="underline-offset-2 hover:underline" href={OSM_ATTRIBUTION.url} target="_blank" rel="noopener noreferrer">
               {L(OSM_ATTRIBUTION.ar, OSM_ATTRIBUTION.en)}
+            </a>
+            {" · "}
+            <a className="underline-offset-2 hover:underline" href="https://overturemaps.org" target="_blank" rel="noopener noreferrer">
+              {L("أماكن من Overture Maps (CDLA-Permissive-2.0)", "Places from Overture Maps (CDLA-Permissive-2.0)")}
             </a>
             {" · "}
             {L("الخرائط: © مساهمو OpenStreetMap", "Maps © OpenStreetMap contributors")}

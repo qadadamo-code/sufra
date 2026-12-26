@@ -1,7 +1,7 @@
 import Supercluster from "supercluster";
 import type { LatLng } from "@/lib/geo";
 
-export type MapPoint = { id: string; lat: number; lng: number; label: string; tone?: "open" | "closed" | "offer" | "courier"; kind?: "restaurant" | "cafe" | "hotel" };
+export type MapPoint = { id: string; lat: number; lng: number; label: string; tone?: "open" | "closed" | "offer" | "courier"; kind?: "restaurant" | "cafe" | "cafeteria" | "ahwa" | "hotel" };
 export type UserDot = LatLng & { accuracy?: number | null };
 
 export interface MapProps {
@@ -74,7 +74,7 @@ export function pinHtml(p: MapPoint, selected: boolean): string {
   const icon =
     p.tone === "courier"
       ? `<path d="M9 18a2 2 0 1 1-4 0 2 2 0 0 1 4 0zm14 0a2 2 0 1 1-4 0 2 2 0 0 1 4 0z" fill="var(--card)"/>`
-      : `<g transform="translate(7.5 8)">${GLYPH[p.kind ?? "restaurant"] ?? GLYPH.restaurant}</g>`;
+      : `<g transform="translate(7.5 8)">${GLYPH[p.kind === "ahwa" || p.kind === "cafeteria" ? "cafe" : p.kind ?? "restaurant"] ?? GLYPH.restaurant}</g>`;
   const dot = p.tone === "offer" && p.kind !== "hotel" ? `<circle cx="23" cy="6" r="4" fill="var(--sf-brass)" stroke="var(--card)" stroke-width="1.5"/>` : "";
   return `<div class="sf-pin${selected ? " is-sel" : ""}${p.tone === "closed" ? " is-closed" : ""}" style="--s:${s}"><svg width="28" height="36" viewBox="0 0 28 36" aria-hidden="true"><path d="M14 35s11-11.2 11-20A11 11 0 0 0 3 15c0 8.8 11 20 11 20z" fill="${c}" stroke="var(--card)" stroke-width="2"/>${icon}${dot}</svg>${selected ? `<span class="sf-pin-label">${esc}</span>` : ""}</div>`;
 }

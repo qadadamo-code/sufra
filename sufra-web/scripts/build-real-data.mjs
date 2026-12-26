@@ -15,6 +15,7 @@
 //
 // Usage: node scripts/build-real-data.mjs [--max=400] [--maxHotels=90]
 import { readFileSync, writeFileSync, existsSync } from 'node:fs'
+import { pathToFileURL } from 'node:url'
 import { chainOf, hostOf, SOCIAL_HOST, AGGREGATOR_HOST } from './chains.mjs'
 import {
   AREAS, CUISINES, MOODS_BY_CUISINE, AMENITY_ODDS, REVIEW_POOL, REVIEWERS, HOURS, DESC,
@@ -60,12 +61,12 @@ export const CITIES = [
 const HOTEL_CUISINE = { ar: 'فنادق وإقامة', en: 'Hotels & stays', group: 'stay' }
 
 // ---------------------------------------------------------------- helpers
-const AR = /[؀-ۿ]/
-const LAT = /[A-Za-z]/
+export const AR = /[؀-ۿ]/
+export const LAT = /[A-Za-z]/
 const stripPhones = (s) => s.replace(/\+?\d[\d\s-]{6,}\d/g, ' ')
-const clean = (s) => (s ?? '').replace(/\s*;\s*/g, ' · ').replace(/\s+/g, ' ').trim()
+export const clean = (s) => (s ?? '').replace(/\s*;\s*/g, ' · ').replace(/\s+/g, ' ').trim()
 const toRad = (d) => (d * Math.PI) / 180
-function km(a, b) {
+export function km(a, b) {
   const dLat = toRad(b.lat - a.lat), dLng = toRad(b.lng - a.lng)
   const h = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(a.lat)) * Math.cos(toRad(b.lat)) * Math.sin(dLng / 2) ** 2
   return 12742 * Math.asin(Math.sqrt(h))
@@ -75,7 +76,7 @@ function hash(str) {
   for (const c of str) h = Math.imul(h ^ c.codePointAt(0), 16777619)
   return h >>> 0
 }
-const normName = (s) => clean(s).toLowerCase()
+export const normName = (s) => clean(s).toLowerCase()
   .replace(/[ً-ْـ]/g, '').replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي')
   .replace(/^(the|مطعم|كافيه|كافية|كافي|cafe|café|restaurant)\s+/, '')
   .replace(/\b(restaurant|cafe|café|coffee|branch)\b/g, '').replace(/[^\p{L}\p{N}]+/gu, '')
@@ -97,7 +98,7 @@ const brandByLatin = new Map(BRANDS.map(([en, ar]) => [normName(en), { en, ar }]
 const brandByArabic = new Map(BRANDS.map(([en, ar]) => [normName(ar), { en, ar }]))
 
 /** Pick ar/en names without inventing translations. */
-function names(t) {
+export function names(t) {
   const n = clean(t.name), nAr = clean(t['name:ar']), nEn = clean(t['name:en'])
   let ar = nAr || (AR.test(n) ? n : '')
   let en = nEn || (LAT.test(n) && !AR.test(n) ? n : '')
@@ -119,7 +120,7 @@ function names(t) {
 }
 
 // ---------------------------------------------------------------- cuisine
-const CUISINE_MAP = {
+export const CUISINE_MAP = {
   egyptian: 'egyptian', koshry: 'egyptian', african: 'egyptian', sudanese: 'egyptian', 'وجبات_سريعه': 'burger', swiss: 'italian', pretzel: 'bakery', koshari: 'egyptian', koshary: 'egyptian', falafel: 'egyptian', foul: 'egyptian', ful: 'egyptian', feteer: 'egyptian', regional: 'egyptian', local: 'egyptian', arab: 'egyptian', arabic: 'egyptian', oriental: 'egyptian', 'middle_eastern': 'levant', fatayer: 'egyptian', liver: 'egyptian', hawawshi: 'egyptian', breakfast: 'egyptian', sandwich: 'egyptian', fuul: 'egyptian',
   lebanese: 'levant', syrian: 'levant', levantine: 'levant', shawarma: 'levant', shawerma: 'levant', palestinian: 'levant', jordanian: 'levant', turkish: 'grill', manakish: 'levant', mediterranean: 'levant', greek: 'levant',
   saudi: 'gulf', yemeni: 'gulf', mandi: 'gulf', gulf: 'gulf', kuwaiti: 'gulf', emirati: 'gulf',
@@ -136,7 +137,7 @@ const CUISINE_MAP = {
   healthy: 'healthy', salad: 'healthy', vegan: 'healthy', vegetarian: 'healthy', organic: 'healthy', smoothie: 'healthy',
   shisha: 'shisha', hookah: 'shisha',
 }
-const NAME_RULES = [
+export const NAME_RULES = [
   [/كشر[يى]|koshar|koshary|كبده|كبدة|فول|طعمي|فلافل|falafel|ful\b|حواوشي|فطاطري|فطير|feteer|mahshi|محشي/i, 'egyptian'],
   [/شاورم|شاورمه|shawarm|shawerm|سوري|شامي|لبنان|lebnan|leban|beirut|بيروت|damas|دمشق|halab|حلب/i, 'levant'],
   [/مندي|كبسة|mandi|kabsa|حضرموت|hadramout|يمني|اليمن|yemen/i, 'gulf'],
@@ -153,7 +154,7 @@ const NAME_RULES = [
   [/coffee|كافيه|كافي|cafe|café|espresso|roast|brew|starbucks|costa|cilantro|tea\b/i, 'cafe'],
   [/قهوة|قهوه|مقهى|مقهي|ahwa|shisha|شيشة|شيشه|hookah|نرجيلة/i, 'shisha'],
 ]
-function cuisineOf(t, nm) {
+export function cuisineOf(t, nm) {
   for (const raw of (t.cuisine ?? '').toLowerCase().split(/[;,]/).map((s) => s.trim().replace(/\s+/g, '_'))) {
     if (raw && CUISINE_MAP[raw]) return { cuisine: CUISINE_MAP[raw], from: 'osm' }
   }
@@ -250,8 +251,8 @@ export function parseOpeningHours(raw) {
 }
 
 // ---------------------------------------------------------------- misc tag helpers
-const first = (v) => clean((v ?? '').split(';')[0])
-function phoneOf(t) {
+export const first = (v) => clean((v ?? '').split(';')[0])
+export function phoneOf(t) {
   const p = first(t.phone || t['contact:phone'] || t['contact:mobile'] || t['phone:mobile']).split(/[,/]|\s(?=\+)/)[0]
   return p.replace(/[^\d+ ]/g, '').replace(/\s+/g, ' ').trim()
 }
@@ -266,7 +267,7 @@ const normUrl = (v) => {
  * The place's own website (never a social or aggregator URL) and its social links.
  * Sources: OSM website / contact:website / url, then Wikidata P856 (via enrichment).
  */
-function websitesOf(t, e = {}) {
+export function websitesOf(t, e = {}) {
   const socials = {}
   let website = null
   for (const raw of [t.website, t['contact:website'], t.url, e.wdWebsite]) {
@@ -295,14 +296,14 @@ function websitesOf(t, e = {}) {
   for (const [k, v] of Object.entries(socials)) if (!/^https:\/\/[^\s]+$/.test(v)) delete socials[k]
   return { website, socials }
 }
-function instagramOf(t, socials = {}) {
+export function instagramOf(t, socials = {}) {
   const v = socials.instagram || first(t['contact:instagram'])
   if (!v) return ''
   const m = v.match(/instagram\.com\/([A-Za-z0-9_.]+)/i) || v.match(/^@?([A-Za-z0-9_.]+)$/)
   return m ? `@${m[1].replace(/\.$/, '')}` : ''
 }
-const YES = (v) => v && /^(yes|wlan|wifi|free|customers|only|designated|limited)$/i.test(v.split(';')[0])
-const NO = (v) => v && /^no$/i.test(v)
+export const YES = (v) => v && /^(yes|wlan|wifi|free|customers|only|designated|limited)$/i.test(v.split(';')[0])
+export const NO = (v) => v && /^no$/i.test(v)
 
 // nearest named street (from the street points fetch-osm.mjs collected)
 function streetIndex(points) {
@@ -355,7 +356,7 @@ function addressOf(t, area, near) {
   }
 }
 
-function asciiSlug(s) {
+export function asciiSlug(s) {
   const map = { ا: 'a', أ: 'a', إ: 'e', آ: 'a', ب: 'b', ت: 't', ث: 'th', ج: 'g', ح: 'h', خ: 'kh', د: 'd', ذ: 'z', ر: 'r', ز: 'z', س: 's', ش: 'sh', ص: 's', ض: 'd', ط: 't', ظ: 'z', ع: 'a', غ: 'gh', ف: 'f', ق: 'k', ك: 'k', ل: 'l', م: 'm', ن: 'n', ه: 'h', ة: 'a', و: 'w', ي: 'y', ى: 'a', ئ: 'e', ء: '', ؤ: 'o' }
   const latin = s.normalize('NFKD').replace(/[̀-ͯ]/g, '').replace(/[؀-ۿ]/g, (c) => map[c] ?? '')
   return slugify(latin)
@@ -365,22 +366,25 @@ function asciiSlug(s) {
 const LEVELS = { cafe: [2, 3], egyptian: [1, 2], levant: [2, 3], grill: [2, 3], italian: [2, 4], burger: [2, 2], asian: [3, 4], seafood: [2, 4], dessert: [1, 2], bakery: [1, 2], healthy: [2, 3], gulf: [2, 3], shisha: [1, 2], indian: [2, 3], mexican: [2, 3] }
 
 // ---------------------------------------------------------------- main
+export const CLOSED = /\b(closed|disused|abandoned|permanently)\b|مغلق|مقفول|اتقفل/i
+export const NON_FOOD = /^(food court|قاعة الطعام)$|playstation|بلاي ستيشن|\b(supermarket|market|pharmacy|kiosk|grocery|butcher|hotel|club|bank|atm|school|mosque|church|office|company)\b|سوبر ?ماركت|صيدلية|بقالة|جزارة|كشك/i
+const NON_HOTEL = /\b(apartment|apartments|flat|furnished|residence club|real estate|clinic|hospital|sweets|cafe|café|restaurant|pastry)\b|شقق مفروشة|شقة|حلويات|مطعم|كافيه/i
+// personal/vague names some mappers put on tourism=* points
+const JUNK_STAY = /^(home|work|hotel|house|my home|المنزل|الشغل|البيت|منزل.*|فندق)$|'s home$/i
+const STAY_WORD = /hostel|hotel|inn\b|house|villa|lodge|suites|resort|pension|b&b|bed and breakfast|فندق|هوستل|نزل|بنسيون|استراحة|فيلا/i
+export const FOOD_COURT = /^(food court|قاعة الطعام|فود كورت)$/i
+const STAY = new Set(['hotel', 'guest_house', 'hostel'])
+// default/platform favicons that are not the place's logo
+const GENERIC_ICON = /pfavico\.ico|pwa-app\/logo-default|gotoeat\.net\/public\/media|wordpress\.com\/i\/webclip|\/wix-logo|squarespace-cdn\.com\/universal\/default-favicon/i
+
+
+// Everything below runs only when this file is executed (build-egypt.mjs imports the helpers above).
+function main() {
 const src = JSON.parse(readFileSync('data/osm-places.json', 'utf8'))
 const enr = existsSync('data/enrichment.json') ? JSON.parse(readFileSync('data/enrichment.json', 'utf8')) : { places: {}, brands: {} }
 const near = streetIndex(src.streets)
 const dropped = { nameless: 0, closed: 0, nonFood: 0, outside: 0, duplicate: 0, chain: 0, chainCap: 0, areaCap: 0, total: 0 }
 const droppedChains = {}
-
-const CLOSED = /\b(closed|disused|abandoned|permanently)\b|مغلق|مقفول|اتقفل/i
-const NON_FOOD = /^(food court|قاعة الطعام)$|playstation|بلاي ستيشن|\b(supermarket|market|pharmacy|kiosk|grocery|butcher|hotel|club|bank|atm|school|mosque|church|office|company)\b|سوبر ?ماركت|صيدلية|بقالة|جزارة|كشك/i
-const NON_HOTEL = /\b(apartment|apartments|flat|furnished|residence club|real estate|clinic|hospital|sweets|cafe|café|restaurant|pastry)\b|شقق مفروشة|شقة|حلويات|مطعم|كافيه/i
-// personal/vague names some mappers put on tourism=* points
-const JUNK_STAY = /^(home|work|hotel|house|my home|المنزل|الشغل|البيت|منزل.*|فندق)$|'s home$/i
-const STAY_WORD = /hostel|hotel|inn\b|house|villa|lodge|suites|resort|pension|b&b|bed and breakfast|فندق|هوستل|نزل|بنسيون|استراحة|فيلا/i
-const FOOD_COURT = /^(food court|قاعة الطعام|فود كورت)$/i
-const STAY = new Set(['hotel', 'guest_house', 'hostel'])
-// default/platform favicons that are not the place's logo
-const GENERIC_ICON = /pfavico\.ico|pwa-app\/logo-default|gotoeat\.net\/public\/media|wordpress\.com\/i\/webclip|\/wix-logo|squarespace-cdn\.com\/universal\/default-favicon/i
 
 const brandForeign = (t) => {
   for (const q of [t['brand:wikidata'], t['operator:wikidata']].filter(Boolean).flatMap((v) => v.split(';').map((x) => x.trim()))) {
@@ -658,3 +662,5 @@ console.log(`${src.places.length} OSM places → ${cands.length} candidates afte
 console.log('dropped:', dropped)
 console.log('dropped chains:', droppedChains)
 console.log('candidates per area:', candPerArea)
+}
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) main()

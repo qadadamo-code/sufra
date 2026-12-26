@@ -65,8 +65,8 @@ export function nearestArea(p: LatLng): Area {
   return best;
 }
 
-/** Covered cities (Greater Cairo + Giza, Alexandria), roughly — outside them the distances still work but we say so. */
-export const inCoverage = (p: LatLng) => haversineKm(p, { lat: 30.045, lng: 31.235 }) < 60 || haversineKm(p, { lat: 31.22, lng: 29.95 }) < 40;
+/** Covered: Egypt (places in all 27 governorates), roughly its bounding box — outside it the distances still work but we say so. */
+export const inCoverage = (p: LatLng) => p.lat >= 21.9 && p.lat <= 31.8 && p.lng >= 24.6 && p.lng <= 37;
 /** @deprecated use inCoverage */
 export const inCairo = inCoverage;
 

@@ -11,7 +11,7 @@ import { Photo } from "@/components/sufra/Photo";
 import { SufraMap } from "@/components/sufra/map/SufraMap";
 import { Reveal } from "@/components/sufra/Reveal";
 import { ClaimCta, GoogleMapEmbed, googleMapsUrls, HotelStars, photoCredit, PlaceLogo, SocialLinks } from "@/components/sufra/PlaceBits";
-import { amenityById, areaName, bySlug, cityName, cityOf, cuisineName, DAYS_AR, DAYS_EN, hotels, isHotel, isSample, hasRatings, kindOf, hoursKnown, priceKnown, kindLabel, moodById, restaurants, serviceRateOf, TAGS, type ItemTag, type Restaurant } from "@/lib/data";
+import { addressApprox, amenityById, areaName, bySlug, cityName, cityOf, cuisineName, DAYS_AR, DAYS_EN, hotels, isHotel, isSample, hasRatings, kindOf, hoursKnown, priceKnown, kindLabel, moodById, restaurants, serviceRateOf, TAGS, type ItemTag, type Restaurant } from "@/lib/data";
 import { directionsUrl, fmtKm, haversineKm, travel } from "@/lib/geo";
 import { useGoogleRating, hasGoogleKey } from "@/lib/google";
 import { busyHint, noteBusy } from "@/lib/smart-notify";
@@ -578,7 +578,7 @@ export default function RestaurantPage({ slug, route }: { slug: string; route: R
                     <MapPin className="mt-0.5 size-4 shrink-0 text-brass" aria-hidden />
                     <span>
                       {lang === "ar" ? r.addressAr : r.addressEn}
-                      {r.addressSource && r.addressSource !== "osm" ? <span className="ms-1.5 text-xs font-normal text-muted-foreground">{L("(عنوان تقريبي — المكان الدقيق على الخريطة)", "(approximate address — exact spot on the map)")}</span> : null}
+                      {addressApprox(r) ? <span className="ms-1.5 text-xs font-normal text-muted-foreground">{L("(عنوان تقريبي — المكان الدقيق على الخريطة)", "(approximate address — exact spot on the map)")}</span> : null}
                     </span>
                   </p>
                   <Distance r={r} className="mt-1" />
@@ -727,9 +727,15 @@ function PopularTimes({ busy, hour, estimated }: { busy: number[]; hour: number;
 function DataBadges({ r, className }: { r: Restaurant; className?: string }) {
   const { L } = useLang();
   if (!r.source && !r.verified) return null;
+  const ov = r.source?.kind === "overture";
   return (
     <div className={cn("flex flex-wrap items-center gap-1.5", className)}>
-      {r.verified ? (
+      {ov ? (
+        <a href="https://overturemaps.org" target="_blank" rel="noopener noreferrer" className={cn("inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[12px] font-medium", r.verified ? "bg-ok-soft font-semibold text-ok" : "bg-muted text-muted-foreground")} title={L("بيانات أماكن مفتوحة من Overture Maps", "Open places data from Overture Maps")}>
+          {r.verified ? <BadgeCheck className="size-3.5" aria-hidden /> : null}
+          {r.verified ? L("مؤكد على Overture Maps", "Confirmed on Overture Maps") : L("من Overture Maps", "From Overture Maps")}
+        </a>
+      ) : r.verified ? (
         <a href={r.source?.url ?? "https://www.openstreetmap.org"} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 rounded-full bg-ok-soft px-2.5 py-0.5 text-[12px] font-semibold text-ok" title={L("الاسم والمكان متأكد منهم على OpenStreetMap", "Name and location confirmed on OpenStreetMap")}>
           <BadgeCheck className="size-3.5" aria-hidden />
           {L("موثّق على OSM", "OSM-verified")}
@@ -781,7 +787,14 @@ function SourcesNote({ r }: { r: Restaurant }) {
         {r.hoursSource === "osm" ? L("، المواعيد", ", hours") : ""}
         {hotel && r.stars ? L("، النجوم", ", stars") : ""}
         {": "}
-        {r.source?.url ? (
+        {r.source?.kind === "overture" ? (
+          <>
+            <a href="https://overturemaps.org" target="_blank" rel="noopener noreferrer" className="text-primary hover:underline">Overture Maps Foundation</a>
+            {r.source.dataset ? L(` (المصدر: ${r.source.dataset === "meta" ? "Meta" : r.source.dataset})`, ` (source: ${r.source.dataset === "meta" ? "Meta" : r.source.dataset})`) : ""}
+            {" · "}
+            <span dir="ltr">{r.source.license ?? "CDLA-Permissive-2.0"}</span>
+          </>
+        ) : r.source?.url ? (
           <a href={r.source.url} target="_blank" rel="noopener noreferrer" className="text-primary hover:underline">© OpenStreetMap contributors (ODbL)</a>
         ) : (
           "OpenStreetMap"
