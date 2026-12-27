@@ -14,7 +14,7 @@ export default function About() {
     <div className="wrap gutter pb-16 pt-8">
       <Reveal>
         <p className="sf-kicker">{L("عن سُفرة", "About Sufra")}</p>
-        <h1 className="max-w-3xl text-[36px] font-bold leading-tight sm:text-[56px]">{L("سُفرة واحدة لكل مطاعم القاهرة", "One table for all of Cairo's restaurants")}</h1>
+        <h1 className="max-w-3xl text-[36px] font-bold leading-tight sm:text-[56px]">{L("سُفرة واحدة لكل مطاعم مصر", "One table for all of Egypt's restaurants")}</h1>
         <p className="mt-4 max-w-2xl text-lg text-muted-foreground">
           {L("سُفرة = الصينية اللي بتتفرد عليها الأكلة. إحنا بنجمعلك المطاعم والكافيهات: تكتشف، تحجز، وتطلب، والمطاعم بتدير كل ده من نفس المكان.", "Sufra is the tray a meal is spread on. We bring restaurants and cafés together: you discover, book and order, and restaurants run it all from one place.")}
         </p>

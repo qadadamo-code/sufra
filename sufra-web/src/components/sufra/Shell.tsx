@@ -180,6 +180,8 @@ export function Footer() {
           <a className="text-muted-foreground hover:text-foreground" href="#/business">{L("للمطاعم", "For restaurants")}</a>
           <a className="text-muted-foreground hover:text-foreground" href="#/suppliers">{L("للموردين", "For suppliers")}</a>
           <a className="text-muted-foreground hover:text-foreground" href="#/about">{L("عن سُفرة وحقوق الصور", "About & photo credits")}</a>
+          <a className="text-muted-foreground hover:text-foreground" href="#/terms">{L("شروط الاستخدام", "Terms of use")}</a>
+          <a className="text-muted-foreground hover:text-foreground" href="#/privacy">{L("سياسة الخصوصية", "Privacy policy")}</a>
           <a className="text-muted-foreground hover:text-foreground" href="#/">{L("البوابة", "Gateway")}</a>
         </div>
       </div>

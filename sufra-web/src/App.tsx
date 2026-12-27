@@ -19,6 +19,7 @@ const Track = lazy(() => import("@/pages/Track"));
 const Account = lazy(() => import("@/pages/Account"));
 const Plan = lazy(() => import("@/pages/Plan"));
 const About = lazy(() => import("@/pages/About"));
+const Legal = lazy(() => import("@/pages/Legal"));
 const ComingSoon = lazy(() => import("@/pages/ComingSoon"));
 
 function Loading() {
@@ -86,6 +87,12 @@ function Routes() {
       break;
     case "about":
       page = <About />;
+      break;
+    case "terms":
+      page = <Legal kind="terms" />;
+      break;
+    case "privacy":
+      page = <Legal kind="privacy" />;
       break;
     default:
       page = <Home />;
