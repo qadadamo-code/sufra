@@ -17,7 +17,7 @@ import { AuthToggles, GlowOrbs, StarPattern } from "./AuthChrome";
 export function LoginPage() {
   const s = useSession();
   const repo = useRepo();
-  const { t, loc, dir } = useT();
+  const { t, loc, dir, L } = useT();
   const nav = useNavigate();
   const location = useLocation();
   const reduced = useReduced();
@@ -66,6 +66,20 @@ export function LoginPage() {
   };
 
   const demo = repo.kind === "local" ? DEMO_STAFF.filter((x) => x.email) : [];
+  // roles that sign in with a PIN only (delivery, carriers, floor staff): one tap in the demo, so every dashboard is reachable
+  const PIN_KEYS = ["delivery", "carrier", "carrierDriver", "cashier1", "waiter1", "chef", "kitchen"];
+  const pinDemo = repo.kind === "local" ? PIN_KEYS.map((k) => DEMO_STAFF.find((x) => x.key === k)!).filter(Boolean) : [];
+  const pinIn = async (pin: string) => {
+    setError(null);
+    setBusy(true);
+    try {
+      if (!(await s.pinSignIn(null, pin))) setError(t("login.error"));
+    } catch {
+      setError(t("login.error"));
+    } finally {
+      setBusy(false);
+    }
+  };
   const enter = (i: number) => (reduced ? {} : { initial: { opacity: 0, y: 14 }, animate: { opacity: 1, y: 0 }, transition: { delay: 0.05 + i * 0.06, type: "spring" as const, stiffness: 280, damping: 30 } });
 
   return (
@@ -181,6 +195,33 @@ export function LoginPage() {
                       </span>
                     </button>
                   ))}
+                </div>
+                {pinDemo.length ? (
+                  <>
+                    <p className="mb-2 mt-4 text-[13px] font-bold">{L("أدوار بتدخل بالـPIN", "PIN-only roles")}</p>
+                    <div className="grid grid-cols-2 gap-2">
+                      {pinDemo.map((d) => (
+                        <button key={d.key} type="button" disabled={busy} onClick={() => void pinIn(d.pin)} className="flex min-h-12 items-center gap-2.5 rounded-xl border border-line px-2.5 text-start transition-colors hover:border-primary/40 hover:bg-primary-soft/50 disabled:opacity-50">
+                          <Avatar name={d.name} color={d.color} size="sm" />
+                          <span className="min-w-0">
+                            <span className="block truncate text-[13px] font-semibold">{d.name}</span>
+                            <span className="block truncate text-[11.5px] text-muted">
+                              {d.key === "carrierDriver" ? L("سوّاق شركة الشحن", "Carrier driver") : loc(ROLE_LABEL[d.role])} · <span className="font-mono" dir="ltr">PIN {d.pin}</span>
+                            </span>
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  </>
+                ) : null}
+                <p className="mb-2 mt-4 text-[13px] font-bold">{L("بوابات تانية", "Other portals")}</p>
+                <div className="grid grid-cols-2 gap-2">
+                  <Link to="/supplier/login" className="flex min-h-12 items-center justify-center rounded-xl border border-line px-2.5 text-[13px] font-semibold transition-colors hover:border-primary/40 hover:bg-primary-soft/50">
+                    {L("بوابة الموردين", "Supplier portal")}
+                  </Link>
+                  <a href="/" className="flex min-h-12 items-center justify-center rounded-xl border border-line px-2.5 text-[13px] font-semibold transition-colors hover:border-primary/40 hover:bg-primary-soft/50">
+                    {L("موقع الزباين", "Guest site")}
+                  </a>
                 </div>
               </motion.div>
             ) : null}
