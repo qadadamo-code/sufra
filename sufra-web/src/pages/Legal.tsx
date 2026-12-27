@@ -6,7 +6,7 @@ export const LEGAL = {
   operatorAr: "سُفرة",
   operatorEn: "Sufra",
   site: "sufrahub.com",
-  contactEmail: "", // e.g. "hello@sufrahub.com" once the mailbox exists
+  contactEmail: "hello@sufrahub.com", // forwarded to the owner's inbox (ImprovMX MX records on Vercel DNS)
   updated: "2026-12-27",
 };
 
