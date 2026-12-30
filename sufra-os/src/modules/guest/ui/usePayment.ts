@@ -70,7 +70,7 @@ export function usePayment(svc: GuestService, slug: string, restaurantId?: strin
         const intent: PaymentIntent = await provider.createIntent({ ...req, restaurantSlug: slug, restaurantId: req.restaurantId ?? restaurantId, returnUrl: here.toString() });
         dispatch({ t: "CREATED", intent });
         if (!intent.redirectUrl) return;
-        if (intent.redirectUrl.startsWith(BASE)) startTransition(() => navigate(intent.redirectUrl!.slice(BASE.length - 1)));
+        if (intent.redirectUrl.startsWith(BASE)) startTransition(() => void navigate(intent.redirectUrl!.slice(BASE.length - 1)));
         else window.location.assign(intent.redirectUrl);
       } catch (e) {
         dispatch({ t: "FAILED", error: (e as Error).message });

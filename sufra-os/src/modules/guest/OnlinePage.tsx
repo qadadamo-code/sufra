@@ -204,7 +204,7 @@ function OnlineView() {
         .catch(() => undefined);
       clearCart();
       setCartOpen(false);
-      startTransition(() => navigate(`/r/${slug}/o/${res.orderId}${payment === "online" ? "?pay=1" : ""}`));
+      startTransition(() => void navigate(`/r/${slug}/o/${res.orderId}${payment === "online" ? "?pay=1" : ""}`));
     } catch (e) {
       const m = (e as Error).message;
       toast({ title: m === "item_unavailable" ? L("في صنف خلص — راجع طلبك", "An item just sold out — check your order") : L("الطلب ماوصلش، جرّب تاني", "Couldn't place the order, try again"), tone: "error" });

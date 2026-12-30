@@ -38,7 +38,7 @@ export default function CheckoutPage() {
     await demoProvider.complete(pi.id, outcome);
     const back = new URL(pi.request.returnUrl, window.location.origin);
     back.searchParams.set("pi", pi.id);
-    if (back.origin === window.location.origin && back.pathname.startsWith(BASE)) startTransition(() => navigate(back.pathname.slice(BASE.length - 1) + back.search, { replace: true }));
+    if (back.origin === window.location.origin && back.pathname.startsWith(BASE)) startTransition(() => void navigate(back.pathname.slice(BASE.length - 1) + back.search, { replace: true }));
     else window.location.replace(back.toString());
   };
 

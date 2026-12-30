@@ -68,7 +68,7 @@ export default function PayLinkPage() {
   const pay = () => {
     if (!pi?.redirectUrl) return;
     setGoing(true);
-    if (pi.redirectUrl.startsWith(BASE)) startTransition(() => navigate(pi.redirectUrl!.slice(BASE.length - 1)));
+    if (pi.redirectUrl.startsWith(BASE)) startTransition(() => void navigate(pi.redirectUrl!.slice(BASE.length - 1)));
     else window.location.assign(pi.redirectUrl);
   };
 
